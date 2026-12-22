@@ -4,16 +4,17 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*"
     />
     <title>Llama 启动台</title>
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body data-service="stopped" data-drawer="closed" data-models="0">
     <div class="noise" aria-hidden="true"></div>
     <div class="backdrop-art" aria-hidden="true"></div>
 
     <div class="app">
+      <!-- 标题栏 -->
       <header class="titlebar">
         <div class="brand">
           <img class="brand-logo" src="../assets/icon-64.png" alt="" draggable="false" />
@@ -23,6 +24,19 @@
           </div>
         </div>
         <div class="titlebar-spacer"></div>
+        <div class="top-status" id="topStatus" data-status="stopped">
+          <span class="status-dot"></span>
+          <span id="topStatusText">待机</span>
+        </div>
+        <button class="top-btn" id="btnSettings" title="设置" aria-haspopup="dialog" aria-controls="settingsDrawer">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 7h8M17 7h3M4 12h2M11 12h9M4 17h10M19 17h1" />
+            <circle cx="14.5" cy="7" r="2.2" />
+            <circle cx="8.5" cy="12" r="2.2" />
+            <circle cx="16.5" cy="17" r="2.2" />
+          </svg>
+          <span>设置</span>
+        </button>
         <div class="win-controls">
           <button class="win-btn" id="winMin" title="最小化" aria-label="最小化">
             <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5h8" /></svg>
@@ -38,85 +52,153 @@
         </div>
       </header>
 
-      <main class="layout">
-        <!-- 主状态区 -->
-        <section class="hero panel" id="heroPanel" data-status="stopped">
-          <div class="hero-copy">
-            <div class="status-badge" id="statusBadge">
-              <span class="status-dot"></span>
-              <span id="statusText">待机</span>
-            </div>
-            <h1 class="hero-title" id="heroTitle">服务未启动</h1>
-            <p class="hero-desc" id="heroDesc">点击「一键启动」，拉起 llama.cpp 本地推理服务。</p>
+      <div class="workspace">
+        <!-- 侧边栏：会话 + 服务 -->
+        <aside class="sidebar panel">
+          <button class="new-chat-btn" id="btnNewChat" type="button">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>新对话</span>
+          </button>
 
-            <div class="hero-actions">
-              <button class="btn btn-primary" id="btnToggle"><span id="btnToggleLabel">一键启动</span></button>
-              <button class="btn btn-ghost" id="btnWebui" disabled>
-                打开 WebUI<span class="arrow" aria-hidden="true">↗</span>
+          <div class="side-label">
+            <span>会话</span>
+            <span class="side-count" id="convCount">0</span>
+          </div>
+          <div class="conv-list" id="convList" role="list"></div>
+
+          <div class="service-card" id="serviceCard" data-status="stopped">
+            <div class="svc-head">
+              <span class="svc-dot"></span>
+              <span class="svc-status" id="svcStatus">待机</span>
+              <span class="svc-uptime mono" id="svcUptime"></span>
+            </div>
+            <div class="svc-url mono" id="svcUrl">http://127.0.0.1:9931</div>
+            <div class="svc-actions">
+              <button class="btn btn-mini svc-btn" id="btnSvcToggle" type="button">启动服务</button>
+              <button class="link-btn" id="btnOpenLogs" type="button">日志</button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 主区：聊天客户端 -->
+        <main class="chat panel" id="chatPanel">
+          <div class="chat-head">
+            <button class="model-picker" id="btnModelPicker" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择模型">
+              <span class="model-dot" id="modelDot" data-status="none"></span>
+              <span class="model-name" id="modelName">未发现模型</span>
+              <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </button>
+            <div class="model-menu" id="modelMenu" role="listbox" aria-label="选择模型" hidden></div>
+            <div class="chat-head-spacer"></div>
+            <button class="icon-btn" id="btnClearChat" type="button" title="清空当前对话" aria-label="清空当前对话">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 7h16M9.5 7V4.8h5V7M6.8 7l.7 12.2h9L17.2 7M10 11v5M14 11v5" />
+              </svg>
+            </button>
+            <button class="text-btn" id="btnWebui" type="button" title="在浏览器中打开 llama.cpp 官方 WebUI">
+              官方 WebUI <span class="arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div class="chat-banner" id="chatBanner" hidden>
+            <span class="banner-dot"></span>
+            <span class="banner-text" id="bannerText"></span>
+            <button class="btn btn-mini banner-btn" id="bannerAction" type="button" hidden></button>
+          </div>
+
+          <div class="messages" id="messages">
+            <div class="empty-state" id="emptyState">
+              <div class="empty-mark"><img src="../assets/icon-128.png" alt="" draggable="false" /></div>
+              <h1 class="empty-title">今天想聊点什么？</h1>
+              <p class="empty-sub" id="emptySub">本地模型已就绪，所有对话只保存在这台电脑上。</p>
+              <div class="suggest-grid" id="suggestGrid">
+                <button class="suggest-card" type="button" data-prompt="你好，请用三句话介绍一下你自己。">
+                  <span class="s-index is-cinnabar">01</span>
+                  <span class="s-title">认识一下本地模型</span>
+                  <span class="s-desc">你好，请用三句话介绍一下你自己。</span>
+                </button>
+                <button class="suggest-card" type="button" data-prompt="用 Python 写一个批量重命名文件的脚本，并解释关键代码。">
+                  <span class="s-index is-gold">02</span>
+                  <span class="s-title">写一个 Python 小工具</span>
+                  <span class="s-desc">用 Python 写一个批量重命名文件的脚本，并解释关键代码。</span>
+                </button>
+                <button class="suggest-card" type="button" data-prompt="用通俗的例子解释一下什么是大语言模型量化（GGUF Q4_K_M）。">
+                  <span class="s-index is-bamboo">03</span>
+                  <span class="s-title">解释一下模型量化</span>
+                  <span class="s-desc">用通俗的例子解释一下什么是大语言模型量化（GGUF Q4_K_M）。</span>
+                </button>
+              </div>
+            </div>
+            <div class="msg-stream" id="msgStream"></div>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="composer">
+              <textarea
+                id="input"
+                rows="1"
+                placeholder="输入消息…"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="输入消息"
+              ></textarea>
+              <button class="send-btn" id="btnSend" type="button" aria-label="发送" disabled>
+                <svg class="ico-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
+                </svg>
+                <svg class="ico-stop" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <rect x="7" y="7" width="10" height="10" rx="2" />
+                </svg>
               </button>
             </div>
-
-            <div class="hero-foot">
-              <div class="kv">
-                <span class="kv-k">服务地址</span>
-                <span class="kv-v mono" id="valUrl">http://127.0.0.1:9931</span>
-              </div>
-              <div class="kv">
-                <span class="kv-k">模型</span>
-                <span class="kv-v" id="valModels">未发现模型</span>
-              </div>
+            <div class="composer-foot">
+              <span id="composerHint">本地推理 · 对话仅保存在本机</span>
+              <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
             </div>
           </div>
+        </main>
+      </div>
+    </div>
 
-          <div class="hero-orbit" aria-hidden="true">
-            <svg class="orbit-svg" viewBox="0 0 200 200">
-              <circle class="orbit-track" cx="100" cy="100" r="88" />
-              <circle class="orbit-progress" id="orbitProgress" cx="100" cy="100" r="88" />
-              <circle class="orbit-inner" cx="100" cy="100" r="68" />
-            </svg>
-            <div class="orbit-center">
-              <span class="orbit-state" id="orbitState">OFF</span>
-              <span class="orbit-cap" id="orbitCap">待机</span>
-            </div>
-          </div>
-        </section>
+    <!-- 设置抽屉 -->
+    <div class="drawer-scrim" id="drawerScrim"></div>
+    <aside class="drawer panel" id="settingsDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
+      <header class="drawer-head">
+        <h2 id="drawerTitle">设置</h2>
+        <button class="icon-btn" id="btnCloseDrawer" type="button" aria-label="关闭设置" title="关闭设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />
+          </svg>
+        </button>
+      </header>
 
-        <!-- 配置区 -->
-        <aside class="config panel">
-          <div class="panel-head">
-            <h2>服务配置</h2>
-            <span class="panel-hint">自动保存</span>
-          </div>
-
+      <div class="drawer-body">
+        <section class="set-section">
+          <h3 class="set-title">服务</h3>
           <div class="field">
             <div class="field-head">
               <label class="field-label" for="inputPort">服务端口</label>
             </div>
             <div class="field-row">
-              <input
-                class="input mono"
-                id="inputPort"
-                type="number"
-                min="1024"
-                max="65535"
-                step="1"
-                spellcheck="false"
-                autocomplete="off"
-              />
-              <button class="btn btn-mini" id="btnPortSave">应用</button>
+              <input class="input mono" id="inputPort" type="number" min="1024" max="65535" step="1" spellcheck="false" autocomplete="off" />
+              <button class="btn btn-mini" id="btnPortSave" type="button">应用</button>
             </div>
-            <div class="field-tip" id="portTip">默认 9931，配置会自动保存。</div>
+            <div class="field-tip" id="portTip">默认 9931 · 运行中修改会自动重启服务</div>
           </div>
 
           <div class="field">
             <div class="field-head">
               <span class="field-label">模型目录</span>
-              <button class="link-btn" id="btnOpenModels">打开目录</button>
+              <button class="link-btn" id="btnOpenModels" type="button">打开目录</button>
             </div>
             <div class="path-box mono" id="valModelsDir">未设置</div>
             <div class="field-row">
-              <button class="btn btn-mini" id="btnPickModels">选择目录…</button>
-              <span class="chip" id="modelChip">0 个模型</span>
+              <button class="btn btn-mini" id="btnPickModels" type="button">选择目录…</button>
+              <span class="chip" id="modelChip">未设置</span>
             </div>
             <div class="field-tip">把 .gguf 模型放进该目录，llama 会自动发现并按需加载。</div>
           </div>
@@ -124,31 +206,100 @@
           <div class="field">
             <div class="field-head">
               <span class="field-label">llama.exe</span>
-              <button class="link-btn" id="btnRevealExe">打开位置</button>
+              <button class="link-btn" id="btnRevealExe" type="button">打开位置</button>
             </div>
             <div class="path-box mono" id="valExe">—</div>
             <div class="field-row">
-              <button class="btn btn-mini" id="btnPickExe">更换…</button>
+              <button class="btn btn-mini" id="btnPickExe" type="button">更换…</button>
               <span class="chip" id="exeChip">—</span>
             </div>
           </div>
-        </aside>
+        </section>
 
-        <!-- 日志区 -->
-        <section class="logs panel">
-          <div class="panel-head">
-            <h2>运行日志</h2>
+        <section class="set-section">
+          <h3 class="set-title">推理参数</h3>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputCtx">上下文长度</label>
+              <span class="field-side">0 = 跟随模型默认</span>
+            </div>
+            <div class="field-row">
+              <input class="input mono" id="inputCtx" type="number" min="0" max="1048576" step="512" spellcheck="false" autocomplete="off" />
+              <span class="chip">tokens</span>
+            </div>
+            <div class="field-tip">修改后自动重启服务生效，数值越大越占显存 / 内存。</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="selectGpu">GPU 层数</label>
+            </div>
+            <div class="field-row">
+              <select class="select" id="selectGpu">
+                <option value="auto">自动（推荐）</option>
+                <option value="all">全部放到 GPU</option>
+                <option value="0">0 · 仅用 CPU</option>
+              </select>
+            </div>
+            <div class="field-tip">修改后自动重启服务生效。</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputTemp">温度</label>
+              <span class="field-side mono" id="tempVal">0.80</span>
+            </div>
+            <input class="range" id="inputTemp" type="range" min="0" max="1.5" step="0.05" />
+            <div class="field-tip">越低越稳定，越高越有创造力；发送消息时随请求生效。</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputSystem">系统提示词</label>
+            </div>
+            <textarea class="textarea" id="inputSystem" rows="3" placeholder="给模型的角色设定或回答要求，可留空" spellcheck="false"></textarea>
+            <div class="field-tip">每次对话都会作为 system 消息发送给模型。</div>
+          </div>
+        </section>
+
+        <section class="set-section">
+          <h3 class="set-title">通用</h3>
+          <div class="field field-inline">
+            <div>
+              <div class="field-label">启动时自动启动服务</div>
+              <div class="field-tip">打开客户端后自动拉起 llama 服务，直接进入对话</div>
+            </div>
+            <label class="switch" title="启动时自动启动服务">
+              <input type="checkbox" id="toggleAutoStart" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="set-section">
+          <div class="set-head-row">
+            <h3 class="set-title">运行日志</h3>
             <div class="logs-actions">
               <span class="log-count" id="logCount">0 行</span>
-              <button class="link-btn" id="btnClearLogs">清空</button>
+              <button class="link-btn" id="btnClearLogs" type="button">清空</button>
             </div>
           </div>
           <div class="log-view mono" id="logView" role="log" aria-live="polite"></div>
         </section>
-      </main>
-    </div>
+
+        <section class="set-section set-about">
+          <h3 class="set-title">关于</h3>
+          <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
+          <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
+          <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
+          <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
+        </section>
+      </div>
+    </aside>
 
     <div class="toast" id="toast" role="status"></div>
+
+    <script src="chat-core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

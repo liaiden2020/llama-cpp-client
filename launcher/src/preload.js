@@ -4,12 +4,14 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('launcher', {
   info: () => ipcRenderer.invoke('app:info'),
+  copyText: (text) => ipcRenderer.invoke('app:copyText', text),
   start: () => ipcRenderer.invoke('llama:start'),
   stop: () => ipcRenderer.invoke('llama:stop'),
   restart: () => ipcRenderer.invoke('llama:restart'),
   pickModelsDir: () => ipcRenderer.invoke('llama:pickModelsDir'),
   pickExe: () => ipcRenderer.invoke('llama:pickExe'),
   setPort: (port) => ipcRenderer.invoke('llama:setPort', port),
+  updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   openWebui: () => ipcRenderer.invoke('llama:openWebui'),
   openModelsDir: () => ipcRenderer.invoke('llama:openModelsDir'),
   revealExe: () => ipcRenderer.invoke('llama:revealExe'),

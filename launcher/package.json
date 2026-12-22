@@ -1,8 +1,8 @@
 {
   "name": "llama-launcher",
   "productName": "Llama 启动台",
-  "version": "1.0.0",
-  "description": "llama.cpp 本地服务的桌面一键启动客户端（Vulkan x64）",
+  "version": "2.0.0",
+  "description": "llama.cpp 本地推理的桌面客户端：一键启动服务，内嵌聊天界面，端口 / 模型目录 / 推理参数可在设置里调整（Vulkan x64）",
   "main": "src/main.js",
   "private": true,
   "license": "MIT",

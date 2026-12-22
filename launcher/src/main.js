@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * Llama 启动台 —— 主进程
+ * Llama 启动台 v2 —— 主进程
  * 负责：窗口 / 设置 / llama.exe serve 子进程生命周期 / 健康检查 / 日志 / IPC
+ * 界面层（renderer）负责：聊天客户端、会话、设置抽屉；直接通过 HTTP 访问本机 llama-server
  */
 
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -30,18 +31,43 @@ let logFile = '';
 // 设置
 // ---------------------------------------------------------------------------
 
+const DEFAULT_SETTINGS = {
+  port: DEFAULT_PORT,
+  modelsDir: '',
+  llamaExe: '',
+  ctxSize: 0, // 0 = 跟随模型默认上下文
+  gpuLayers: 'auto', // auto | all | 数字
+  temperature: 0.8, // 每次请求的采样温度
+  systemPrompt: '',
+  autoStart: true // 客户端启动时自动拉起 llama 服务
+};
+
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { port: DEFAULT_PORT, modelsDir: '', llamaExe: '' };
+let settings = { ...DEFAULT_SETTINGS };
+
+function sanitizeSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = { ...DEFAULT_SETTINGS };
+  const port = Number(src.port);
+  if (Number.isInteger(port) && port >= 1024 && port <= 65535) out.port = port;
+  if (typeof src.modelsDir === 'string') out.modelsDir = src.modelsDir;
+  if (typeof src.llamaExe === 'string') out.llamaExe = src.llamaExe;
+  const ctx = Number(src.ctxSize);
+  if (Number.isInteger(ctx) && ctx >= 0 && ctx <= 1048576) out.ctxSize = ctx;
+  if (typeof src.gpuLayers === 'string' || typeof src.gpuLayers === 'number') {
+    const g = String(src.gpuLayers).trim().toLowerCase();
+    if (/^(auto|all|\d{1,4})$/.test(g)) out.gpuLayers = g;
+  }
+  const temp = Number(src.temperature);
+  if (Number.isFinite(temp) && temp >= 0 && temp <= 2) out.temperature = Math.round(temp * 100) / 100;
+  if (typeof src.systemPrompt === 'string') out.systemPrompt = src.systemPrompt.slice(0, 8000);
+  if (typeof src.autoStart === 'boolean') out.autoStart = src.autoStart;
+  return out;
+}
 
 function loadSettings() {
   try {
-    const raw = JSON.parse(fs.readFileSync(settingsFile(), 'utf8'));
-    const port = Number(raw.port);
-    settings = {
-      port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_PORT,
-      modelsDir: typeof raw.modelsDir === 'string' ? raw.modelsDir : '',
-      llamaExe: typeof raw.llamaExe === 'string' ? raw.llamaExe : ''
-    };
+    settings = sanitizeSettings(JSON.parse(fs.readFileSync(settingsFile(), 'utf8')));
   } catch {
     /* 首次运行没有设置文件 */
   }
@@ -290,7 +316,7 @@ function startHealthLoop() {
         message: state.external ? state.message : '服务已就绪',
         url: baseUrl(port)
       });
-      pushLog(`服务已就绪 · ${baseUrl(port)} · 点击「打开 WebUI」开始使用`, 'ok');
+      pushLog(`服务已就绪 · ${baseUrl(port)}`, 'ok');
       healthFails = 0;
     } else if (state.status === 'running') {
       if (h.ok) {
@@ -311,14 +337,23 @@ function startHealthLoop() {
 // 启动 / 停止 / 重启
 // ---------------------------------------------------------------------------
 
+function buildServeArgs(port) {
+  const args = ['serve', '--host', HOST, '--port', String(port)];
+  const modelsDir = (settings.modelsDir || '').trim();
+  if (modelsDir && fs.existsSync(modelsDir)) args.push('--models-dir', modelsDir);
+  if (settings.ctxSize > 0) args.push('-c', String(settings.ctxSize));
+  if (settings.gpuLayers && settings.gpuLayers !== 'auto') args.push('-ngl', String(settings.gpuLayers));
+  return args;
+}
+
 async function startServer() {
   if (startingLock) return currentState();
   if (state.status === 'running' || state.status === 'starting' || state.status === 'stopping') return currentState();
 
   const resolved = resolveLlama();
   if (!resolved) {
-    pushLog('未找到 llama.exe：请点击「更换…」指定 llama.exe 的位置。', 'error');
-    setState({ status: 'error', message: '未找到 llama.exe，请指定路径', url: '', pid: null });
+    pushLog('未找到 llama.exe：请到「设置」里指定 llama.exe 的位置。', 'error');
+    setState({ status: 'error', message: '未找到 llama.exe，请到设置里指定路径', url: '', pid: null });
     return currentState();
   }
 
@@ -341,14 +376,12 @@ async function startServer() {
     return currentState();
   }
   if (probe.reachable) {
-    pushLog(`端口 ${port} 已被其他程序占用（HTTP ${probe.code}），请在「服务配置」里换一个端口。`, 'error');
+    pushLog(`端口 ${port} 已被其他程序占用（HTTP ${probe.code}），请在「设置」里换一个端口。`, 'error');
     setState({ status: 'error', port, pid: null, url: '', message: `端口 ${port} 被其他程序占用`, startedAt: 0 });
     return currentState();
   }
 
-  const args = ['serve', '--host', HOST, '--port', String(port)];
-  const modelsDir = (settings.modelsDir || '').trim();
-  if (modelsDir && fs.existsSync(modelsDir)) args.push('--models-dir', modelsDir);
+  const args = buildServeArgs(port);
 
   startingLock = true;
   setState({
@@ -509,6 +542,10 @@ function buildInfo() {
 
 function registerIpc() {
   ipcMain.handle('app:info', () => buildInfo());
+  ipcMain.handle('app:copyText', (_e, text) => {
+    clipboard.writeText(String(text == null ? '' : text));
+    return true;
+  });
   ipcMain.handle('llama:start', () => startServer());
   ipcMain.handle('llama:stop', () => stopServer());
   ipcMain.handle('llama:restart', () => restartServer());
@@ -582,21 +619,81 @@ function registerIpc() {
     return { info: buildInfo() };
   });
 
-  ipcMain.handle('llama:setPort', (e, value) => {
+  ipcMain.handle('llama:setPort', async (_e, value) => {
     const n = Number(value);
     if (!Number.isInteger(n) || n < 1024 || n > 65535) {
       return { ok: false, message: '端口需为 1024–65535 之间的整数', info: buildInfo() };
     }
     if (n === settings.port) return { ok: true, message: '', info: buildInfo() };
-    if (state.status === 'running' || state.status === 'starting' || state.status === 'stopping') {
-      return { ok: false, message: '服务运行中，请先停止服务再修改端口', info: buildInfo() };
-    }
+    if (state.status === 'stopping') return { ok: false, message: '服务正在停止，请稍候再试', info: buildInfo() };
+    if (state.external) return { ok: false, message: '当前接管的是外部 llama 服务，无法自动切换端口', info: buildInfo() };
+
+    const wasActive = !!child && (state.status === 'running' || state.status === 'starting');
     settings.port = n;
     saveSettings();
-    state.port = n;
     pushLog(`服务端口已设为 ${n}`, 'sys');
+    if (wasActive) {
+      pushLog('正在重启服务以应用新的端口…', 'sys');
+      await restartServer();
+      return { ok: true, message: `端口已改为 ${n}，服务正在重启`, info: buildInfo() };
+    }
+    state.port = n;
     broadcastState();
     return { ok: true, message: '端口已保存', info: buildInfo() };
+  });
+
+  // 设置抽屉里的推理参数 / 偏好：校验 → 保存 → 必要时重启服务
+  ipcMain.handle('settings:update', async (_e, patch) => {
+    if (!patch || typeof patch !== 'object') return { ok: false, message: '无效的设置', info: buildInfo() };
+    const prev = { ...settings };
+    const next = { ...settings };
+    let message = '已保存';
+
+    if ('ctxSize' in patch) {
+      const n = Number(patch.ctxSize);
+      if (!Number.isInteger(n) || n < 0 || n > 1048576) {
+        return { ok: false, message: '上下文长度需为 0–1048576 的整数（0 = 跟随模型默认）', info: buildInfo() };
+      }
+      next.ctxSize = n;
+      message = n > 0 ? `上下文长度已设为 ${n}` : '上下文长度已设为跟随模型默认';
+    }
+    if ('gpuLayers' in patch) {
+      const g = String(patch.gpuLayers == null ? '' : patch.gpuLayers).trim().toLowerCase();
+      if (!/^(auto|all|\d{1,4})$/.test(g)) return { ok: false, message: 'GPU 层数取值无效', info: buildInfo() };
+      next.gpuLayers = g;
+      message = g === 'auto' ? 'GPU 层数已设为：自动' : g === 'all' ? 'GPU 层数已设为：全部' : g === '0' ? 'GPU 层数已设为 0（纯 CPU）' : `GPU 层数已设为 ${g}`;
+    }
+    if ('temperature' in patch) {
+      const t = Number(patch.temperature);
+      if (!Number.isFinite(t) || t < 0 || t > 2) return { ok: false, message: '温度需在 0–2 之间', info: buildInfo() };
+      next.temperature = Math.round(t * 100) / 100;
+      message = `温度已设为 ${next.temperature.toFixed(2)}`;
+    }
+    if ('systemPrompt' in patch) {
+      if (typeof patch.systemPrompt !== 'string') return { ok: false, message: '系统提示词格式无效', info: buildInfo() };
+      if (patch.systemPrompt.length > 8000) return { ok: false, message: '系统提示词过长（最多 8000 字）', info: buildInfo() };
+      next.systemPrompt = patch.systemPrompt;
+      message = '系统提示词已保存';
+    }
+    if ('autoStart' in patch) {
+      next.autoStart = !!patch.autoStart;
+      message = next.autoStart ? '已开启：启动客户端时自动启动服务' : '已关闭：启动客户端时不自动启动服务';
+    }
+
+    const changed = ['ctxSize', 'gpuLayers', 'temperature', 'systemPrompt', 'autoStart'].filter((k) => next[k] !== prev[k]);
+    if (!changed.length) return { ok: true, message: '', info: buildInfo() };
+
+    const serverChanged = next.ctxSize !== prev.ctxSize || next.gpuLayers !== prev.gpuLayers;
+    settings = next;
+    saveSettings();
+    if (serverChanged) pushLog(`推理参数已更新：ctx=${settings.ctxSize || '默认'}，GPU 层数=${settings.gpuLayers}`, 'sys');
+    if (serverChanged && child) {
+      pushLog('正在重启服务以应用新的推理参数…', 'sys');
+      message += ' · 服务重启中';
+      restartServer();
+    }
+    broadcastState();
+    return { ok: true, message, info: buildInfo() };
   });
 
   // 窗口控制
@@ -617,10 +714,10 @@ function registerIpc() {
 function createWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.ico');
   win = new BrowserWindow({
-    width: 1180,
-    height: 780,
-    minWidth: 1020,
-    minHeight: 700,
+    width: 1280,
+    height: 820,
+    minWidth: 1080,
+    minHeight: 720,
     show: false,
     frame: false,
     backgroundColor: '#0c0f12',
@@ -661,6 +758,8 @@ function createWindow() {
 
 // ---------------------------------------------------------------------------
 // 冒烟测试：electron . --smoke-test [--smoke-shot=<png>]
+// 流程：待机界面 → 打开/关闭设置抽屉 → 启动服务 → 界面反映运行中 + 模型接口可达
+//      → 停止服务 → 无 llama 残留 → 再启动并在运行中退出（验证 before-quit 清理）
 // ---------------------------------------------------------------------------
 
 async function runSmokeTest() {
@@ -672,6 +771,7 @@ async function runSmokeTest() {
     report.push(m);
     console.log('[smoke]', m);
   };
+  const js = (code) => win.webContents.executeJavaScript(code);
   const shoot = async (suffix) => {
     if (!shotPath) return;
     try {
@@ -685,20 +785,41 @@ async function runSmokeTest() {
 
   try {
     await sleep(1200);
-    const ui = await win.webContents.executeJavaScript(`(() => {
+    const ui = await js(`(() => {
       const img = document.querySelector('.brand-logo');
-      const hero = document.getElementById('heroPanel');
       return {
         logo: !!(img && img.complete && img.naturalWidth > 0),
-        status: hero ? hero.dataset.status : '',
-        title: (document.getElementById('heroTitle') || {}).textContent || ''
+        service: document.body.dataset.service || '',
+        hasChat: !!document.getElementById('messages'),
+        hasComposer: !!document.getElementById('input'),
+        hasSettings: !!document.getElementById('settingsDrawer'),
+        hasEmpty: !!document.getElementById('emptyState')
       };
     })()`);
     log(`ui=${JSON.stringify(ui)}`);
     if (!ui.logo) throw new Error('brand logo failed to load');
-    if (ui.status !== 'stopped' || !ui.title) throw new Error('renderer did not initialise');
+    if (ui.service !== 'stopped' || !ui.hasChat || !ui.hasComposer || !ui.hasSettings) {
+      throw new Error('renderer did not initialise');
+    }
     await shoot('-idle');
     log(`initial status=${state.status}`);
+
+    // 设置抽屉：打开 → 字段齐全 → 截图 → Esc 关闭
+    await js(`document.getElementById('btnSettings').click()`);
+    await sleep(450);
+    const drawer = await js(`({
+      open: document.body.dataset.drawer === 'open',
+      visible: document.getElementById('settingsDrawer').classList.contains('is-open'),
+      fields: ['inputPort', 'valModelsDir', 'valExe', 'inputCtx', 'selectGpu', 'inputTemp', 'inputSystem', 'toggleAutoStart', 'logView'].every((id) => !!document.getElementById(id))
+    })`);
+    log(`drawer=${JSON.stringify(drawer)}`);
+    if (!drawer.open || !drawer.visible || !drawer.fields) throw new Error('settings drawer failed to open');
+    await shoot('-settings');
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(400);
+    const drawerClosed = await js(`document.body.dataset.drawer !== 'open'`);
+    log(`drawer closed=${drawerClosed}`);
+    if (!drawerClosed) throw new Error('settings drawer did not close');
 
     await startServer();
     log(`start requested -> ${state.status}`);
@@ -711,7 +832,20 @@ async function runSmokeTest() {
     log(`health=${JSON.stringify(h)}`);
     if (!h.ok) throw new Error('health not ok');
 
-    await sleep(900);
+    await sleep(1300);
+    const runningUi = await js(`({
+      service: document.body.dataset.service,
+      models: document.body.dataset.models,
+      banner: !document.getElementById('chatBanner').hidden,
+      composerReady: !document.getElementById('btnSend').disabled || !!document.getElementById('input').value
+    })`);
+    log(`runningUi=${JSON.stringify(runningUi)}`);
+    if (runningUi.service !== 'running') throw new Error('renderer not reflecting running state');
+
+    // 渲染进程直接访问 llama-server（验证 CSP/CORS 与模型列表拉取）
+    const fetchInfo = await js(`fetch('http://127.0.0.1:${state.port}/v1/models').then((r) => r.json()).then((j) => ({ ok: true, count: (j.data || []).length })).catch((e) => ({ ok: false, error: String(e) }))`);
+    log(`renderer fetch /v1/models=${JSON.stringify(fetchInfo)}`);
+    if (!fetchInfo.ok) throw new Error(`renderer fetch blocked: ${fetchInfo.error}`);
     await shoot('-running');
 
     stopServer();
@@ -775,6 +909,13 @@ if (!gotLock) {
     if (r) llamaVersion = await probeLlamaVersion(r.exe);
     registerIpc();
     createWindow();
+
+    // 启动即拉起服务（冒烟测试下由测试脚本显式控制）
+    if (settings.autoStart && !IS_SMOKE) {
+      setTimeout(() => {
+        startServer().catch(() => {});
+      }, 250);
+    }
   });
 
   app.on('window-all-closed', () => app.quit());
