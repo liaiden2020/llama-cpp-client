@@ -540,6 +540,26 @@ function buildInfo() {
 // IPC
 // ---------------------------------------------------------------------------
 
+// 附件读取：仅接受纯文本 / 代码类文件，限制大小，避免把二进制塞进上下文
+const ATTACH_MAX_FILES = 12;
+const ATTACH_MAX_BYTES = 256 * 1024;
+const ATTACH_EXTS = [
+  'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx',
+  'py', 'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'html', 'css', 'scss',
+  'xml', 'yaml', 'yml', 'ini', 'toml', 'sh', 'bat', 'ps1', 'sql'
+];
+
+function readAttachmentFile(filePath) {
+  const stat = fs.statSync(filePath);
+  if (!stat.isFile()) throw new Error('不是文件');
+  if (stat.size > ATTACH_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
+  const buf = fs.readFileSync(filePath);
+  const probe = buf.subarray(0, Math.min(buf.length, 4096));
+  if (probe.includes(0)) throw new Error('仅支持纯文本文件');
+  const content = buf.toString('utf8').replace(/^\uFEFF/, '');
+  return { name: path.basename(filePath), size: stat.size, content };
+}
+
 function registerIpc() {
   ipcMain.handle('app:info', () => buildInfo());
   ipcMain.handle('app:copyText', (_e, text) => {
@@ -574,6 +594,54 @@ function registerIpc() {
       return { saved: false, error: err.message };
     }
   });
+  // 附件：读取本地文本 / 代码文件作为对话上下文（LLAMA_PICK_FILES 用于自动化测试注入路径列表）
+  ipcMain.handle('app:pickFiles', async () => {
+    try {
+      let paths = [];
+      const forced = process.env.LLAMA_PICK_FILES;
+      if (forced) {
+        try {
+          const parsed = JSON.parse(forced);
+          paths = Array.isArray(parsed) ? parsed : [parsed];
+        } catch {
+          paths = [forced];
+        }
+        paths = paths.map(String).filter(Boolean);
+      } else {
+        const res = await dialog.showOpenDialog(win, {
+          title: '添加文件作为上下文',
+          defaultPath: app.getPath('documents'),
+          properties: ['openFile', 'multiSelections'],
+          filters: [
+            { name: '文本与代码', extensions: ATTACH_EXTS },
+            { name: '所有文件', extensions: ['*'] }
+          ]
+        });
+        if (res.canceled || !res.filePaths.length) return { canceled: true, files: [] };
+        paths = res.filePaths;
+      }
+      if (!paths.length) return { canceled: true, files: [] };
+      const files = [];
+      const errors = [];
+      for (const p of paths.slice(0, ATTACH_MAX_FILES)) {
+        try {
+          files.push(readAttachmentFile(p));
+        } catch (err) {
+          errors.push(`${path.basename(p)}：${(err && err.message) || err}`);
+        }
+      }
+      if (!files.length && errors.length) {
+        return { canceled: false, files: [], error: errors[0] };
+      }
+      if (files.length) {
+        pushLog(`已读取 ${files.length} 个附件作为上下文：${files.map((f) => f.name).join('、')}`, 'sys');
+      }
+      return { canceled: false, files, errors };
+    } catch (err) {
+      return { canceled: false, files: [], error: (err && err.message) || String(err) };
+    }
+  });
+
   ipcMain.handle('llama:start', () => startServer());
   ipcMain.handle('llama:stop', () => stopServer());
   ipcMain.handle('llama:restart', () => restartServer());

@@ -35,6 +35,7 @@ const CDP_PORT = 9333;
 const MOCK_PORT = 9931;
 const MODELS_DIR = path.join(os.tmpdir(), 'llama-v3-mock-models');
 const EXPORT_FILE = path.join(os.tmpdir(), 'llama-v3-export.md');
+const ATTACH_FILE = path.join(os.tmpdir(), 'llama-v3-attach.md');
 const GLOBAL_PROMPT = '全局补充：回答尽量简洁。';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -353,6 +354,7 @@ function cleanupArtifacts() {
   }
   try {
     if (fs.existsSync(EXPORT_FILE)) fs.unlinkSync(EXPORT_FILE);
+    if (fs.existsSync(ATTACH_FILE)) fs.unlinkSync(ATTACH_FILE);
   } catch {
     /* ignore */
   }
@@ -391,9 +393,15 @@ async function main() {
   );
 
   const electronPath = require('electron');
+  fs.writeFileSync(ATTACH_FILE, '# 项目资料\n项目代号：朱雀-7\n预算：42 万元\n负责人：林岚\n', 'utf8');
   const child = spawn(electronPath, ['.', `--remote-debugging-port=${CDP_PORT}`], {
     cwd: LAUNCHER_DIR,
-    env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true', LLAMA_SAVE_TEXT_PATH: EXPORT_FILE },
+    env: {
+      ...process.env,
+      ELECTRON_DISABLE_SECURITY_WARNINGS: 'true',
+      LLAMA_SAVE_TEXT_PATH: EXPORT_FILE,
+      LLAMA_PICK_FILES: ATTACH_FILE
+    },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   let childStderr = '';
@@ -523,11 +531,12 @@ async function main() {
         generalActive: gen.classList.contains('is-active'),
         coderTemp: coder.querySelector('.ac-meta').textContent,
         sidebar: document.querySelectorAll('.agent-list-item').length,
-        sidebarTags: Array.from(document.querySelectorAll('.agent-list-item')).map((x) => x.querySelector('.ali-tag').textContent)
+        sidebarTags: Array.from(document.querySelectorAll('.agent-list-item')).map((x) => x.querySelector('.ali-tag').textContent),
+        cols: getComputedStyle(document.querySelector('.agents-grid')).gridTemplateColumns.split(' ').length
       };
     })()`);
     note(`agents view: ${JSON.stringify(av)}`);
-    assert(av.view === 'agents' && av.cards === 6 && av.sidebar === 6, '智能体工作区应有 6 个内置智能体');
+    assert(av.view === 'agents' && av.cards === 6 && av.sidebar === 6 && av.cols === 3, '智能体工作区应为三列布局并显示 6 个内置智能体');
     assert(av.generalActs.length === 2 && av.generalActs.includes('copy') && !av.generalActs.includes('delete'), '内置智能体只应提供 开始对话 / 复制为我的');
     assert(av.generalCustomBadge === false, '内置智能体不应显示「自定义」徽标');
     assert(av.generalActive === true, '默认当前智能体应为通用助手');
@@ -880,9 +889,326 @@ async function main() {
     assert(restored.chip === '周报小助手' && /温度 0\.35/.test(restored.gen), '切回旧会话应恢复其智能体与温度');
     assert(restored.rows === 6 && restored.emptyHidden === true, '切回旧会话应恢复 3 轮共 6 条消息');
 
+    // ---------------------------------------------------------------- 9.5 v3.1 会话重命名（Enter 保存 / Esc 取消）
+    const renameStart = await cdp.evaluate(`(() => {
+      const items = Array.from(document.querySelectorAll('.conv-item'));
+      const target = items.find((el) => el.textContent.includes('你好呀'));
+      if (!target) return { found: false, titles: items.map((x) => x.textContent) };
+      target.querySelector('.conv-rename').click();
+      const inp = document.querySelector('.conv-rename-input');
+      return { found: true, id: target.dataset.id, hasInput: !!inp, focused: document.activeElement === inp };
+    })()`);
+    note(`rename start: ${JSON.stringify(renameStart)}`);
+    assert(renameStart.found && renameStart.hasInput && renameStart.focused, '点击重命名应出现并获得焦点的行内输入框');
+    await cdp.evaluate(`(() => {
+      const inp = document.querySelector('.conv-rename-input');
+      inp.value = '你好-已重命名';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      return true;
+    })()`);
+    await sleep(260);
+    const renamed = await cdp.evaluate(`(() => {
+      const list = JSON.parse(localStorage.getItem('llamaLauncher.conversations.v2') || '[]');
+      const conv = list.find((c) => (c.messages || []).some((m) => m.content === '你好呀')) || {};
+      return {
+        title: conv.title || '',
+        titles: Array.from(document.querySelectorAll('.conv-item .conv-title')).map((x) => x.textContent),
+        groups: Array.from(document.querySelectorAll('.conv-group-label')).map((x) => x.textContent),
+        toast: document.getElementById('toast').textContent
+      };
+    })()`);
+    note(`renamed: ${JSON.stringify(renamed)}`);
+    assert(renamed.title === '你好-已重命名' && renamed.titles.includes('你好-已重命名'), '按 Enter 应保存新标题并持久化');
+    assert(renamed.groups.length === 1 && renamed.groups[0] === '今天', '今天的会话应归入「今天」分组');
+    assert(/已重命名/.test(renamed.toast), '重命名成功应有 toast');
+
+    await cdp.evaluate(`(() => {
+      const title = Array.from(document.querySelectorAll('.conv-item .conv-title')).find((x) => x.textContent === '你好-已重命名');
+      title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(180);
+    await cdp.evaluate(`(() => {
+      const inp = document.querySelector('.conv-rename-input');
+      inp.value = '不应保存的标题';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return true;
+    })()`);
+    await sleep(220);
+    const renameCancelled = await cdp.evaluate(`(() => {
+      const list = JSON.parse(localStorage.getItem('llamaLauncher.conversations.v2') || '[]');
+      return { title: (list.find((c) => (c.messages || []).some((m) => m.content === '你好呀')) || {}).title || '', inputGone: !document.querySelector('.conv-rename-input') };
+    })()`);
+    note(`rename cancel: ${JSON.stringify(renameCancelled)}`);
+    assert(renameCancelled.title === '你好-已重命名' && renameCancelled.inputGone, 'Esc 应取消重命名且不改标题');
+
+    // ---------------------------------------------------------------- 9.6 会话搜索（标题 / 正文）与空态
+    await cdp.evaluate(`(() => {
+      const s = document.getElementById('convSearch');
+      s.value = '触发错误';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(200);
+    const searchHit = await cdp.evaluate(`({
+      items: Array.from(document.querySelectorAll('.conv-item .conv-title')).map((x) => x.textContent),
+      clearVisible: !document.getElementById('btnConvSearchClear').hidden
+    })`);
+    note(`search hit: ${JSON.stringify(searchHit)}`);
+    assert(searchHit.items.length === 1 && searchHit.items[0] === '帮我整理这周的周报' && searchHit.clearVisible, '搜索正文关键词应命中对应会话并显示清空按钮');
+    await cdp.evaluate(`document.getElementById('btnConvSearchClear').click(); true`);
+    await sleep(200);
+    const searchCleared = await cdp.evaluate(`({ items: document.querySelectorAll('.conv-item').length, value: document.getElementById('convSearch').value, clearHidden: document.getElementById('btnConvSearchClear').hidden })`);
+    assert(searchCleared.items === 2 && searchCleared.value === '' && searchCleared.clearHidden === true, '清空搜索应恢复全部会话');
+    await cdp.evaluate(`(() => {
+      const s = document.getElementById('convSearch');
+      s.value = 'zzz-不存在的关键词';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(180);
+    const searchEmpty = await cdp.evaluate(`({ items: document.querySelectorAll('.conv-item').length, text: (document.querySelector('.conv-empty') || {}).textContent || '' })`);
+    note(`search empty: ${JSON.stringify(searchEmpty)}`);
+    assert(searchEmpty.items === 0 && /没有找到匹配的对话/.test(searchEmpty.text), '无结果应显示搜索空态');
+    await cdp.evaluate(`(() => {
+      const s = document.getElementById('convSearch');
+      s.value = '';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      return true;
+    })()`);
+    await sleep(180);
+    const hotkeyK = await cdp.evaluate(`document.activeElement && document.activeElement.id`);
+    assert(hotkeyK === 'convSearch', `Ctrl+K 应聚焦会话搜索框，实际 ${hotkeyK}`);
+
+    // ---------------------------------------------------------------- 9.7 侧边栏折叠（按钮 / Ctrl+B / 持久化）
+    await cdp.evaluate(`document.getElementById('btnSidebarToggle').click(); true`);
+    await sleep(420);
+    const sbCollapsed = await cdp.evaluate(`(() => {
+      const w = Math.round(document.getElementById('sidebar').getBoundingClientRect().width);
+      return {
+        ds: document.body.dataset.sidebar,
+        ls: localStorage.getItem('llamaLauncher.sidebar.v31'),
+        aria: document.getElementById('btnSidebarToggle').getAttribute('aria-expanded'),
+        width: w
+      };
+    })()`);
+    note(`sidebar collapsed: ${JSON.stringify(sbCollapsed)}`);
+    assert(sbCollapsed.ds === 'collapsed' && sbCollapsed.ls === 'collapsed' && sbCollapsed.aria === 'false', '收起侧栏应更新状态 / 本地存储 / aria');
+    assert(sbCollapsed.width <= 80, `收起后侧栏宽度应约 64px，实际 ${sbCollapsed.width}`);
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-collapsed.png'));
+    await cdp.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true })); true`);
+    await sleep(420);
+    const sbOpened = await cdp.evaluate(`(() => ({ ds: document.body.dataset.sidebar, ls: localStorage.getItem('llamaLauncher.sidebar.v31'), width: Math.round(document.getElementById('sidebar').getBoundingClientRect().width) }))()`);
+    note(`sidebar reopened: ${JSON.stringify(sbOpened)}`);
+    assert(sbOpened.ds === 'open' && sbOpened.ls === 'open' && sbOpened.width >= 240, 'Ctrl+B 应展开侧栏并恢复宽度');
+
+    // ---------------------------------------------------------------- 9.8 重新生成（慢速流式重跑最后一条回复）
+    const reqBeforeRegen = mock.requests.length;
+    const regenClicked = await cdp.evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('.msg-assistant'));
+      const last = rows[rows.length - 1];
+      const btn = last && last.querySelector('[data-regen]');
+      if (!btn) return { clicked: false, actions: last ? last.querySelector('.msg-actions').textContent : '' };
+      btn.click();
+      return { clicked: true, streaming: !!document.querySelector('.msg-assistant.is-streaming') };
+    })()`);
+    note(`regen clicked: ${JSON.stringify(regenClicked)}`);
+    assert(regenClicked.clicked === true, '助手消息应提供重新生成按钮');
+    await waitFor(async () => mock.requests.length > reqBeforeRegen, 6000, 100, 'regenerate request');
+    const regenLast = await waitFor(async () => {
+      const s = await cdp.evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('.msg-assistant'));
+        const last = rows[rows.length - 1];
+        if (!last || last.classList.contains('is-streaming')) return null;
+        return {
+          content: (last.querySelector('.msg-content') || {}).textContent || '',
+          stopped: !!last.querySelector('.msg-stopped'),
+          meta: (last.querySelector('.msg-meta') || {}).textContent || '',
+          rows: rows.length,
+          totalMsgs: document.querySelectorAll('.msg').length,
+          stored: (JSON.parse(localStorage.getItem('llamaLauncher.conversations.v2') || '[]').find((c) => c.title === '帮我整理这周的周报') || { messages: [] }).messages.length
+        };
+      })()`);
+      return s && /慢速数据块24/.test(s.content) ? s : null;
+    }, 20000, 200, 'regenerated slow reply complete');
+    note(`regenerated: ${JSON.stringify({ ...regenLast, content: regenLast.content.slice(-40) })}`);
+    const regenReq = mock.requests[reqBeforeRegen];
+    const regenLastUser = regenReq.messages[regenReq.messages.length - 1];
+    assert(regenReq.temperature === 0.35 && /慢速输出一下/.test(regenLastUser.content), '重新生成应沿用原提问与智能体温度 0.35');
+    assert(regenLast.rows === 3 && regenLast.totalMsgs === 6 && regenLast.stored === 6, '重新生成应原位替换最后一条助手消息，不追加新消息');
+    assert(!regenLast.stopped && /18\.4 tok\/s/.test(regenLast.meta.replace(/\s+/g, ' ')), '重新生成完成后不应残留「已停止」并显示新耗时');
+
+    // ---------------------------------------------------------------- 9.9 回到底部悬浮按钮（缩小视口触发溢出）
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 520, deviceScaleFactor: 1, mobile: false });
+    await sleep(380);
+    await cdp.evaluate(`(() => { const m = document.getElementById('messages'); m.scrollTop = 0; m.dispatchEvent(new Event('scroll')); return true; })()`);
+    await sleep(220);
+    const scrollUi = await cdp.evaluate(`(() => {
+      const m = document.getElementById('messages');
+      const b = document.getElementById('btnScrollBottom');
+      return { room: Math.round(m.scrollHeight - m.scrollTop - m.clientHeight), visible: !b.hidden };
+    })()`);
+    note(`scroll button: ${JSON.stringify(scrollUi)}`);
+    assert(scrollUi.room > 140 && scrollUi.visible === true, '离开底部超过阈值时应显示回到底部按钮');
+    await cdp.evaluate(`document.getElementById('btnScrollBottom').click(); true`);
+    await sleep(250);
+    const scrollAfter = await cdp.evaluate(`(() => {
+      const m = document.getElementById('messages');
+      return { room: Math.round(m.scrollHeight - m.scrollTop - m.clientHeight), hidden: document.getElementById('btnScrollBottom').hidden };
+    })()`);
+    note(`scroll after click: ${JSON.stringify(scrollAfter)}`);
+    assert(scrollAfter.room < 10 && scrollAfter.hidden === true, '点击回到底部后应滚至底部并隐藏按钮');
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    await sleep(380);
+
+    // ---------------------------------------------------------------- 9.10 智能体快速切换下拉菜单
+    await cdp.evaluate(`document.getElementById('btnAgentChip').click(); true`);
+    await sleep(240);
+    const agentMenuUi = await cdp.evaluate(`(() => {
+      const items = Array.from(document.querySelectorAll('#agentMenu .am-item'));
+      const menu = document.getElementById('agentMenu');
+      const manage = menu.querySelector('[data-manage-agents]');
+      const mr = menu.getBoundingClientRect();
+      const br = manage ? manage.getBoundingClientRect() : null;
+      return {
+        open: document.body.dataset.agentMenu === 'open',
+        hidden: menu.hidden,
+        expanded: document.getElementById('btnAgentChip').getAttribute('aria-expanded'),
+        count: items.length,
+        current: (document.querySelector('#agentMenu .am-item.is-current .am-name') || {}).textContent || '',
+        manage: !!manage,
+        manageVisible: !!(br && br.height > 0 && br.top >= mr.top - 1 && br.bottom <= mr.bottom + 1)
+      };
+    })()`);
+    note(`agent menu: ${JSON.stringify(agentMenuUi)}`);
+    assert(agentMenuUi.open && !agentMenuUi.hidden && agentMenuUi.expanded === 'true', '点击智能体 chip 应展开快速切换菜单');
+    assert(agentMenuUi.count === 7 && agentMenuUi.current === '周报小助手' && agentMenuUi.manage && agentMenuUi.manageVisible, '下拉应完整列出 7 个智能体、当前项与「管理全部智能体」入口');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-agent-menu.png'));
+    await cdp.evaluate(`document.querySelector('#agentMenu .am-item[data-agent="general"]').click(); true`);
+    await sleep(360);
+    const afterQuickSwitch = await cdp.evaluate(`({
+      open: document.body.dataset.agentMenu === 'open',
+      view: document.body.dataset.view,
+      chip: document.getElementById('agentChipName').textContent,
+      title: document.getElementById('emptyTitle').textContent,
+      emptyHidden: document.getElementById('emptyState').hidden
+    })`);
+    note(`quick switch to general: ${JSON.stringify(afterQuickSwitch)}`);
+    assert(!afterQuickSwitch.open && afterQuickSwitch.view === 'chat' && afterQuickSwitch.chip === '通用助手' && afterQuickSwitch.emptyHidden === false, '从下拉选择智能体应关闭菜单并进入该智能体的新对话');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-empty.png'));
+
+    // ---------------------------------------------------------------- 9.11 附件上下文（LLAMA_PICK_FILES 注入本地文本文件）
+    await cdp.evaluate(`document.getElementById('btnAttach').click(); true`);
+    const attachUi = await waitFor(async () => {
+      const s = await cdp.evaluate(`(() => {
+        const chips = Array.from(document.querySelectorAll('#attachRow .attach-chip'));
+        return { count: chips.length, name: chips[0] ? chips[0].querySelector('.attach-name').textContent : '', size: chips[0] ? chips[0].querySelector('.attach-size').textContent : '', rowHidden: document.getElementById('attachRow').hidden, toast: document.getElementById('toast').textContent };
+      })()`);
+      return s && s.count === 1 ? s : null;
+    }, 6000, 120, 'attachment chip');
+    note(`attachment added: ${JSON.stringify(attachUi)}`);
+    assert(attachUi.name === 'llama-v3-attach.md' && !attachUi.rowHidden && /已添加 1 个附件/.test(attachUi.toast), '选择文件后应显示附件 chip 与提示');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-attach.png'));
+    const reqBeforeAttach = mock.requests.length;
+    await cdp.evaluate(`(() => {
+      const i = document.getElementById('input');
+      i.value = '总结附件要点';
+      i.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('btnSend').click();
+      return true;
+    })()`);
+    await waitFor(async () => mock.requests.length > reqBeforeAttach, 6000, 100, 'attachment chat request');
+    await waitFor(async () => cdp.evaluate(`document.querySelectorAll('.msg-assistant').length >= 1 && !document.querySelector('.msg-assistant.is-streaming')`), 12000, 150, 'attachment reply');
+    await sleep(260);
+    const attachReq = mock.requests[reqBeforeAttach];
+    const attachUserMsg = attachReq.messages[attachReq.messages.length - 1];
+    const au = attachUserMsg ? String(attachUserMsg.content || '') : '';
+    const attachResult = await cdp.evaluate(`(() => {
+      const fileEl = document.querySelector('.msg-user .msg-file');
+      const convs = JSON.parse(localStorage.getItem('llamaLauncher.conversations.v2') || '[]');
+      const latest = convs.find((c) => (c.messages || []).some((m) => m.content === '总结附件要点')) || { messages: [] };
+      const um = latest.messages.find((m) => m.role === 'user') || {};
+      return {
+        fileText: fileEl ? fileEl.textContent : '',
+        chipCount: document.querySelectorAll('#attachRow .attach-chip').length,
+        rowHidden: document.getElementById('attachRow').hidden,
+        convCount: convs.length,
+        storedAtts: Array.isArray(um.attachments) ? um.attachments.map((a) => ({ name: a.name, size: a.size, hasContent: typeof a.content === 'string' && a.content.includes('朱雀-7') })) : []
+      };
+    })()`);
+    note(`attachment sent: ${JSON.stringify({ orderOk: au.indexOf('项目代号') >= 0 && au.indexOf('项目代号') < au.indexOf('总结附件要点'), hasCode: /朱雀-7/.test(au), hasBudget: /42 万元/.test(au), fence: /`{4}/.test(au), ui: attachResult })}`);
+    assert(/朱雀-7/.test(au) && /42 万元/.test(au) && /总结附件要点/.test(au), '请求体应包含附件内容与用户问题');
+    assert(au.indexOf('项目代号') >= 0 && au.indexOf('项目代号') < au.indexOf('总结附件要点'), '附件内容应位于用户问题之前');
+    assert(/`{4}/.test(au), '附件上下文应使用四反引号围栏包裹');
+    assert(attachResult.fileText.includes('llama-v3-attach.md') && attachResult.chipCount === 0 && attachResult.rowHidden === true, '发送后用户消息应显示附件标记且输入区附件被清空');
+    assert(attachResult.convCount === 3 && attachResult.storedAtts.length === 1 && attachResult.storedAtts[0].name === 'llama-v3-attach.md' && attachResult.storedAtts[0].hasContent === true, '会话应持久化附件名/大小/内容');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-attach-sent.png'));
+
+    // ---------------------------------------------------------------- 9.12 智能体工作区搜索与筛选
+    await cdp.evaluate(`document.getElementById('navAgents').click(); true`);
+    await sleep(320);
+    await cdp.evaluate(`(() => { const s = document.getElementById('agentSearch'); s.value = '周报'; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await sleep(200);
+    const af1 = await cdp.evaluate(`({ cards: Array.from(document.querySelectorAll('.agent-card .ac-name')).map((x) => x.textContent), empty: document.getElementById('agentsEmpty').hidden === false })`);
+    note(`agent search 周报: ${JSON.stringify(af1)}`);
+    assert(af1.cards.length === 1 && af1.cards[0] === '周报小助手' && !af1.empty, '搜索「周报」应只显示周报小助手');
+    await cdp.evaluate(`document.querySelector('#agentFilter .filter-chip[data-filter="builtin"]').click(); true`);
+    await sleep(200);
+    const af2 = await cdp.evaluate(`({ cards: document.querySelectorAll('.agent-card').length, empty: document.getElementById('agentsEmpty').hidden === false, resetVisible: !document.getElementById('btnAgentFilterReset').hidden })`);
+    note(`agent filter builtin + query: ${JSON.stringify(af2)}`);
+    assert(af2.cards === 0 && af2.empty === true && af2.resetVisible === true, '内置 + 不匹配关键词应显示空态与重置按钮');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-agents-empty.png'));
+    await cdp.evaluate(`document.getElementById('btnAgentFilterReset').click(); true`);
+    await sleep(200);
+    const af3 = await cdp.evaluate(`({ cards: document.querySelectorAll('.agent-card').length, query: document.getElementById('agentSearch').value, active: (document.querySelector('#agentFilter .filter-chip.is-active') || { dataset: {} }).dataset.filter, empty: document.getElementById('agentsEmpty').hidden === false })`);
+    note(`agent reset: ${JSON.stringify(af3)}`);
+    assert(af3.cards === 7 && af3.query === '' && af3.active === 'all' && af3.empty === false, '重置应清空搜索并恢复全部 7 个智能体');
+    await cdp.evaluate(`document.querySelector('#agentFilter .filter-chip[data-filter="custom"]').click(); true`);
+    await sleep(180);
+    const af4 = await cdp.evaluate(`document.querySelectorAll('.agent-card').length`);
+    assert(af4 === 1, '自定义筛选应只显示 1 个自定义智能体');
+    await cdp.evaluate(`document.querySelector('#agentFilter .filter-chip[data-filter="all"]').click(); true`);
+    await sleep(160);
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-agents-fixed.png'));
+
+    // ---------------------------------------------------------------- 9.13 设置弹窗分类导航 + 关于版本 + 日志（含附件读取记录）
+    await cdp.evaluate(`document.getElementById('btnSettings').click(); true`);
+    await sleep(420);
+    const st1 = await cdp.evaluate(`(() => {
+      const visible = () => Array.from(document.querySelectorAll('#settingsDrawer .set-section')).filter((s) => !s.hidden).map((s) => s.dataset.set);
+      const snap = () => ({
+        visible: visible(),
+        active: (document.querySelector('#setNav .set-nav-item.is-active') || { dataset: {} }).dataset.set,
+        sections: document.querySelectorAll('#settingsDrawer .set-section').length,
+        about: document.getElementById('aboutVersion').textContent,
+        about2: document.getElementById('aboutVersion2').textContent
+      });
+      const first = snap();
+      document.querySelector('#setNav .set-nav-item[data-set="about"]').click();
+      const about = snap();
+      document.querySelector('#setNav .set-nav-item[data-set="logs"]').click();
+      const logs = snap();
+      document.querySelector('#setNav .set-nav-item[data-set="inference"]').click();
+      const inference = snap();
+      return { first, about, logs, inference, logText: (document.getElementById('logView').textContent || '').slice(-300), logCount: document.getElementById('logCount').textContent };
+    })()`);
+    note(`settings nav: ${JSON.stringify({ first: st1.first, about: st1.about, logs: st1.logs, inference: st1.inference, logCount: st1.logCount, logHasAttach: /附件/.test(st1.logText) })}`);
+    assert(st1.first.sections === 5 && st1.first.visible.length === 1 && st1.first.visible[0] === 'service', '设置弹窗应包含 5 个分区，默认只显示「服务与目录」');
+    assert(st1.about.visible[0] === 'about' && st1.about.active === 'about' && /v?3\.1\.0/.test(st1.about.about) && /v?3\.1\.0/.test(st1.about.about2), '关于分区应显示 v3.1.0 版本号');
+    assert(st1.logs.visible[0] === 'logs' && st1.logs.active === 'logs', '运行日志分区应可切换');
+    assert(/附件/.test(st1.logText), '运行日志应记录附件读取');
+    assert(st1.inference.visible[0] === 'inference' && st1.inference.active === 'inference', '推理参数分区应可切换');
+    await sleep(200);
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v31-settings-inference.png'));
+    await cdp.evaluate(`document.getElementById('btnCloseDrawer').click(); true`);
+    await sleep(320);
+    const closed = await cdp.evaluate(`({ drawer: document.body.dataset.drawer, hasOpen: document.getElementById('settingsDrawer').classList.contains('is-open') })`);
+    assert(closed.drawer === 'closed' && !closed.hasOpen, '关闭设置弹窗应移除 open 状态');
+
     // ---------------------------------------------------------------- 10. 清理 & 关闭
     await cdp.evaluate(`(() => {
-      ['llamaLauncher.conversations.v2', 'llamaLauncher.model.v2', 'llamaLauncher.agents.v3', 'llamaLauncher.agent.v3'].forEach((k) => localStorage.removeItem(k));
+      ['llamaLauncher.conversations.v2', 'llamaLauncher.model.v2', 'llamaLauncher.agents.v3', 'llamaLauncher.agent.v3', 'llamaLauncher.sidebar.v31'].forEach((k) => localStorage.removeItem(k));
       return true;
     })()`);
     note('localStorage cleared');
@@ -910,7 +1236,7 @@ async function main() {
     if (childStderr.trim()) log(`stderr tail:\n${childStderr.trim().slice(-1500)}`);
     try {
       if (cdp) {
-        await cdp.evaluate(`['llamaLauncher.conversations.v2', 'llamaLauncher.model.v2', 'llamaLauncher.agents.v3', 'llamaLauncher.agent.v3'].forEach((k) => localStorage.removeItem(k)); true`);
+        await cdp.evaluate(`['llamaLauncher.conversations.v2', 'llamaLauncher.model.v2', 'llamaLauncher.agents.v3', 'llamaLauncher.agent.v3', 'llamaLauncher.sidebar.v31'].forEach((k) => localStorage.removeItem(k)); true`);
         await cdp.evaluate(`window.launcher.win.close(); true`);
       }
     } catch {

@@ -1,8 +1,8 @@
 {
   "name": "llama-launcher",
   "productName": "Llama 启动台",
-  "version": "3.0.0",
-  "description": "llama.cpp 本地推理的桌面智能体工作台：对话 / 模型中心 / 智能体三工作区，一键启动服务、加载与卸载模型、自定义智能体、导出 Markdown（Vulkan x64）",
+  "version": "3.1.0",
+  "description": "llama.cpp 本地推理的桌面智能体工具平台：ChatGPT 式对话工作区（会话搜索/分组/重命名、附件上下文、重新生成）、智能体工作区、模型中心，一键启动服务（Vulkan x64）",
   "main": "src/main.js",
   "private": true,
   "license": "MIT",

@@ -220,6 +220,24 @@
     };
   }
 
+  /**
+   * 把用户附件拼进发送给模型的 user 消息：
+   * 参考文件在前、用户问题在后；用四反引号围栏包住正文，避免正文里的三反引号破坏结构。
+   */
+  function buildAttachmentContext(text, attachments) {
+    const question = String(text == null ? '' : text);
+    const list = Array.isArray(attachments)
+      ? attachments.filter((a) => a && typeof a.content === 'string' && a.content.length > 0)
+      : [];
+    if (!list.length) return question;
+    const blocks = list.map((a, i) => {
+      const name = a.name || `附件 ${i + 1}`;
+      const body = a.content.replace(/\r\n/g, '\n');
+      return `【附件 ${i + 1}：${name}】\n\`\`\`\`\n${body}\n\`\`\`\``;
+    });
+    return `以下是用户提供的参考资料（共 ${list.length} 份），请结合它们回答后面的问题：\n\n${blocks.join('\n\n')}\n\n---\n用户的问题：\n${question}`;
+  }
+
   /** 把一条会话导出为 Markdown。 */
   function buildConversationMarkdown(conv, agent) {
     const c = conv || {};
@@ -240,6 +258,10 @@
       if (!m) continue;
       if (m.role === 'user') {
         lines.push('## 用户', '', String(m.content || ''), '');
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          const names = m.attachments.map((a) => (a && a.name ? `「${a.name}」` : '「未命名文件」')).join('、');
+          lines.push(`附件：${names}`, '');
+        }
       } else {
         lines.push(`## 助手${m.model ? `（${m.model}）` : ''}`, '');
         if (m.content) lines.push(String(m.content), '');
@@ -262,6 +284,7 @@
     validateAgentDraft,
     buildCustomAgent,
     resolveChatConfig,
+    buildAttachmentContext,
     buildConversationMarkdown
   };
 

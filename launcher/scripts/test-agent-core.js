@@ -204,4 +204,38 @@ test('splitSuggestions：去空行、裁剪到 3 条、去首尾空白', () => {
   assert.deepEqual(AgentCore.splitSuggestions(null), []);
 });
 
+test('buildAttachmentContext：无附件时原样返回问题', () => {
+  assert.equal(AgentCore.buildAttachmentContext('你好', []), '你好');
+  assert.equal(AgentCore.buildAttachmentContext('你好', null), '你好');
+  assert.equal(AgentCore.buildAttachmentContext('你好', [{ name: 'a.txt', content: '' }]), '你好');
+});
+
+test('buildAttachmentContext：附件在前、问题在后，四反引号围栏保护正文', () => {
+  const out = AgentCore.buildAttachmentContext('总结一下这两个文件', [
+    { name: 'note.md', content: '# 标题\n正文内容' },
+    { name: 'code.js', content: 'const a = 1;\r\nconst b = 2;' }
+  ]);
+  assert.ok(out.indexOf('【附件 1：note.md】') < out.indexOf('【附件 2：code.js】'));
+  assert.ok(out.indexOf('【附件 2：code.js】') < out.indexOf('用户的问题：'));
+  assert.ok(out.includes('共 2 份'));
+  assert.ok(out.includes('````\nconst a = 1;\nconst b = 2;\n````'));
+  assert.ok(out.endsWith('用户的问题：\n总结一下这两个文件'));
+});
+
+test('buildAttachmentContext：正文含三反引号时仍用四反引号包裹', () => {
+  const out = AgentCore.buildAttachmentContext('看看代码', [{ name: 'a.md', content: '```js\nx\n```' }]);
+  assert.ok(out.includes('````\n```js\nx\n```\n````'));
+});
+
+test('buildConversationMarkdown：用户消息的附件名写入导出', () => {
+  const md = AgentCore.buildConversationMarkdown(
+    {
+      title: '带附件的会话',
+      messages: [{ role: 'user', content: '总结附件', attachments: [{ name: '周报.md', content: 'x' }, { name: '数据.csv', content: 'y' }] }]
+    },
+    null
+  );
+  assert.ok(md.includes('附件：「周报.md」、「数据.csv」'));
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('launcher', {
   info: () => ipcRenderer.invoke('app:info'),
   copyText: (text) => ipcRenderer.invoke('app:copyText', text),
   saveText: (payload) => ipcRenderer.invoke('app:saveText', payload),
+  pickFiles: () => ipcRenderer.invoke('app:pickFiles'),
   start: () => ipcRenderer.invoke('llama:start'),
   stop: () => ipcRenderer.invoke('llama:stop'),
   restart: () => ipcRenderer.invoke('llama:restart'),
