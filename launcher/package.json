@@ -1,0 +1,59 @@
+{
+  "name": "llama-launcher",
+  "productName": "Llama 启动台",
+  "version": "1.0.0",
+  "description": "llama.cpp 本地服务的桌面一键启动客户端（Vulkan x64）",
+  "main": "src/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "AISHEN",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke-test",
+    "dist": "node scripts/build.js"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.aischen.llama-launcher",
+    "productName": "Llama 启动台",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/llama",
+        "to": "llama"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Llama 启动台",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "artifactName": "LlamaLauncher-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+    />
+    <title>Llama 启动台</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="noise" aria-hidden="true"></div>
+    <div class="backdrop-art" aria-hidden="true"></div>
+
+    <div class="app">
+      <header class="titlebar">
+        <div class="brand">
+          <img class="brand-logo" src="../assets/icon-64.png" alt="" draggable="false" />
+          <div class="brand-text">
+            <span class="brand-name">Llama 启动台</span>
+            <span class="brand-sub" id="brandSub">llama.cpp · Vulkan ×64 · 本机推理</span>
+          </div>
+        </div>
+        <div class="titlebar-spacer"></div>
+        <div class="win-controls">
+          <button class="win-btn" id="winMin" title="最小化" aria-label="最小化">
+            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5h8" /></svg>
+          </button>
+          <button class="win-btn" id="winMax" title="最大化 / 还原" aria-label="最大化">
+            <svg viewBox="0 0 12 12" width="12" height="12">
+              <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" />
+            </svg>
+          </button>
+          <button class="win-btn win-btn-close" id="winClose" title="关闭" aria-label="关闭">
+            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="layout">
+        <!-- 主状态区 -->
+        <section class="hero panel" id="heroPanel" data-status="stopped">
+          <div class="hero-copy">
+            <div class="status-badge" id="statusBadge">
+              <span class="status-dot"></span>
+              <span id="statusText">待机</span>
+            </div>
+            <h1 class="hero-title" id="heroTitle">服务未启动</h1>
+            <p class="hero-desc" id="heroDesc">点击「一键启动」，拉起 llama.cpp 本地推理服务。</p>
+
+            <div class="hero-actions">
+              <button class="btn btn-primary" id="btnToggle"><span id="btnToggleLabel">一键启动</span></button>
+              <button class="btn btn-ghost" id="btnWebui" disabled>
+                打开 WebUI<span class="arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+
+            <div class="hero-foot">
+              <div class="kv">
+                <span class="kv-k">服务地址</span>
+                <span class="kv-v mono" id="valUrl">http://127.0.0.1:9931</span>
+              </div>
+              <div class="kv">
+                <span class="kv-k">模型</span>
+                <span class="kv-v" id="valModels">未发现模型</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-orbit" aria-hidden="true">
+            <svg class="orbit-svg" viewBox="0 0 200 200">
+              <circle class="orbit-track" cx="100" cy="100" r="88" />
+              <circle class="orbit-progress" id="orbitProgress" cx="100" cy="100" r="88" />
+              <circle class="orbit-inner" cx="100" cy="100" r="68" />
+            </svg>
+            <div class="orbit-center">
+              <span class="orbit-state" id="orbitState">OFF</span>
+              <span class="orbit-cap" id="orbitCap">待机</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 配置区 -->
+        <aside class="config panel">
+          <div class="panel-head">
+            <h2>服务配置</h2>
+            <span class="panel-hint">自动保存</span>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputPort">服务端口</label>
+            </div>
+            <div class="field-row">
+              <input
+                class="input mono"
+                id="inputPort"
+                type="number"
+                min="1024"
+                max="65535"
+                step="1"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <button class="btn btn-mini" id="btnPortSave">应用</button>
+            </div>
+            <div class="field-tip" id="portTip">默认 9931，配置会自动保存。</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">模型目录</span>
+              <button class="link-btn" id="btnOpenModels">打开目录</button>
+            </div>
+            <div class="path-box mono" id="valModelsDir">未设置</div>
+            <div class="field-row">
+              <button class="btn btn-mini" id="btnPickModels">选择目录…</button>
+              <span class="chip" id="modelChip">0 个模型</span>
+            </div>
+            <div class="field-tip">把 .gguf 模型放进该目录，llama 会自动发现并按需加载。</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">llama.exe</span>
+              <button class="link-btn" id="btnRevealExe">打开位置</button>
+            </div>
+            <div class="path-box mono" id="valExe">—</div>
+            <div class="field-row">
+              <button class="btn btn-mini" id="btnPickExe">更换…</button>
+              <span class="chip" id="exeChip">—</span>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 日志区 -->
+        <section class="logs panel">
+          <div class="panel-head">
+            <h2>运行日志</h2>
+            <div class="logs-actions">
+              <span class="log-count" id="logCount">0 行</span>
+              <button class="link-btn" id="btnClearLogs">清空</button>
+            </div>
+          </div>
+          <div class="log-view mono" id="logView" role="log" aria-live="polite"></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

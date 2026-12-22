@@ -1,0 +1,18 @@
+# llama.cpp 发行二进制（来自上游 zip，可重新下载，不入 git）
+/*.exe
+/*.dll
+/LICENSE-LLVM-OpenMP
+/*.zip
+
+# 打包时由 launcher/scripts/build.js 从项目根同步的 llama 二进制副本
+launcher/vendor/
+
+# 依赖与构建产物
+launcher/node_modules/
+launcher/dist/
+
+# 杂项
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
