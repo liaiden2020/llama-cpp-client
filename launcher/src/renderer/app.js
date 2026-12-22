@@ -4,9 +4,16 @@
   const $ = (id) => document.getElementById(id);
   const api = window.launcher;
   const core = window.ChatCore;
+  const AgentCore = window.AgentCore;
 
   const STORAGE_CONVS = 'llamaLauncher.conversations.v2';
   const STORAGE_MODEL = 'llamaLauncher.model.v2';
+  const STORAGE_AGENTS = 'llamaLauncher.agents.v3';
+  const STORAGE_AGENT = 'llamaLauncher.agent.v3';
+
+  const MODEL_GLYPH_SVG =
+    '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>';
 
   const els = {
     brandSub: $('brandSub'),
@@ -16,6 +23,20 @@
     winMin: $('winMin'),
     winMax: $('winMax'),
     winClose: $('winClose'),
+
+    // 导航与侧边栏
+    navChat: $('navChat'),
+    navModels: $('navModels'),
+    navAgents: $('navAgents'),
+    sideChat: $('sideChat'),
+    sideModels: $('sideModels'),
+    sideAgents: $('sideAgents'),
+    sideModelsDir: $('sideModelsDir'),
+    sidePickModels: $('sidePickModels'),
+    sideOpenModels: $('sideOpenModels'),
+    sideModelsChip: $('sideModelsChip'),
+    agentCount: $('agentCount'),
+    agentList: $('agentList'),
 
     btnNewChat: $('btnNewChat'),
     convCount: $('convCount'),
@@ -27,10 +48,20 @@
     btnSvcToggle: $('btnSvcToggle'),
     btnOpenLogs: $('btnOpenLogs'),
 
+    // 视图
+    viewChat: $('viewChat'),
+    viewModels: $('viewModels'),
+    viewAgents: $('viewAgents'),
+
+    // 对话
     btnModelPicker: $('btnModelPicker'),
     modelDot: $('modelDot'),
     modelName: $('modelName'),
     modelMenu: $('modelMenu'),
+    btnAgentChip: $('btnAgentChip'),
+    agentChipIcon: $('agentChipIcon'),
+    agentChipName: $('agentChipName'),
+    btnExportChat: $('btnExportChat'),
     btnClearChat: $('btnClearChat'),
     btnWebui: $('btnWebui'),
     chatBanner: $('chatBanner'),
@@ -39,6 +70,8 @@
 
     messages: $('messages'),
     emptyState: $('emptyState'),
+    emptyGlyph: $('emptyGlyph'),
+    emptyTitle: $('emptyTitle'),
     emptySub: $('emptySub'),
     suggestGrid: $('suggestGrid'),
     msgStream: $('msgStream'),
@@ -48,6 +81,43 @@
     composerHint: $('composerHint'),
     genParams: $('genParams'),
 
+    // 模型工作区
+    btnModelsPick: $('btnModelsPick'),
+    btnModelsOpen: $('btnModelsOpen'),
+    btnModelsRefresh: $('btnModelsRefresh'),
+    statDir: $('statDir'),
+    statTotal: $('statTotal'),
+    statLoaded: $('statLoaded'),
+    statBackend: $('statBackend'),
+    modelsGrid: $('modelsGrid'),
+    modelsEmpty: $('modelsEmpty'),
+    modelsEmptyGlyph: $('modelsEmptyGlyph'),
+    modelsEmptyTitle: $('modelsEmptyTitle'),
+    modelsEmptyDesc: $('modelsEmptyDesc'),
+    btnModelsPickEmpty: $('btnModelsPickEmpty'),
+
+    // 智能体工作区
+    btnNewAgent: $('btnNewAgent'),
+    btnNewAgent2: $('btnNewAgent2'),
+    agentsGrid: $('agentsGrid'),
+
+    // 智能体弹窗
+    agentModal: $('agentModal'),
+    agentModalScrim: $('agentModalScrim'),
+    agentModalTitle: $('agentModalTitle'),
+    btnAgentCancelX: $('btnAgentCancelX'),
+    inputAgentName: $('inputAgentName'),
+    agentIconRow: $('agentIconRow'),
+    inputAgentDesc: $('inputAgentDesc'),
+    inputAgentPrompt: $('inputAgentPrompt'),
+    inputAgentTemp: $('inputAgentTemp'),
+    agentTempVal: $('agentTempVal'),
+    inputAgentSuggest: $('inputAgentSuggest'),
+    agentFormError: $('agentFormError'),
+    btnAgentCancel: $('btnAgentCancel'),
+    btnAgentSave: $('btnAgentSave'),
+
+    // 设置抽屉
     drawerScrim: $('drawerScrim'),
     settingsDrawer: $('settingsDrawer'),
     btnCloseDrawer: $('btnCloseDrawer'),
@@ -90,8 +160,14 @@
   let service = { status: 'stopped', port: 9931, url: '', startedAt: 0, message: '', external: false, canStop: false };
   let models = [];
   let modelsSig = '';
+  let modelBusy = {}; // id -> 'load' | 'unload'
   let conversations = [];
   let activeId = '';
+  let customAgents = [];
+  let activeAgentId = 'general';
+  let pendingDeleteAgent = '';
+  let pendingDeleteTimer = 0;
+  let currentView = 'chat';
   let selectedModel = '';
   let stream = null; // { convId, msg, controller }
   let streamRenderQueued = false;
@@ -103,6 +179,9 @@
   let logTotal = 0;
   let toastTimer = 0;
   let modelsTimer = null;
+  let fastPollTimer = null;
+
+  const agentModalState = { mode: 'create', editingId: '', selectedIcon: 'spark', lastFocus: null };
 
   const MAX_LOG_DOM = 800;
 
@@ -156,6 +235,105 @@
     }
   }
 
+  const clampChars = (text, max) => Array.from(String(text)).slice(0, max).join('');
+
+  function truncateText(text, max) {
+    const chars = Array.from(String(text));
+    return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('');
+  }
+
+  function sanitizeFileName(name) {
+    return (
+      String(name || '对话')
+        .replace(/[\\/:*?"<>|\r\n\t]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 48) || '对话'
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // 智能体：数据与解析
+  // ------------------------------------------------------------------
+
+  function allAgents() {
+    return [...AgentCore.BUILTIN_AGENTS.map((a) => ({ ...a, builtin: true })), ...customAgents];
+  }
+
+  function agentById(id) {
+    return allAgents().find((a) => a.id === id) || AgentCore.defaultAgent();
+  }
+
+  function activeAgent() {
+    return agentById(activeAgentId);
+  }
+
+  /** 当前对话上下文对应的智能体：已有会话跟随会话，否则跟随「新对话」的当前智能体。 */
+  function chatAgent() {
+    const conv = activeConv();
+    if (conv && conv.agentId) return agentById(conv.agentId);
+    return activeAgent();
+  }
+
+  function loadCustomAgents() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_AGENTS) || '[]');
+      customAgents = AgentCore.normalizeCustomAgents(raw).map((a) => ({ ...a, builtin: false }));
+    } catch {
+      customAgents = [];
+    }
+  }
+
+  function saveCustomAgents() {
+    try {
+      localStorage.setItem(STORAGE_AGENTS, JSON.stringify(customAgents.slice(0, 100)));
+    } catch (err) {
+      console.warn('保存自定义智能体失败', err);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 视图切换
+  // ------------------------------------------------------------------
+
+  const VIEWS = ['chat', 'models', 'agents'];
+
+  function switchView(view) {
+    if (!VIEWS.includes(view)) view = 'chat';
+    const changed = view !== currentView;
+    currentView = view;
+    document.body.dataset.view = view;
+
+    const tabs = [
+      [els.navChat, 'chat'],
+      [els.navModels, 'models'],
+      [els.navAgents, 'agents']
+    ];
+    for (const [tab, name] of tabs) {
+      const on = name === view;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    els.viewChat.hidden = view !== 'chat';
+    els.viewModels.hidden = view !== 'models';
+    els.viewAgents.hidden = view !== 'agents';
+    els.sideChat.hidden = view !== 'chat';
+    els.sideModels.hidden = view !== 'models';
+    els.sideAgents.hidden = view !== 'agents';
+
+    if (view !== 'chat') closeModelMenu();
+
+    if (view === 'models') {
+      renderModelsView();
+      if (changed && service.status === 'running') refreshModels(true);
+    } else if (view === 'agents') {
+      renderAgentsView();
+    } else if (view === 'chat') {
+      renderAgentChrome();
+      updateComposer();
+    }
+  }
+
   // ------------------------------------------------------------------
   // 会话
   // ------------------------------------------------------------------
@@ -164,7 +342,9 @@
     try {
       const raw = JSON.parse(localStorage.getItem(STORAGE_CONVS) || '[]');
       conversations = Array.isArray(raw)
-        ? raw.filter((c) => c && typeof c.id === 'string' && Array.isArray(c.messages)).map((c) => ({ ...c, messages: Array.isArray(c.messages) ? c.messages : [] }))
+        ? raw
+            .filter((c) => c && typeof c.id === 'string' && Array.isArray(c.messages))
+            .map((c) => ({ ...c, messages: Array.isArray(c.messages) ? c.messages : [] }))
         : [];
     } catch {
       conversations = [];
@@ -200,6 +380,13 @@
       item.setAttribute('role', 'listitem');
       item.tabIndex = 0;
 
+      const agent = agentById(conv.agentId);
+      const glyph = document.createElement('span');
+      glyph.className = 'conv-agent';
+      glyph.dataset.agent = agent.id;
+      glyph.title = `智能体：${agent.name}`;
+      glyph.innerHTML = AgentCore.iconSvg(agent.icon, 14);
+
       const title = document.createElement('span');
       title.className = 'conv-title';
       title.textContent = conv.title || '新对话';
@@ -211,9 +398,10 @@
       del.dataset.del = '1';
       del.title = '删除会话';
       del.setAttribute('aria-label', '删除会话');
-      del.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>';
+      del.innerHTML =
+        '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>';
 
-      item.append(title, del);
+      item.append(glyph, title, del);
       frag.append(item);
     }
     els.convList.append(frag);
@@ -227,13 +415,25 @@
     if (id === activeId) return;
     activeId = id;
     const conv = activeConv();
-    if (conv && conv.modelId && models.some((m) => m.id === conv.modelId)) {
-      selectedModel = conv.modelId;
-      storageSet(STORAGE_MODEL, selectedModel);
-      renderModelUI();
+    if (conv) {
+      if (conv.agentId) {
+        const agent = agentById(conv.agentId);
+        if (agent.id !== activeAgentId) {
+          activeAgentId = agent.id;
+          storageSet(STORAGE_AGENT, activeAgentId);
+        }
+      }
+      if (conv.modelId && models.some((m) => m.id === conv.modelId)) {
+        selectedModel = conv.modelId;
+        storageSet(STORAGE_MODEL, selectedModel);
+        renderModelUI();
+      }
     }
     renderConversations();
     renderMessages();
+    renderAgentChrome();
+    renderAgentLists();
+    renderAgentsView();
     updateComposer();
     scrollMessagesToBottom();
   }
@@ -248,6 +448,7 @@
     saveConversations();
     renderConversations();
     renderMessages();
+    renderAgentChrome();
     updateComposer();
     toast('已删除会话');
   }
@@ -260,6 +461,7 @@
     activeId = '';
     renderConversations();
     renderMessages();
+    renderAgentChrome();
     updateComposer();
     els.input.focus();
   }
@@ -279,8 +481,375 @@
     saveConversations();
     renderConversations();
     renderMessages();
+    renderAgentChrome();
     updateComposer();
     toast('已清空当前对话');
+  }
+
+  // ------------------------------------------------------------------
+  // 智能体：渲染（chip / 欢迎页 / 侧栏列表 / 卡片网格）
+  // ------------------------------------------------------------------
+
+  function welcomeTitle(agent) {
+    if (agent.welcome) return agent.welcome;
+    return `和「${agent.name}」聊聊吧`;
+  }
+
+  function renderSuggestions(agent) {
+    els.suggestGrid.textContent = '';
+    const list =
+      Array.isArray(agent.suggestions) && agent.suggestions.length
+        ? agent.suggestions.slice(0, 3)
+        : ['你好，请用三句话介绍一下你自己。'];
+    const tones = ['is-cinnabar', 'is-gold', 'is-bamboo'];
+    list.forEach((text, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'suggest-card';
+      btn.dataset.prompt = text;
+      const idx = document.createElement('span');
+      idx.className = `s-index ${tones[i % tones.length]}`;
+      idx.textContent = `0${i + 1}`;
+      const title = document.createElement('span');
+      title.className = 's-title';
+      title.textContent = text;
+      btn.append(idx, title);
+      els.suggestGrid.append(btn);
+    });
+  }
+
+  function renderAgentChrome() {
+    const agent = chatAgent();
+    els.agentChipIcon.innerHTML = AgentCore.iconSvg(agent.icon, 15);
+    els.agentChipName.textContent = agent.name;
+    els.btnAgentChip.title = `当前智能体：${agent.name} — 点击管理智能体`;
+    els.emptyGlyph.innerHTML = AgentCore.iconSvg(agent.icon, 36);
+    els.emptyTitle.textContent = welcomeTitle(agent);
+    renderSuggestions(agent);
+  }
+
+  function renderAgentLists() {
+    const list = allAgents();
+    els.agentCount.textContent = String(list.length);
+    els.agentList.textContent = '';
+    const frag = document.createDocumentFragment();
+    for (const agent of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'agent-list-item' + (agent.id === activeAgentId ? ' is-active' : '');
+      btn.dataset.id = agent.id;
+      btn.title = agent.desc || agent.name;
+
+      const ico = document.createElement('span');
+      ico.className = 'ali-ico';
+      ico.innerHTML = AgentCore.iconSvg(agent.icon, 15);
+
+      const text = document.createElement('span');
+      text.className = 'ali-text';
+      const name = document.createElement('span');
+      name.className = 'ali-name';
+      name.textContent = agent.name;
+      text.append(name);
+
+      const tag = document.createElement('span');
+      tag.className = 'ali-tag';
+      tag.textContent = agent.id === activeAgentId ? '当前' : agent.builtin ? '内置' : '自定义';
+
+      btn.append(ico, text, tag);
+      frag.append(btn);
+    }
+    els.agentList.append(frag);
+  }
+
+  function renderAgentsView() {
+    const settings = (info && info.settings) || {};
+    const globalTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.8;
+    const list = allAgents();
+    els.agentsGrid.textContent = '';
+    const frag = document.createDocumentFragment();
+
+    for (const agent of list) {
+      const isActive = agent.id === activeAgentId;
+      const card = document.createElement('article');
+      card.className = 'agent-card' + (isActive ? ' is-active' : '');
+      card.dataset.id = agent.id;
+
+      const top = document.createElement('div');
+      top.className = 'ac-top';
+      const ico = document.createElement('span');
+      ico.className = 'ac-ico';
+      ico.innerHTML = AgentCore.iconSvg(agent.icon, 20);
+      const nameWrap = document.createElement('div');
+      nameWrap.className = 'ac-name-wrap';
+      const name = document.createElement('span');
+      name.className = 'ac-name';
+      name.textContent = agent.name;
+      name.title = agent.name;
+      nameWrap.append(name);
+      if (isActive) {
+        const cur = document.createElement('span');
+        cur.className = 'ac-badge is-active';
+        cur.textContent = '当前';
+        nameWrap.append(cur);
+      }
+      if (!agent.builtin) {
+        const badge = document.createElement('span');
+        badge.className = 'ac-badge is-custom';
+        badge.textContent = '自定义';
+        nameWrap.append(badge);
+      }
+      top.append(ico, nameWrap);
+
+      const desc = document.createElement('p');
+      desc.className = 'ac-desc';
+      desc.textContent = agent.desc || '还没有写简介。';
+
+      const prompt = document.createElement('div');
+      prompt.className = 'ac-prompt';
+      prompt.textContent = agent.prompt || '（未设置系统提示词）';
+
+      const meta = document.createElement('div');
+      meta.className = 'ac-meta';
+      const tempChip = document.createElement('span');
+      tempChip.className = 'chip';
+      tempChip.textContent =
+        agent.temperature == null
+          ? `温度跟随设置（${globalTemp.toFixed(2)}）`
+          : `温度 ${Number(agent.temperature).toFixed(2)}`;
+      const sugChip = document.createElement('span');
+      sugChip.className = 'chip';
+      sugChip.textContent = `${(agent.suggestions || []).length} 条建议开场`;
+      meta.append(tempChip, sugChip);
+
+      const actions = document.createElement('div');
+      actions.className = 'ac-actions';
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.className = 'btn btn-mini is-primary';
+      startBtn.dataset.act = 'start';
+      startBtn.textContent = '开始对话';
+      actions.append(startBtn);
+
+      if (agent.builtin) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn-mini';
+        copyBtn.dataset.act = 'copy';
+        copyBtn.title = '复制一份提示词，改成你自己的智能体';
+        copyBtn.textContent = '复制为我的';
+        actions.append(copyBtn);
+      } else {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-mini';
+        editBtn.dataset.act = 'edit';
+        editBtn.textContent = '编辑';
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-mini is-danger';
+        delBtn.dataset.act = 'delete';
+        delBtn.textContent = pendingDeleteAgent === agent.id ? '再点一次确认' : '删除';
+        actions.append(editBtn, delBtn);
+      }
+
+      card.append(top, desc, prompt, meta, actions);
+      frag.append(card);
+    }
+    els.agentsGrid.append(frag);
+  }
+
+  function startWithAgent(id) {
+    if (stream) {
+      toast('正在生成回复，请先停止生成再切换智能体');
+      return;
+    }
+    const agent = agentById(id);
+    activeAgentId = agent.id;
+    storageSet(STORAGE_AGENT, activeAgentId);
+    activeId = '';
+    pendingDeleteAgent = '';
+    switchView('chat');
+    renderConversations();
+    renderMessages();
+    renderAgentChrome();
+    renderAgentLists();
+    renderAgentsView();
+    updateComposer();
+    els.input.focus();
+    toast(`已切换到「${agent.name}」`);
+  }
+
+  function deleteCustomAgent(id) {
+    const target = customAgents.find((a) => a.id === id);
+    if (!target) return;
+    if (stream && activeConv() && activeConv().agentId === id) {
+      toast('这个智能体正在生成回复，请先停止生成');
+      return;
+    }
+    customAgents = customAgents.filter((a) => a.id !== id);
+    saveCustomAgents();
+    pendingDeleteAgent = '';
+    if (activeAgentId === id) {
+      activeAgentId = 'general';
+      storageSet(STORAGE_AGENT, activeAgentId);
+    }
+    renderAgentLists();
+    renderAgentsView();
+    renderAgentChrome();
+    renderConversations();
+    updateComposer();
+    toast(`已删除「${target.name}」`);
+  }
+
+  // ------------------------------------------------------------------
+  // 智能体编辑弹窗
+  // ------------------------------------------------------------------
+
+  function renderIconRow() {
+    els.agentIconRow.textContent = '';
+    for (const key of AgentCore.ICON_KEYS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'icon-opt' + (key === agentModalState.selectedIcon ? ' is-selected' : '');
+      btn.dataset.icon = key;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', key === agentModalState.selectedIcon ? 'true' : 'false');
+      btn.setAttribute('aria-label', `图标 ${key}`);
+      btn.title = key;
+      btn.innerHTML = AgentCore.iconSvg(key, 19);
+      els.agentIconRow.append(btn);
+    }
+  }
+
+  function showFormError(message) {
+    els.agentFormError.textContent = message;
+    els.agentFormError.hidden = false;
+  }
+
+  function clearFormError() {
+    els.agentFormError.textContent = '';
+    els.agentFormError.hidden = true;
+  }
+
+  function openAgentModal(opts = {}) {
+    if (stream) {
+      toast('正在生成回复，请先停止生成再编辑智能体');
+      return;
+    }
+    closeModelMenu();
+    const mode = opts.mode || 'create';
+    const isEdit = mode === 'edit';
+    const source = isEdit ? opts.agent : opts.source || null;
+    const settings = (info && info.settings) || {};
+    const globalTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.8;
+
+    agentModalState.mode = mode;
+    agentModalState.editingId = isEdit ? opts.agent.id : '';
+    agentModalState.lastFocus = document.activeElement;
+
+    els.agentModalTitle.textContent = isEdit ? '编辑智能体' : mode === 'copy' ? '复制为我的智能体' : '新建智能体';
+    if (source) {
+      els.inputAgentName.value = isEdit ? source.name : clampChars(`${source.name} 副本`, 24);
+      els.inputAgentDesc.value = clampChars(source.desc || '', 80);
+      els.inputAgentPrompt.value = source.prompt || '';
+      const t = source.temperature == null ? globalTemp : source.temperature;
+      els.inputAgentTemp.value = String(t);
+      els.inputAgentSuggest.value = (source.suggestions || []).join('\n');
+      agentModalState.selectedIcon = AgentCore.ICON_KEYS.includes(source.icon) ? source.icon : 'spark';
+    } else {
+      els.inputAgentName.value = '';
+      els.inputAgentDesc.value = '';
+      els.inputAgentPrompt.value = '';
+      els.inputAgentTemp.value = '0.7';
+      els.inputAgentSuggest.value = '';
+      agentModalState.selectedIcon = 'spark';
+    }
+    els.agentTempVal.textContent = Number(els.inputAgentTemp.value).toFixed(2);
+    clearFormError();
+    renderIconRow();
+
+    els.agentModal.hidden = false;
+    els.agentModal.setAttribute('aria-hidden', 'false');
+    els.inputAgentName.focus();
+  }
+
+  function closeAgentModal() {
+    if (els.agentModal.hidden) return;
+    els.agentModal.hidden = true;
+    els.agentModal.setAttribute('aria-hidden', 'true');
+    clearFormError();
+    const back = agentModalState.lastFocus;
+    agentModalState.lastFocus = null;
+    if (back && document.contains(back)) {
+      try {
+        back.focus();
+      } catch {
+        /* 忽略 */
+      }
+    }
+  }
+
+  function saveAgentFromModal() {
+    const draft = {
+      name: els.inputAgentName.value,
+      desc: els.inputAgentDesc.value,
+      prompt: els.inputAgentPrompt.value,
+      temperature: Number(els.inputAgentTemp.value),
+      icon: agentModalState.selectedIcon,
+      suggestions: els.inputAgentSuggest.value
+    };
+    const res = AgentCore.validateAgentDraft(draft);
+    if (!res.ok) {
+      if (res.errors.name) {
+        showFormError(res.errors.name);
+        els.inputAgentName.focus();
+      } else if (res.errors.desc) {
+        showFormError(res.errors.desc);
+        els.inputAgentDesc.focus();
+      } else if (res.errors.prompt) {
+        showFormError(res.errors.prompt);
+        els.inputAgentPrompt.focus();
+      } else {
+        showFormError(res.errors.temperature || '请检查填写内容');
+        els.inputAgentTemp.focus();
+      }
+      return;
+    }
+
+    const isEdit = agentModalState.mode === 'edit';
+    if (isEdit) {
+      const idx = customAgents.findIndex((a) => a.id === agentModalState.editingId);
+      if (idx < 0) {
+        showFormError('找不到要编辑的智能体，可能已被删除');
+        return;
+      }
+      customAgents[idx] = {
+        ...customAgents[idx],
+        ...res.value,
+        builtin: false
+      };
+      saveCustomAgents();
+      closeAgentModal();
+      renderAgentLists();
+      renderAgentsView();
+      renderAgentChrome();
+      updateComposer();
+      toast(`已保存「${res.value.name}」`);
+      return;
+    }
+
+    const id = `u_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const agent = { ...res.value, id, createdAt: Date.now(), builtin: false };
+    customAgents.push(agent);
+    saveCustomAgents();
+    activeAgentId = agent.id;
+    storageSet(STORAGE_AGENT, activeAgentId);
+    closeAgentModal();
+    renderAgentLists();
+    renderAgentsView();
+    renderAgentChrome();
+    updateComposer();
+    toast(`已创建智能体「${agent.name}」，已设为当前智能体`);
   }
 
   // ------------------------------------------------------------------
@@ -289,6 +858,27 @@
 
   const modelStatusLabel = (s) => (s === 'loaded' ? '已加载' : s === 'loading' ? '加载中' : s === 'failed' ? '加载失败' : '未加载');
   const currentModel = () => models.find((m) => m.id === selectedModel) || null;
+
+  function modelFileInfo(id) {
+    const files = (info && info.models && info.models.files) || [];
+    return (
+      files.find((f) => f && (f.name === id || f.name === `${id}.gguf` || f.name.replace(/\.gguf$/i, '') === id)) || null
+    );
+  }
+
+  function extractInstancePort(rawArgs) {
+    const args = Array.isArray(rawArgs) ? rawArgs : typeof rawArgs === 'string' ? rawArgs.split(/\s+/) : [];
+    for (let i = 0; i < args.length; i += 1) {
+      const a = String(args[i] == null ? '' : args[i]);
+      const m = /^--port=(\d+)$/.exec(a);
+      if (m) return Number(m[1]);
+      if (a === '--port' && i + 1 < args.length) {
+        const p = Number(args[i + 1]);
+        if (Number.isFinite(p) && p > 0) return p;
+      }
+    }
+    return 0;
+  }
 
   function reconcileModel() {
     if (!models.length) {
@@ -331,6 +921,7 @@
       els.modelName.title = `${model.id} · ${modelStatusLabel(model.status)}`;
     }
     if (modelMenuOpen) renderModelMenu();
+    renderModelsView();
   }
 
   function renderModelMenu() {
@@ -339,10 +930,11 @@
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'm-manage';
-      item.textContent = service.status === 'running' ? '未发现模型 — 打开「设置 → 模型目录」' : '服务未启动 — 先启动服务';
+      item.textContent = service.status === 'running' ? '未发现模型 — 去「模型」工作区看看' : '服务未启动 — 先启动服务';
       item.addEventListener('click', () => {
         closeModelMenu();
-        openSettings();
+        if (service.status === 'running') switchView('models');
+        else openSettings();
       });
       els.modelMenu.append(item);
       return;
@@ -376,10 +968,10 @@
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'm-manage';
-    manage.textContent = '管理模型目录…';
+    manage.textContent = '管理模型（加载 / 卸载 / 目录）…';
     manage.addEventListener('click', () => {
       closeModelMenu();
-      openSettings();
+      switchView('models');
     });
     frag.append(manage);
     els.modelMenu.append(frag);
@@ -413,19 +1005,45 @@
       }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
-      return (data.data || []).map((m) => ({
-        id: m.id,
-        status: (m.status && m.status.value) || 'unloaded'
-      }));
+      return (data.data || []).map((m) => {
+        const st = m.status && typeof m.status === 'object' ? m.status : {};
+        return {
+          id: m.id,
+          status: st.value || 'unloaded',
+          port: extractInstancePort(st.args)
+        };
+      });
     } catch (err) {
       console.warn('[models] 获取模型列表失败', err);
       return null;
     }
   }
 
-  async function refreshModels() {
+  function stopFastPolling() {
+    if (fastPollTimer) {
+      clearInterval(fastPollTimer);
+      fastPollTimer = null;
+    }
+  }
+
+  function startModelPollingIfNeeded() {
+    const anyLoading = models.some((m) => m.status === 'loading');
+    if (anyLoading && service.status === 'running') {
+      if (!fastPollTimer) {
+        fastPollTimer = setInterval(() => {
+          if (service.status === 'running' && !document.hidden) refreshModels(true);
+          else stopFastPolling();
+        }, 700);
+      }
+    } else {
+      stopFastPolling();
+    }
+  }
+
+  async function refreshModels(force = false) {
     if (service.status !== 'running') {
-      if (models.length) {
+      stopFastPolling();
+      if (models.length || modelsSig) {
         models = [];
         modelsSig = '';
         reconcileModel();
@@ -439,13 +1057,237 @@
     if (list === null) return; // 拉取失败：保留上次结果
     if (service.status !== 'running') return; // 回来时服务已停，丢弃过期结果
     const sig = JSON.stringify(list);
-    if (sig === modelsSig) return;
+    if (sig === modelsSig && !force) return;
     modelsSig = sig;
     models = list;
     reconcileModel();
     renderModelUI();
     updateBanner();
     updateComposer();
+    startModelPollingIfNeeded();
+  }
+
+  async function modelAction(id, kind) {
+    if (modelBusy[id]) return;
+    if (service.status !== 'running') {
+      toast('服务未启动 — 先点击左下角「启动服务」', true);
+      return;
+    }
+    modelBusy[id] = kind;
+    renderModelUI();
+    const base = service.url || `http://127.0.0.1:${service.port}`;
+    const path = kind === 'load' ? '/models/load' : '/models/unload';
+    try {
+      const res = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: id })
+      });
+      let data = null;
+      try {
+        data = await res.json();
+      } catch {
+        /* 非 JSON 响应 */
+      }
+      if (!res.ok || (data && data.success === false)) {
+        const emsg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        throw new Error(emsg);
+      }
+      toast(kind === 'load' ? `已开始加载 ${id}` : `已卸载 ${id}`);
+    } catch (err) {
+      toast(`${kind === 'load' ? '加载' : '卸载'}失败：${(err && err.message) || err}`, true);
+    } finally {
+      delete modelBusy[id];
+      await refreshModels(true);
+      renderModelUI();
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 模型工作区渲染
+  // ------------------------------------------------------------------
+
+  function makeIconButton(act, label, extraClass, title) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `btn btn-mini${extraClass ? ` ${extraClass}` : ''}`;
+    btn.dataset.act = act;
+    btn.textContent = label;
+    if (title) btn.title = title;
+    return btn;
+  }
+
+  function renderModelsView() {
+    const running = service.status === 'running';
+    const loading = service.status === 'starting' || service.status === 'stopping';
+
+    // 统计条
+    const loadedCount = models.filter((m) => m.status === 'loaded').length;
+    els.statTotal.textContent = String(models.length);
+    els.statLoaded.textContent = String(loadedCount);
+    if (info && info.llama) {
+      els.statBackend.textContent = (info.llama.tag ? `Vulkan ×64 · ${info.llama.tag}` : 'Vulkan ×64').slice(0, 28);
+      els.statBackend.title = info.llama.tag || '';
+    }
+
+    // 空状态
+    els.modelsEmptyGlyph.innerHTML = MODEL_GLYPH_SVG;
+    if (!models.length) {
+      els.modelsGrid.hidden = true;
+      els.modelsGrid.textContent = '';
+      els.modelsEmpty.hidden = false;
+      const steps = els.modelsEmpty.querySelector('.models-empty-steps');
+      if (!running) {
+        els.modelsEmptyTitle.textContent = loading ? '正在启动模型服务…' : '模型服务未启动';
+        els.modelsEmptyDesc.textContent = '启动左下角的 llama 服务后，会自动扫描模型目录，并在这里列出全部 .gguf 模型。';
+        if (steps) steps.hidden = true;
+      } else {
+        els.modelsEmptyTitle.textContent = '还没有发现模型';
+        els.modelsEmptyDesc.textContent = '把 .gguf 模型文件放进模型目录，llama.cpp 会自动识别；也可以先选一个目录。';
+        if (steps) steps.hidden = false;
+      }
+      return;
+    }
+
+    els.modelsEmpty.hidden = true;
+    els.modelsGrid.hidden = false;
+    els.modelsGrid.textContent = '';
+    const frag = document.createDocumentFragment();
+
+    for (const m of models) {
+      const status = m.status || 'unloaded';
+      const file = modelFileInfo(m.id);
+      const busy = modelBusy[m.id] || '';
+      const isSelected = m.id === selectedModel;
+
+      const card = document.createElement('article');
+      card.className = 'model-card';
+      card.dataset.id = m.id;
+      card.dataset.status = status;
+
+      const top = document.createElement('div');
+      top.className = 'mc-top';
+      const glyph = document.createElement('span');
+      glyph.className = 'mc-glyph';
+      glyph.innerHTML = MODEL_GLYPH_SVG;
+      const title = document.createElement('div');
+      title.className = 'mc-title';
+      const name = document.createElement('div');
+      name.className = 'mc-name';
+      name.textContent = m.id;
+      name.title = m.id;
+      const fileEl = document.createElement('div');
+      fileEl.className = 'mc-file';
+      fileEl.textContent = file ? file.name : `${m.id}.gguf`;
+      fileEl.title = file ? file.name : '';
+      title.append(name, fileEl);
+      const chip = document.createElement('span');
+      chip.className = 'mc-chip';
+      chip.dataset.status = status;
+      chip.textContent = busy === 'load' && status === 'unloaded' ? '请求中…' : busy === 'unload' ? '卸载中…' : modelStatusLabel(status);
+      top.append(glyph, title, chip);
+
+      const meta = document.createElement('div');
+      meta.className = 'mc-meta';
+      const sizeSpan = document.createElement('span');
+      sizeSpan.innerHTML = `磁盘 <b>${file && typeof file.size === 'number' ? core.formatBytes(file.size) : '未知'}</b>`;
+      meta.append(sizeSpan);
+      if (m.port) {
+        const portSpan = document.createElement('span');
+        portSpan.innerHTML = `实例端口 <b>${m.port}</b>`;
+        meta.append(portSpan);
+      }
+      if (status === 'failed') {
+        const failSpan = document.createElement('span');
+        failSpan.textContent = '加载失败，可稍后重试或查看运行日志';
+        meta.append(failSpan);
+      } else if (status === 'loaded' && isSelected) {
+        const selSpan = document.createElement('span');
+        selSpan.textContent = '当前对话模型';
+        meta.append(selSpan);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'mc-actions';
+      const disabledNote = running ? '' : '服务未启动';
+
+      if (busy) {
+        const b = makeIconButton('', busy === 'load' ? '加载中…' : '卸载中…', 'is-primary', '');
+        b.disabled = true;
+        actions.append(b);
+      } else if (status === 'loaded') {
+        const unloadBtn = makeIconButton('unload', '卸载', '', disabledNote);
+        unloadBtn.disabled = !running;
+        const useBtn = makeIconButton('use', isSelected ? '当前使用中' : '用它对话', isSelected ? '' : 'is-primary', disabledNote);
+        useBtn.disabled = !running;
+        actions.append(unloadBtn, useBtn);
+      } else if (status === 'loading') {
+        const b = makeIconButton('', '加载中…', '', '正在加载模型');
+        b.disabled = true;
+        actions.append(b);
+      } else if (status === 'failed') {
+        const retryBtn = makeIconButton('load', '重试加载', 'is-primary', disabledNote);
+        retryBtn.disabled = !running;
+        const useBtn = makeIconButton('use', isSelected ? '当前使用中' : '用它对话', '', disabledNote);
+        useBtn.disabled = !running;
+        actions.append(retryBtn, useBtn);
+      } else {
+        const loadBtn = makeIconButton('load', '加载到 GPU', 'is-primary', disabledNote);
+        loadBtn.disabled = !running;
+        const useBtn = makeIconButton('use', isSelected ? '当前使用中' : '用它对话', '', disabledNote);
+        useBtn.disabled = !running;
+        actions.append(loadBtn, useBtn);
+      }
+
+      card.append(top, meta, actions);
+      frag.append(card);
+    }
+    els.modelsGrid.append(frag);
+  }
+
+  function updateModelsDirUI(m) {
+    const dir = (m && m.dir) || '';
+    const exists = !!(m && m.exists);
+    const files = (m && m.files) || [];
+    const n = files.length;
+
+    const setPath = (el) => {
+      if (!el) return;
+      el.textContent = dir || '未设置';
+      el.title = dir || '';
+      el.classList.toggle('is-empty', !dir);
+    };
+    setPath(els.valModelsDir);
+    setPath(els.statDir);
+    setPath(els.sideModelsDir);
+
+    const chipState = !dir ? ['未设置', ''] : !exists ? ['目录不存在', 'is-bad'] : n === 0 ? ['0 个模型', 'is-warn'] : [`${n} 个模型`, 'is-ok'];
+    const tip =
+      dir && exists
+        ? n
+          ? files.map((f) => `${f.name}（${core.formatBytes(f.size)}）`).join('\n')
+          : '目录里还没有 .gguf 模型文件'
+        : dir || '';
+
+    for (const el of [els.modelChip, els.sideModelsChip]) {
+      if (!el) continue;
+      el.className = 'chip' + (chipState[1] ? ` ${chipState[1]}` : '');
+      el.textContent = chipState[0];
+      el.title = tip;
+    }
+  }
+
+  async function rescanModelFiles() {
+    try {
+      const m = await api.scanModels();
+      if (m && info) {
+        info.models = m;
+        updateModelsDirUI(m);
+        if (currentView === 'models') renderModelsView();
+      }
+    } catch {
+      /* 扫描失败时沿用旧结果 */
+    }
   }
 
   // ------------------------------------------------------------------
@@ -476,10 +1318,12 @@
     els.btnSvcToggle.disabled = status === 'starting' || status === 'stopping' || externalRunning;
     els.btnSvcToggle.title = externalRunning ? '当前为接管的已运行服务，本客户端不负责停止' : '';
 
-    if (status === 'running' && lastStatus !== 'running') refreshModels();
+    if (status === 'running' && lastStatus !== 'running') refreshModels(true);
     if (status !== 'running' && lastStatus === 'running') {
+      stopFastPolling();
       models = [];
       modelsSig = '';
+      modelBusy = {};
       reconcileModel();
       renderModelUI();
     }
@@ -490,6 +1334,7 @@
 
     updateBanner();
     updateComposer();
+    if (currentView === 'models') renderModelsView();
   }
 
   function tickUptime() {
@@ -519,9 +1364,9 @@
       actionLabel = '重试启动';
     } else if (status === 'running' && models.length === 0) {
       kind = 'warn';
-      text = '未发现模型 — 请在「设置 → 模型目录」选择存放 .gguf 的文件夹';
-      action = 'settings';
-      actionLabel = '打开设置';
+      text = '未发现模型 — 在「模型」工作区选择存放 .gguf 的模型目录';
+      action = 'models';
+      actionLabel = '打开模型';
     }
     if (!text) {
       els.chatBanner.hidden = true;
@@ -537,12 +1382,14 @@
 
   function updateGenParams() {
     const s = (info && info.settings) || {};
-    const temp = typeof s.temperature === 'number' ? s.temperature : 0.8;
-    els.genParams.textContent = `温度 ${temp.toFixed(2)} · 上下文 ${s.ctxSize ? s.ctxSize : '默认'}`;
+    const agent = chatAgent();
+    const cfg = AgentCore.resolveChatConfig(agent, s);
+    els.genParams.textContent = `温度 ${cfg.temperature.toFixed(2)} · 上下文 ${s.ctxSize ? s.ctxSize : '默认'} · 智能体 ${agent.name}`;
   }
 
   function updateComposer() {
     const isStreaming = !!stream;
+    const agent = chatAgent();
     els.btnSend.classList.toggle('is-stop', isStreaming);
     els.btnSend.setAttribute('aria-label', isStreaming ? '停止生成' : '发送');
     els.btnSend.title = isStreaming ? '停止生成' : '发送';
@@ -550,16 +1397,17 @@
 
     const ready = service.status === 'running';
     if (!ready) els.input.placeholder = '服务未启动 — 点击左侧「启动服务」';
-    else if (!selectedModel) els.input.placeholder = '未发现模型 — 请先在「设置 → 模型目录」添加 .gguf 模型';
-    else els.input.placeholder = '输入消息，Enter 发送 · Shift+Enter 换行';
+    else if (!selectedModel) els.input.placeholder = '未发现模型 — 请先到「模型」工作区添加 .gguf 模型';
+    else els.input.placeholder = agent.builtin && agent.id === 'general' ? '输入消息，Enter 发送 · Shift+Enter 换行' : `和「${agent.name}」说点什么… Enter 发送`;
     els.composerHint.textContent = isStreaming ? '正在生成回复…' : '本地推理 · 对话仅保存在本机';
 
     const usable = ready && !!selectedModel && !isStreaming;
     for (const card of els.suggestGrid.querySelectorAll('.suggest-card')) card.disabled = !usable;
 
     const modelReady = ready && !!selectedModel;
-    if (modelReady) els.emptySub.textContent = '本地模型已就绪，所有对话只保存在这台电脑上。';
-    else if (ready) els.emptySub.textContent = '先到「设置 → 模型目录」选择存放 .gguf 的文件夹，回来就能开始对话。';
+    const readySub = agent.desc ? agent.desc : '本地模型已就绪，所有对话只保存在这台电脑上。';
+    if (modelReady) els.emptySub.textContent = readySub;
+    else if (ready) els.emptySub.textContent = '先到「模型」工作区选择存放 .gguf 的文件夹，回来就能开始对话。';
     else els.emptySub.textContent = '启动 llama 服务后，就能在这里和本地模型对话。';
 
     updateGenParams();
@@ -743,10 +1591,11 @@
     scrollMessagesToBottom();
 
     const settings = (info && info.settings) || {};
+    const agent = agentById(conv.agentId);
+    const cfg = AgentCore.resolveChatConfig(agent, settings);
     const base = service.url || `http://127.0.0.1:${service.port}`;
     const payloadMessages = [];
-    const sys = (settings.systemPrompt || '').trim();
-    if (sys) payloadMessages.push({ role: 'system', content: sys });
+    if (cfg.systemPrompt && cfg.systemPrompt.trim()) payloadMessages.push({ role: 'system', content: cfg.systemPrompt });
     for (const m of conv.messages) {
       if (m === msg) continue;
       if (m.role === 'user') payloadMessages.push({ role: 'user', content: m.content });
@@ -756,7 +1605,7 @@
       model: msg.model,
       messages: payloadMessages,
       stream: true,
-      temperature: typeof settings.temperature === 'number' ? settings.temperature : 0.8
+      temperature: cfg.temperature
     };
 
     let finalTimings = null;
@@ -828,18 +1677,28 @@
       return;
     }
     if (!selectedModel) {
-      toast('请先在「设置 → 模型目录」添加 .gguf 模型', true);
-      openSettings();
+      toast('请先在「模型」工作区添加 .gguf 模型', true);
+      switchView('models');
       return;
     }
 
+    const agent = chatAgent();
     let conv = activeConv();
     if (!conv) {
-      conv = { id: newConvId(), title: core.makeTitle(text), createdAt: Date.now(), updatedAt: Date.now(), modelId: selectedModel, messages: [] };
+      conv = {
+        id: newConvId(),
+        title: core.makeTitle(text),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        modelId: selectedModel,
+        agentId: agent.id,
+        messages: []
+      };
       conversations.unshift(conv);
       activeId = conv.id;
     } else {
       conv.modelId = selectedModel;
+      if (!conv.agentId) conv.agentId = agent.id;
       conv.updatedAt = Date.now();
       if (!conv.title || conv.title === '新对话') conv.title = core.makeTitle(text);
       const i = conversations.indexOf(conv);
@@ -862,6 +1721,37 @@
     updateComposer();
 
     await runCompletion(conv, msg);
+  }
+
+  // ------------------------------------------------------------------
+  // 导出当前对话
+  // ------------------------------------------------------------------
+
+  async function exportActiveChat() {
+    if (stream) {
+      toast('正在生成回复，请先停止生成再导出');
+      return;
+    }
+    const conv = activeConv();
+    if (!conv || !conv.messages.length) {
+      toast('当前没有可导出的对话');
+      return;
+    }
+    const agent = agentById(conv.agentId);
+    const content = AgentCore.buildConversationMarkdown(conv, agent);
+    const defaultName = `${sanitizeFileName(conv.title || '对话')}.md`;
+    try {
+      const r = await api.saveText({ defaultName, content });
+      if (r && r.saved) {
+        toast(`已导出：${r.path || defaultName}`);
+      } else if (r && r.canceled) {
+        toast('已取消导出');
+      } else if (r && r.error) {
+        toast(`导出失败：${r.error}`, true);
+      }
+    } catch (err) {
+      toast(`导出失败：${(err && err.message) || err}`, true);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -915,27 +1805,8 @@
 
     // 模型目录（手动扫描结果）
     const m = info.models || { dir: '', exists: false, files: [] };
-    els.valModelsDir.textContent = m.dir || '未设置 — 选择一个存放 .gguf 的文件夹';
-    els.valModelsDir.title = m.dir || '';
-    els.valModelsDir.classList.toggle('is-empty', !m.dir);
+    updateModelsDirUI(m);
     const n = m.files.length;
-    els.modelChip.className = 'chip';
-    if (!m.dir) {
-      els.modelChip.textContent = '未设置';
-      els.modelChip.title = '';
-    } else if (!m.exists) {
-      els.modelChip.textContent = '目录不存在';
-      els.modelChip.classList.add('is-bad');
-      els.modelChip.title = m.dir;
-    } else if (n === 0) {
-      els.modelChip.textContent = '0 个模型';
-      els.modelChip.classList.add('is-warn');
-      els.modelChip.title = '目录里还没有 .gguf 模型文件';
-    } else {
-      els.modelChip.textContent = `${n} 个模型`;
-      els.modelChip.classList.add('is-ok');
-      els.modelChip.title = m.files.map((f) => `${f.name}（${core.formatBytes(f.size)}）`).join('\n');
-    }
 
     // llama.exe
     if (info.llama) {
@@ -970,6 +1841,11 @@
     if (info.llama && info.llama.version) els.aboutLlama.title = info.llama.version;
 
     els.svcUrl.textContent = service.url || `http://127.0.0.1:${s.port}`;
+    if (typeof n === 'number') {
+      /* 文件数量已由 updateModelsDirUI 反映 */
+    }
+    renderAgentsView();
+    renderModelsView();
     updateGenParams();
   }
 
@@ -1045,8 +1921,25 @@
     const r = await api.updateSettings(patch);
     if (r && r.info) applyInfo(r.info);
     if (r && r.message) toast(r.message, !r.ok);
-    if (r && r.ok && service.status === 'running') setTimeout(() => refreshModels(), 1500);
+    if (r && r.ok && service.status === 'running') setTimeout(() => refreshModels(true), 1500);
     return r;
+  }
+
+  async function pickModelsDirFlow() {
+    const r = await api.pickModelsDir();
+    if (!r) return;
+    applyInfo(r.info);
+    toast('模型目录已更新');
+    if (service.status === 'running') setTimeout(() => refreshModels(true), 800);
+  }
+
+  async function openModelsDirFlow() {
+    try {
+      const dir = await api.openModelsDir();
+      toast(`已打开：${dir}`);
+    } catch (err) {
+      toast(`打不开目录：${(err && err.message) || err}`, true);
+    }
   }
 
   function bindEvents() {
@@ -1059,8 +1952,13 @@
     els.btnSettings.addEventListener('click', () => openSettings());
     els.btnCloseDrawer.addEventListener('click', closeSettings);
     els.drawerScrim.addEventListener('click', closeSettings);
+
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
+      if (!els.agentModal.hidden) {
+        closeAgentModal();
+        return;
+      }
       if (modelMenuOpen) {
         closeModelMenu();
         els.btnModelPicker.focus();
@@ -1068,6 +1966,15 @@
       }
       if (document.body.dataset.drawer === 'open') closeSettings();
     });
+
+    // 导航 tabs
+    for (const [tab, name] of [
+      [els.navChat, 'chat'],
+      [els.navModels, 'models'],
+      [els.navAgents, 'agents']
+    ]) {
+      tab.addEventListener('click', () => switchView(name));
+    }
 
     // 侧边栏
     els.btnNewChat.addEventListener('click', startNewChat);
@@ -1077,6 +1984,8 @@
       if (service.status === 'running') applyState(await api.stop());
       else if (service.status === 'stopped' || service.status === 'error') applyState(await api.start());
     });
+    els.sidePickModels.addEventListener('click', pickModelsDirFlow);
+    els.sideOpenModels.addEventListener('click', openModelsDirFlow);
 
     // 模型选择器
     els.btnModelPicker.addEventListener('click', (e) => {
@@ -1096,7 +2005,112 @@
       if (modelMenuOpen && !e.target.closest('#modelMenu') && !e.target.closest('#btnModelPicker')) closeModelMenu();
     });
 
+    // 模型工作区
+    els.modelsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn || btn.disabled) return;
+      const card = btn.closest('.model-card');
+      if (!card || !card.dataset.id) return;
+      const id = card.dataset.id;
+      const act = btn.dataset.act;
+      if (act === 'load') modelAction(id, 'load');
+      else if (act === 'unload') modelAction(id, 'unload');
+      else if (act === 'use') {
+        setSelectedModel(id);
+        switchView('chat');
+        toast(`已选择模型 ${id}`);
+      }
+    });
+    els.btnModelsPick.addEventListener('click', pickModelsDirFlow);
+    els.btnModelsPickEmpty.addEventListener('click', pickModelsDirFlow);
+    els.btnModelsOpen.addEventListener('click', openModelsDirFlow);
+    els.btnModelsRefresh.addEventListener('click', async () => {
+      if (service.status !== 'running') {
+        toast('服务未启动 — 先启动 llama 服务', true);
+        return;
+      }
+      await rescanModelFiles();
+      await refreshModels(true);
+      toast('已刷新模型列表');
+    });
+
+    // 智能体工作区
+    els.btnNewAgent.addEventListener('click', () => openAgentModal({ mode: 'create' }));
+    els.btnNewAgent2.addEventListener('click', () => openAgentModal({ mode: 'create' }));
+    els.agentList.addEventListener('click', (e) => {
+      const item = e.target.closest('.agent-list-item');
+      if (item && item.dataset.id) startWithAgent(item.dataset.id);
+    });
+    els.agentsGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const card = btn.closest('.agent-card');
+      if (!card || !card.dataset.id) return;
+      const id = card.dataset.id;
+      const agent = agentById(id);
+      const act = btn.dataset.act;
+      if (act === 'start') startWithAgent(id);
+      else if (act === 'copy') openAgentModal({ mode: 'copy', source: agent });
+      else if (act === 'edit') openAgentModal({ mode: 'edit', agent });
+      else if (act === 'delete') {
+        if (pendingDeleteAgent === id) {
+          clearTimeout(pendingDeleteTimer);
+          pendingDeleteAgent = '';
+          deleteCustomAgent(id);
+        } else {
+          pendingDeleteAgent = id;
+          clearTimeout(pendingDeleteTimer);
+          pendingDeleteTimer = setTimeout(() => {
+            if (pendingDeleteAgent === id) {
+              pendingDeleteAgent = '';
+              renderAgentsView();
+            }
+          }, 3200);
+          renderAgentsView();
+        }
+      }
+    });
+
+    // 智能体弹窗
+    els.btnAgentCancel.addEventListener('click', closeAgentModal);
+    els.btnAgentCancelX.addEventListener('click', closeAgentModal);
+    els.agentModalScrim.addEventListener('click', closeAgentModal);
+    els.btnAgentSave.addEventListener('click', saveAgentFromModal);
+    els.agentIconRow.addEventListener('click', (e) => {
+      const opt = e.target.closest('.icon-opt');
+      if (!opt || !opt.dataset.icon) return;
+      agentModalState.selectedIcon = opt.dataset.icon;
+      renderIconRow();
+      const again = els.agentIconRow.querySelector(`[data-icon="${agentModalState.selectedIcon}"]`);
+      if (again) again.focus();
+    });
+    els.inputAgentTemp.addEventListener('input', () => {
+      els.agentTempVal.textContent = Number(els.inputAgentTemp.value).toFixed(2);
+    });
+    els.agentModal.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.target === els.inputAgentName || e.target === els.inputAgentDesc)) {
+        e.preventDefault();
+        saveAgentFromModal();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const nodes = els.agentModal.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])');
+      const list = Array.from(nodes).filter((n) => !n.disabled && n.offsetParent !== null);
+      if (!list.length) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
     // 聊天头部
+    els.btnAgentChip.addEventListener('click', () => switchView('agents'));
+    els.btnExportChat.addEventListener('click', exportActiveChat);
     els.btnClearChat.addEventListener('click', clearActiveChat);
     els.btnWebui.addEventListener('click', openWebui);
     els.btnWebui2.addEventListener('click', openWebui);
@@ -1104,6 +2118,10 @@
       const act = els.bannerAction.dataset.action;
       if (act === 'start') applyState(await api.start());
       else if (act === 'settings') openSettings();
+      else if (act === 'models') {
+        switchView('models');
+        rescanModelFiles();
+      }
     });
 
     // 建议卡
@@ -1204,24 +2222,15 @@
         portDirty = false;
         els.inputPort.value = String(r.info.settings.port);
         if (r.message) toast(r.message);
-        if (r.info.state && r.info.state.status === 'running') refreshModels();
+        if (r.info.state && r.info.state.status === 'running') refreshModels(true);
       } else {
         toast(r.message || '端口无效', true);
       }
     });
 
     // 设置：模型目录 / llama.exe
-    els.btnPickModels.addEventListener('click', async () => {
-      const r = await api.pickModelsDir();
-      if (!r) return;
-      applyInfo(r.info);
-      toast('模型目录已更新');
-      if (service.status === 'running') setTimeout(() => refreshModels(), 800);
-    });
-    els.btnOpenModels.addEventListener('click', async () => {
-      const dir = await api.openModelsDir();
-      toast(`已打开：${dir}`);
-    });
+    els.btnPickModels.addEventListener('click', pickModelsDirFlow);
+    els.btnOpenModels.addEventListener('click', openModelsDirFlow);
     els.btnPickExe.addEventListener('click', async () => {
       const r = await api.pickExe();
       if (!r) return;
@@ -1280,6 +2289,9 @@
     api.onLog((entry) => appendLog(entry));
     api.onLogsCleared(() => loadLogs([]));
 
+    loadCustomAgents();
+    const savedAgent = storageGet(STORAGE_AGENT) || 'general';
+    activeAgentId = agentById(savedAgent).id;
     loadConversations();
     selectedModel = storageGet(STORAGE_MODEL);
 
@@ -1296,10 +2308,15 @@
       applyState(snapshot.state);
     }
 
+    renderAgentLists();
+    renderAgentChrome();
+    renderAgentsView();
     renderConversations();
     renderMessages();
     renderModelUI();
+    renderModelsView();
     updateComposer();
+    switchView('chat');
 
     setInterval(tickUptime, 500);
     modelsTimer = setInterval(() => {

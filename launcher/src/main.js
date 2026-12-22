@@ -546,6 +546,34 @@ function registerIpc() {
     clipboard.writeText(String(text == null ? '' : text));
     return true;
   });
+
+  // 导出文本（对话 Markdown）：LLAMA_SAVE_TEXT_PATH 存在时直接写入用于自动化测试，否则弹系统保存框
+  ipcMain.handle('app:saveText', async (_e, payload) => {
+    const content = String((payload && payload.content) || '');
+    const rawName = String((payload && payload.defaultName) || '对话.md');
+    const safeName = rawName.replace(/[\\/:*?"<>|\r\n]/g, ' ').trim() || '对话.md';
+    const forced = process.env.LLAMA_SAVE_TEXT_PATH;
+    if (forced) {
+      try {
+        fs.writeFileSync(forced, content, 'utf8');
+        return { saved: true, path: forced };
+      } catch (err) {
+        return { saved: false, error: err.message };
+      }
+    }
+    try {
+      const res = await dialog.showSaveDialog(win, {
+        title: '导出对话为 Markdown',
+        defaultPath: path.join(app.getPath('documents'), safeName),
+        filters: [{ name: 'Markdown', extensions: ['md'] }]
+      });
+      if (res.canceled || !res.filePath) return { saved: false, canceled: true };
+      fs.writeFileSync(res.filePath, content, 'utf8');
+      return { saved: true, path: res.filePath };
+    } catch (err) {
+      return { saved: false, error: err.message };
+    }
+  });
   ipcMain.handle('llama:start', () => startServer());
   ipcMain.handle('llama:stop', () => stopServer());
   ipcMain.handle('llama:restart', () => restartServer());
@@ -790,6 +818,8 @@ async function runSmokeTest() {
       return {
         logo: !!(img && img.complete && img.naturalWidth > 0),
         service: document.body.dataset.service || '',
+        view: document.body.dataset.view || '',
+        navTabs: ['navChat', 'navModels', 'navAgents'].filter((id) => !!document.getElementById(id)).length,
         hasChat: !!document.getElementById('messages'),
         hasComposer: !!document.getElementById('input'),
         hasSettings: !!document.getElementById('settingsDrawer'),
@@ -801,8 +831,71 @@ async function runSmokeTest() {
     if (ui.service !== 'stopped' || !ui.hasChat || !ui.hasComposer || !ui.hasSettings) {
       throw new Error('renderer did not initialise');
     }
+    if (ui.view !== 'chat' || ui.navTabs !== 3) throw new Error('v3 navigation not initialised');
     await shoot('-idle');
     log(`initial status=${state.status}`);
+
+    // v3 工作区：模型
+    await js(`document.getElementById('navModels').click()`);
+    await sleep(320);
+    const modelsView = await js(`({
+      view: document.body.dataset.view,
+      shown: !document.getElementById('viewModels').hidden,
+      chatHidden: document.getElementById('viewChat').hidden,
+      hasEmpty: !!document.getElementById('modelsEmpty'),
+      hasStats: ['statDir', 'statTotal', 'statLoaded'].every((id) => !!document.getElementById(id))
+    })`);
+    log(`modelsView=${JSON.stringify(modelsView)}`);
+    if (modelsView.view !== 'models' || !modelsView.shown || !modelsView.chatHidden || !modelsView.hasEmpty || !modelsView.hasStats) {
+      throw new Error('models workspace failed to render');
+    }
+    await shoot('-models');
+
+    // v3 工作区：智能体（6 个内置 + 新建弹窗开合）
+    await js(`document.getElementById('navAgents').click()`);
+    await sleep(320);
+    const agentsView = await js(`({
+      view: document.body.dataset.view,
+      shown: !document.getElementById('viewAgents').hidden,
+      cards: document.querySelectorAll('.agent-card').length,
+      sidebarItems: document.querySelectorAll('.agent-list-item').length
+    })`);
+    log(`agentsView=${JSON.stringify(agentsView)}`);
+    if (agentsView.view !== 'agents' || !agentsView.shown || agentsView.cards < 6 || agentsView.sidebarItems < 6) {
+      throw new Error('agents workspace failed to render');
+    }
+    await shoot('-agents');
+
+    await js(`document.getElementById('btnNewAgent2').click()`);
+    await sleep(300);
+    const modalOpen = await js(`({
+      open: !document.getElementById('agentModal').hidden,
+      title: document.getElementById('agentModalTitle').textContent,
+      icons: document.querySelectorAll('#agentIconRow .icon-opt').length,
+      focused: document.activeElement && document.activeElement.id
+    })`);
+    log(`agentModal=${JSON.stringify(modalOpen)}`);
+    if (!modalOpen.open || modalOpen.icons < 6) throw new Error('agent modal failed to open');
+    await shoot('-agent-modal');
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await sleep(260);
+    const modalClosed = await js(`document.getElementById('agentModal').hidden`);
+    log(`agent modal closed=${modalClosed}`);
+    if (!modalClosed) throw new Error('agent modal did not close on Escape');
+
+    // 回到对话工作区
+    await js(`document.getElementById('navChat').click()`);
+    await sleep(300);
+    const backChat = await js(`({
+      view: document.body.dataset.view,
+      shown: !document.getElementById('viewChat').hidden,
+      agentChip: document.getElementById('agentChipName').textContent,
+      suggestions: document.querySelectorAll('.suggest-card').length
+    })`);
+    log(`backChat=${JSON.stringify(backChat)}`);
+    if (backChat.view !== 'chat' || !backChat.shown || !backChat.agentChip || backChat.suggestions < 1) {
+      throw new Error('failed to return to chat workspace');
+    }
 
     // 设置抽屉：打开 → 字段齐全 → 截图 → Esc 关闭
     await js(`document.getElementById('btnSettings').click()`);

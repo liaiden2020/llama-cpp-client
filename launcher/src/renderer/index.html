@@ -9,7 +9,7 @@
     <title>Llama 启动台</title>
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body data-service="stopped" data-drawer="closed" data-models="0">
+  <body data-service="stopped" data-drawer="closed" data-models="0" data-view="chat">
     <div class="noise" aria-hidden="true"></div>
     <div class="backdrop-art" aria-hidden="true"></div>
 
@@ -53,20 +53,80 @@
       </header>
 
       <div class="workspace">
-        <!-- 侧边栏：会话 + 服务 -->
+        <!-- 侧边栏：三工作区导航 + 上下文面板 + 服务卡片 -->
         <aside class="sidebar panel">
-          <button class="new-chat-btn" id="btnNewChat" type="button">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span>新对话</span>
-          </button>
+          <nav class="nav-tabs" role="tablist" aria-label="工作区">
+            <button class="nav-tab is-active" id="navChat" type="button" role="tab" aria-selected="true" data-view="chat" title="对话">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5.5L7 19.5V16H7a2.5 2.5 0 0 1-2.5-2.5v-7z" />
+              </svg>
+              <span>对话</span>
+            </button>
+            <button class="nav-tab" id="navModels" type="button" role="tab" aria-selected="false" data-view="models" title="模型">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
+              </svg>
+              <span>模型</span>
+            </button>
+            <button class="nav-tab" id="navAgents" type="button" role="tab" aria-selected="false" data-view="agents" title="智能体">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z" />
+                <path d="M18.5 15.5c.3 1.9 1 2.6 3 3-2 .4-2.7 1.1-3 3-.3-1.9-1-2.6-3-3 2-.4 2.7-1.1 3-3z" />
+              </svg>
+              <span>智能体</span>
+            </button>
+          </nav>
 
-          <div class="side-label">
-            <span>会话</span>
-            <span class="side-count" id="convCount">0</span>
-          </div>
-          <div class="conv-list" id="convList" role="list"></div>
+          <!-- 对话：会话列表 -->
+          <section class="side-view" id="sideChat">
+            <button class="new-chat-btn" id="btnNewChat" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>新对话</span>
+            </button>
+            <div class="side-label">
+              <span>会话</span>
+              <span class="side-count" id="convCount">0</span>
+            </div>
+            <div class="conv-list" id="convList" role="list"></div>
+          </section>
+
+          <!-- 模型：模型目录快捷面板 -->
+          <section class="side-view" id="sideModels" hidden>
+            <div class="side-panel">
+              <div class="side-panel-title">模型目录</div>
+              <div class="path-box mono" id="sideModelsDir">未设置</div>
+              <div class="field-row">
+                <button class="btn btn-mini" id="sidePickModels" type="button">选择目录…</button>
+                <button class="btn btn-mini" id="sideOpenModels" type="button">打开</button>
+              </div>
+              <div class="field-tip">把 .gguf 模型放进该目录，llama 会自动发现并按需加载。</div>
+              <div class="side-panel-foot">
+                <span class="chip" id="sideModelsChip">未设置</span>
+              </div>
+            </div>
+            <div class="side-hint">
+              <div class="side-hint-title">小提示</div>
+              <p>「加载」会把模型放进显存 / 内存并立刻可用；「卸载」会释放显存。首次对话时 llama 也会自动加载。</p>
+            </div>
+          </section>
+
+          <!-- 智能体：全部智能体列表 -->
+          <section class="side-view" id="sideAgents" hidden>
+            <button class="new-chat-btn is-neutral" id="btnNewAgent" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>新建智能体</span>
+            </button>
+            <div class="side-label">
+              <span>全部智能体</span>
+              <span class="side-count" id="agentCount">0</span>
+            </div>
+            <div class="agent-list" id="agentList" role="list"></div>
+          </section>
 
           <div class="service-card" id="serviceCard" data-status="stopped">
             <div class="svc-head">
@@ -82,85 +142,214 @@
           </div>
         </aside>
 
-        <!-- 主区：聊天客户端 -->
+        <!-- 主区：三个工作区 -->
         <main class="chat panel" id="chatPanel">
-          <div class="chat-head">
-            <button class="model-picker" id="btnModelPicker" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择模型">
-              <span class="model-dot" id="modelDot" data-status="none"></span>
-              <span class="model-name" id="modelName">未发现模型</span>
-              <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-            <div class="model-menu" id="modelMenu" role="listbox" aria-label="选择模型" hidden></div>
-            <div class="chat-head-spacer"></div>
-            <button class="icon-btn" id="btnClearChat" type="button" title="清空当前对话" aria-label="清空当前对话">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 7h16M9.5 7V4.8h5V7M6.8 7l.7 12.2h9L17.2 7M10 11v5M14 11v5" />
-              </svg>
-            </button>
-            <button class="text-btn" id="btnWebui" type="button" title="在浏览器中打开 llama.cpp 官方 WebUI">
-              官方 WebUI <span class="arrow" aria-hidden="true">↗</span>
-            </button>
-          </div>
-
-          <div class="chat-banner" id="chatBanner" hidden>
-            <span class="banner-dot"></span>
-            <span class="banner-text" id="bannerText"></span>
-            <button class="btn btn-mini banner-btn" id="bannerAction" type="button" hidden></button>
-          </div>
-
-          <div class="messages" id="messages">
-            <div class="empty-state" id="emptyState">
-              <div class="empty-mark"><img src="../assets/icon-128.png" alt="" draggable="false" /></div>
-              <h1 class="empty-title">今天想聊点什么？</h1>
-              <p class="empty-sub" id="emptySub">本地模型已就绪，所有对话只保存在这台电脑上。</p>
-              <div class="suggest-grid" id="suggestGrid">
-                <button class="suggest-card" type="button" data-prompt="你好，请用三句话介绍一下你自己。">
-                  <span class="s-index is-cinnabar">01</span>
-                  <span class="s-title">认识一下本地模型</span>
-                  <span class="s-desc">你好，请用三句话介绍一下你自己。</span>
-                </button>
-                <button class="suggest-card" type="button" data-prompt="用 Python 写一个批量重命名文件的脚本，并解释关键代码。">
-                  <span class="s-index is-gold">02</span>
-                  <span class="s-title">写一个 Python 小工具</span>
-                  <span class="s-desc">用 Python 写一个批量重命名文件的脚本，并解释关键代码。</span>
-                </button>
-                <button class="suggest-card" type="button" data-prompt="用通俗的例子解释一下什么是大语言模型量化（GGUF Q4_K_M）。">
-                  <span class="s-index is-bamboo">03</span>
-                  <span class="s-title">解释一下模型量化</span>
-                  <span class="s-desc">用通俗的例子解释一下什么是大语言模型量化（GGUF Q4_K_M）。</span>
-                </button>
-              </div>
-            </div>
-            <div class="msg-stream" id="msgStream"></div>
-          </div>
-
-          <div class="composer-wrap">
-            <div class="composer">
-              <textarea
-                id="input"
-                rows="1"
-                placeholder="输入消息…"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label="输入消息"
-              ></textarea>
-              <button class="send-btn" id="btnSend" type="button" aria-label="发送" disabled>
-                <svg class="ico-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
-                </svg>
-                <svg class="ico-stop" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <rect x="7" y="7" width="10" height="10" rx="2" />
+          <!-- 工作区 1：对话 -->
+          <section class="view" id="viewChat">
+            <div class="chat-head">
+              <button class="model-picker" id="btnModelPicker" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择模型">
+                <span class="model-dot" id="modelDot" data-status="none"></span>
+                <span class="model-name" id="modelName">未发现模型</span>
+                <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9l6 6 6-6" />
                 </svg>
               </button>
+              <div class="model-menu" id="modelMenu" role="listbox" aria-label="选择模型" hidden></div>
+              <button class="agent-chip" id="btnAgentChip" type="button" title="当前智能体 — 点击管理智能体" aria-label="当前智能体">
+                <span class="agent-chip-ico" id="agentChipIcon"></span>
+                <span class="agent-chip-name" id="agentChipName">通用助手</span>
+              </button>
+              <div class="chat-head-spacer"></div>
+              <button class="icon-btn" id="btnExportChat" type="button" title="导出当前对话为 Markdown" aria-label="导出当前对话">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />
+                </svg>
+              </button>
+              <button class="icon-btn" id="btnClearChat" type="button" title="清空当前对话" aria-label="清空当前对话">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 7h16M9.5 7V4.8h5V7M6.8 7l.7 12.2h9L17.2 7M10 11v5M14 11v5" />
+                </svg>
+              </button>
+              <button class="text-btn" id="btnWebui" type="button" title="在浏览器中打开 llama.cpp 官方 WebUI">
+                官方 WebUI <span class="arrow" aria-hidden="true">↗</span>
+              </button>
             </div>
-            <div class="composer-foot">
-              <span id="composerHint">本地推理 · 对话仅保存在本机</span>
-              <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
+
+            <div class="chat-banner" id="chatBanner" hidden>
+              <span class="banner-dot"></span>
+              <span class="banner-text" id="bannerText"></span>
+              <button class="btn btn-mini banner-btn" id="bannerAction" type="button" hidden></button>
             </div>
-          </div>
+
+            <div class="messages" id="messages">
+              <div class="empty-state" id="emptyState">
+                <div class="empty-mark"><span class="empty-glyph" id="emptyGlyph"></span></div>
+                <h1 class="empty-title" id="emptyTitle">今天想聊点什么？</h1>
+                <p class="empty-sub" id="emptySub">本地模型已就绪，所有对话只保存在这台电脑上。</p>
+                <div class="suggest-grid" id="suggestGrid"></div>
+              </div>
+              <div class="msg-stream" id="msgStream"></div>
+            </div>
+
+            <div class="composer-wrap">
+              <div class="composer">
+                <textarea
+                  id="input"
+                  rows="1"
+                  placeholder="输入消息…"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="输入消息"
+                ></textarea>
+                <button class="send-btn" id="btnSend" type="button" aria-label="发送" disabled>
+                  <svg class="ico-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
+                  </svg>
+                  <svg class="ico-stop" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <rect x="7" y="7" width="10" height="10" rx="2" />
+                  </svg>
+                </button>
+              </div>
+              <div class="composer-foot">
+                <span id="composerHint">本地推理 · 对话仅保存在本机</span>
+                <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 工作区 2：模型 -->
+          <section class="view" id="viewModels" hidden>
+            <header class="page-head">
+              <div class="page-head-text">
+                <h2 class="page-title">模型</h2>
+                <p class="page-desc">llama.cpp 的 router 模式会自动扫描模型目录；可以在这里手动加载或卸载 .gguf 模型。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-mini" id="btnModelsPick" type="button">选择目录…</button>
+                <button class="btn btn-mini" id="btnModelsOpen" type="button">打开目录</button>
+                <button class="icon-btn" id="btnModelsRefresh" type="button" title="刷新模型列表" aria-label="刷新模型列表">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V9h-4.5" />
+                  </svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="stat-row">
+              <div class="stat">
+                <div class="stat-k">模型目录</div>
+                <div class="stat-v stat-path mono" id="statDir">未设置</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">已发现</div>
+                <div class="stat-v"><span class="mono stat-num" id="statTotal">0</span> 个模型</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">已加载</div>
+                <div class="stat-v"><span class="mono stat-num" id="statLoaded">0</span> 个</div>
+              </div>
+              <div class="stat">
+                <div class="stat-k">推理后端</div>
+                <div class="stat-v mono stat-backend" id="statBackend">Vulkan ×64</div>
+              </div>
+            </div>
+
+            <div class="page-scroll">
+              <div class="models-grid" id="modelsGrid"></div>
+              <div class="models-empty" id="modelsEmpty" hidden>
+                <div class="empty-mark"><span class="empty-glyph" id="modelsEmptyGlyph"></span></div>
+                <h3 class="models-empty-title" id="modelsEmptyTitle">还没有发现模型</h3>
+                <p class="models-empty-desc" id="modelsEmptyDesc">把 .gguf 模型文件放进模型目录，llama.cpp 会自动识别；也可以先选一个目录。</p>
+                <div class="models-empty-steps">
+                  <span><b>01</b> 选择存放 .gguf 的文件夹</span>
+                  <span><b>02</b> 回到这里点「加载模型」</span>
+                  <span><b>03</b> 在「对话」里选模型开聊</span>
+                </div>
+                <button class="btn btn-mini is-primary" id="btnModelsPickEmpty" type="button">选择模型目录</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 工作区 3：智能体 -->
+          <section class="view" id="viewAgents" hidden>
+            <header class="page-head">
+              <div class="page-head-text">
+                <h2 class="page-title">智能体</h2>
+                <p class="page-desc">为不同任务预设角色、系统提示词与温度。每个会话都会记住它使用的智能体。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-mini" id="btnNewAgent2" type="button">＋ 新建智能体</button>
+              </div>
+            </header>
+            <div class="page-scroll">
+              <div class="agents-grid" id="agentsGrid"></div>
+            </div>
+          </section>
         </main>
+      </div>
+    </div>
+
+    <!-- 智能体编辑弹窗 -->
+    <div class="modal-root" id="agentModal" hidden>
+      <div class="modal-scrim" id="agentModalScrim"></div>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="agentModalTitle">新建智能体</h3>
+          <button class="icon-btn" id="btnAgentCancelX" type="button" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />
+            </svg>
+          </button>
+        </header>
+        <div class="modal-body">
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentName">名称 <span class="req">*</span></label>
+              <span class="field-side">最多 24 字</span>
+            </div>
+            <input class="input input-wide" id="inputAgentName" type="text" maxlength="24" placeholder="例如：周报小助手" spellcheck="false" autocomplete="off" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">图标</span>
+            </div>
+            <div class="icon-row" id="agentIconRow" role="radiogroup" aria-label="智能体图标"></div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentDesc">一句话简介</label>
+              <span class="field-side">最多 80 字</span>
+            </div>
+            <input class="input input-wide" id="inputAgentDesc" type="text" maxlength="80" placeholder="它擅长什么？" spellcheck="false" autocomplete="off" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentPrompt">系统提示词</label>
+              <span class="field-side">最多 6000 字</span>
+            </div>
+            <textarea class="textarea" id="inputAgentPrompt" rows="5" placeholder="告诉模型：它是谁、要遵守什么规则、输出成什么格式。" spellcheck="false"></textarea>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentTemp">温度</label>
+              <span class="field-side mono" id="agentTempVal">0.70</span>
+            </div>
+            <input class="range" id="inputAgentTemp" type="range" min="0" max="1.5" step="0.05" />
+            <div class="field-tip">越低越稳定（写代码、翻译），越高越有创造力（写作、头脑风暴）。</div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentSuggest">建议开场</label>
+              <span class="field-side">每行一条，最多 3 条</span>
+            </div>
+            <textarea class="textarea" id="inputAgentSuggest" rows="3" placeholder="欢迎页会把它显示成可点击的建议卡" spellcheck="false"></textarea>
+          </div>
+          <div class="form-error" id="agentFormError" role="alert" hidden></div>
+        </div>
+        <footer class="modal-foot">
+          <button class="btn btn-mini" id="btnAgentCancel" type="button">取消</button>
+          <button class="btn btn-mini is-primary" id="btnAgentSave" type="button">保存智能体</button>
+        </footer>
       </div>
     </div>
 
@@ -246,19 +435,19 @@
 
           <div class="field">
             <div class="field-head">
-              <label class="field-label" for="inputTemp">温度</label>
+              <label class="field-label" for="inputTemp">默认温度</label>
               <span class="field-side mono" id="tempVal">0.80</span>
             </div>
             <input class="range" id="inputTemp" type="range" min="0" max="1.5" step="0.05" />
-            <div class="field-tip">越低越稳定，越高越有创造力；发送消息时随请求生效。</div>
+            <div class="field-tip">「通用助手」和未指定温度的智能体使用这个温度；其余智能体用各自的温度。</div>
           </div>
 
           <div class="field">
             <div class="field-head">
-              <label class="field-label" for="inputSystem">系统提示词</label>
+              <label class="field-label" for="inputSystem">全局系统提示词</label>
             </div>
-            <textarea class="textarea" id="inputSystem" rows="3" placeholder="给模型的角色设定或回答要求，可留空" spellcheck="false"></textarea>
-            <div class="field-tip">每次对话都会作为 system 消息发送给模型。</div>
+            <textarea class="textarea" id="inputSystem" rows="3" placeholder="会拼接在智能体提示词之后，每次对话生效，可留空" spellcheck="false"></textarea>
+            <div class="field-tip">智能体提示词在前，这里的内容追加在后。</div>
           </div>
         </section>
 
@@ -300,6 +489,7 @@
     <div class="toast" id="toast" role="status"></div>
 
     <script src="chat-core.js"></script>
+    <script src="agent-core.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -1,0 +1,207 @@
+'use strict';
+
+/**
+ * agent-core.js 的 Node 单测（不依赖任何框架）：
+ *   node scripts/test-agent-core.js
+ */
+
+const assert = require('node:assert/strict');
+const AgentCore = require('../src/renderer/agent-core.js');
+
+let passed = 0;
+function test(name, fn) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    console.error(`FAIL  ${name}\n      ${err.message}`);
+    process.exitCode = 1;
+  }
+}
+
+console.log('agent-core unit tests');
+
+test('图标集：8 个图标且路径均为 24 网格 SVG', () => {
+  assert.equal(AgentCore.ICON_KEYS.length, 8);
+  for (const key of AgentCore.ICON_KEYS) {
+    const path = AgentCore.AGENT_ICONS[key];
+    assert.ok(typeof path === 'string' && path.startsWith('<path') && path.includes('d="'), `图标 ${key} 非法`);
+  }
+});
+
+test('iconSvg 输出带尺寸的 svg，未知 key 回退到 spark', () => {
+  const svg = AgentCore.iconSvg('code', 20);
+  assert.ok(svg.startsWith('<svg') && svg.includes('width="20"') && svg.includes('height="20"'));
+  assert.ok(svg.includes(AgentCore.AGENT_ICONS.code));
+  const fallback = AgentCore.iconSvg('not-exist', 16);
+  assert.ok(fallback.includes(AgentCore.AGENT_ICONS.spark));
+});
+
+test('内置智能体：6 个且 id 唯一、名称非空、图标合法', () => {
+  const list = AgentCore.BUILTIN_AGENTS;
+  assert.equal(list.length, 6);
+  assert.equal(new Set(list.map((a) => a.id)).size, 6);
+  for (const a of list) {
+    assert.ok(a.name && a.name.length <= 24, `${a.id} 名称非法`);
+    assert.ok(a.prompt && a.prompt.length > 10, `${a.id} 提示词过短`);
+    assert.ok(AgentCore.ICON_KEYS.includes(a.icon), `${a.id} 图标非法`);
+    assert.ok(a.desc && a.desc.length <= 80, `${a.id} 简介非法`);
+    assert.ok(Array.isArray(a.suggestions) && a.suggestions.length === 3, `${a.id} 建议开场应为 3 条`);
+  }
+});
+
+test('通用助手温度跟随设置（null），其余内置智能体有明确温度', () => {
+  const general = AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'general');
+  assert.equal(general.temperature, null);
+  for (const a of AgentCore.BUILTIN_AGENTS.filter((x) => x.id !== 'general')) {
+    assert.equal(typeof a.temperature, 'number');
+    assert.ok(a.temperature >= 0 && a.temperature <= 2);
+  }
+});
+
+test('resolveChatConfig：通用助手跟随全局温度与系统提示词', () => {
+  const general = AgentCore.defaultAgent();
+  const cfg = AgentCore.resolveChatConfig(general, { temperature: 0.9, systemPrompt: '全局补充' });
+  assert.equal(cfg.temperature, 0.9);
+  assert.equal(cfg.systemPrompt, `${general.prompt}\n\n全局补充`);
+});
+
+test('resolveChatConfig：智能体温度覆盖全局，提示词合并顺序为 智能体→全局', () => {
+  const coder = AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'coder');
+  const cfg = AgentCore.resolveChatConfig(coder, { temperature: 0.9, systemPrompt: '  全局补充  ' });
+  assert.equal(cfg.temperature, 0.3);
+  assert.equal(cfg.systemPrompt, `${coder.prompt}\n\n全局补充`);
+});
+
+test('resolveChatConfig：全局为空时不产生多余换行；全空时返回空提示词与默认温度', () => {
+  const coder = AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'coder');
+  const cfg1 = AgentCore.resolveChatConfig(coder, { temperature: 0.9, systemPrompt: '   ' });
+  assert.equal(cfg1.systemPrompt, coder.prompt);
+  const cfg2 = AgentCore.resolveChatConfig({ prompt: '', temperature: null }, {});
+  assert.equal(cfg2.systemPrompt, '');
+  assert.equal(cfg2.temperature, 0.8);
+  const cfg3 = AgentCore.resolveChatConfig(null, null);
+  assert.equal(cfg3.systemPrompt, '');
+  assert.equal(cfg3.temperature, 0.8);
+});
+
+test('normalizeCustomAgents：过滤非法项、去重、限制建议条数并夹取字段', () => {
+  const raw = [
+    { id: 'u_abc123', name: '周报助手', icon: 'chart', prompt: '写周报', temperature: 9, suggestions: ['a', 'b', 'c', 'd'] },
+    { id: 'bad-id', name: '非法 id', prompt: 'x' },
+    { id: 'u_abc123', name: '重复 id', prompt: 'x' },
+    { id: 'u_def456', name: '   ', prompt: 'x' },
+    { id: 'u_ghi789', name: '超长名称' + '啊'.repeat(30), prompt: 'x' },
+    { id: 'u_jkl012', name: '无图标', icon: 'unknown', prompt: 'p', temperature: 0.5, desc: 'd'.repeat(200), suggestions: ['  s1  ', '', 's2'] }
+  ];
+  const list = AgentCore.normalizeCustomAgents(raw);
+  assert.equal(list.length, 2);
+  const first = list[0];
+  assert.equal(first.id, 'u_abc123');
+  assert.equal(first.icon, 'spark'); // 未知图标回退
+  assert.equal(first.temperature, 0.7); // 越界温度回退
+  assert.deepEqual(first.suggestions, ['a', 'b', 'c']); // 最多 3 条
+  assert.equal(first.builtin, false);
+  const second = list[1];
+  assert.equal(second.icon, 'spark');
+  assert.equal(second.temperature, 0.5);
+  assert.equal(second.desc.length, 80);
+  assert.deepEqual(second.suggestions, ['s1', 's2']);
+  assert.deepEqual(AgentCore.normalizeCustomAgents(null), []);
+  assert.deepEqual(AgentCore.normalizeCustomAgents('oops'), []);
+});
+
+test('validateAgentDraft：合法草稿通过并归一化建议开场', () => {
+  const res = AgentCore.validateAgentDraft({
+    name: '  周报小助手  ',
+    icon: 'summary',
+    desc: '把流水账整理成周报',
+    prompt: '你负责把工作记录整理成周报。',
+    temperature: '0.45',
+    suggestions: '第一条\n\n  第二条  \n第三条\n第四条会被丢弃'
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.value.name, '周报小助手');
+  assert.equal(res.value.icon, 'summary');
+  assert.equal(res.value.temperature, 0.45);
+  assert.deepEqual(res.value.suggestions, ['第一条', '第二条', '第三条']);
+});
+
+test('validateAgentDraft：空名称 / 超长名称 / 越界温度 / 超长提示词报错', () => {
+  const empty = AgentCore.validateAgentDraft({ name: '   ', prompt: 'p', temperature: 0.7 });
+  assert.equal(empty.ok, false);
+  assert.ok(empty.errors.name);
+
+  const longName = AgentCore.validateAgentDraft({ name: '字'.repeat(25), prompt: 'p', temperature: 0.7 });
+  assert.equal(longName.ok, false);
+  assert.ok(longName.errors.name);
+
+  const badTemp = AgentCore.validateAgentDraft({ name: 'ok', prompt: 'p', temperature: 2.5 });
+  assert.equal(badTemp.ok, false);
+  assert.ok(badTemp.errors.temperature);
+
+  const badTemp2 = AgentCore.validateAgentDraft({ name: 'ok', prompt: 'p', temperature: 'abc' });
+  assert.equal(badTemp2.ok, false);
+
+  const longPrompt = AgentCore.validateAgentDraft({ name: 'ok', prompt: 'x'.repeat(6001), temperature: 0.7 });
+  assert.equal(longPrompt.ok, false);
+  assert.ok(longPrompt.errors.prompt);
+
+  const longDesc = AgentCore.validateAgentDraft({ name: 'ok', desc: 'd'.repeat(81), prompt: 'p', temperature: 0.7 });
+  assert.equal(longDesc.ok, false);
+  assert.ok(longDesc.errors.desc);
+});
+
+test('buildCustomAgent：合法草稿生成可被 normalize 回读的自定义智能体', () => {
+  const agent = AgentCore.buildCustomAgent('u_test01', { name: '翻译官', icon: 'translate', desc: '中英互译', prompt: '翻译', temperature: 0.2, suggestions: ['你好'] });
+  assert.ok(agent);
+  assert.equal(agent.id, 'u_test01');
+  assert.equal(agent.name, '翻译官');
+  assert.equal(agent.builtin, false);
+  assert.equal(agent.temperature, 0.2);
+  assert.ok(agent.createdAt > 0);
+  assert.equal(AgentCore.buildCustomAgent('u_test01', { name: '', prompt: 'p', temperature: 0.5 }), null);
+  assert.equal(AgentCore.normalizeCustomAgent(agent).name, '翻译官');
+});
+
+test('buildConversationMarkdown：包含标题、模型、智能体、双方消息与状态标记', () => {
+  const conv = {
+    id: 'c_1',
+    title: '周报怎么写得不像流水账',
+    modelId: 'qwen2.5-0.5b',
+    agentId: 'writer',
+    createdAt: new Date('2026-12-23T10:00:00+08:00').getTime(),
+    messages: [
+      { role: 'user', content: '帮我改一段周报' },
+      { role: 'assistant', content: '可以这样写：……', model: 'qwen2.5-0.5b' },
+      { role: 'assistant', content: '半截回复', model: 'qwen2.5-0.5b', stopped: true },
+      { role: 'assistant', content: '', model: 'qwen2.5-0.5b', error: 'HTTP 500' }
+    ]
+  };
+  const writer = AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'writer');
+  const md = AgentCore.buildConversationMarkdown(conv, writer);
+  assert.ok(md.startsWith('# 周报怎么写得不像流水账\n'));
+  assert.ok(md.includes('- 模型：qwen2.5-0.5b'));
+  assert.ok(md.includes('- 智能体：文案润色'));
+  assert.ok(md.includes('## 用户\n\n帮我改一段周报'));
+  assert.ok(md.includes('## 助手（qwen2.5-0.5b）\n\n可以这样写：……'));
+  assert.ok(md.includes('（已停止生成）'));
+  assert.ok(md.includes('> 生成失败：HTTP 500'));
+  assert.ok(md.endsWith('\n'));
+});
+
+test('buildConversationMarkdown：空会话与缺失字段也能安全导出', () => {
+  const md = AgentCore.buildConversationMarkdown(null, null);
+  assert.ok(md.includes('# 对话'));
+  assert.ok(md.includes('- 智能体：通用助手'));
+  assert.equal(typeof md, 'string');
+});
+
+test('splitSuggestions：去空行、裁剪到 3 条、去首尾空白', () => {
+  assert.deepEqual(AgentCore.splitSuggestions('  a \n\n b \n c \n d '), ['a', 'b', 'c']);
+  assert.deepEqual(AgentCore.splitSuggestions(''), []);
+  assert.deepEqual(AgentCore.splitSuggestions(null), []);
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);
