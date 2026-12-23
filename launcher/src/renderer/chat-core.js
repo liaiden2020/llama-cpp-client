@@ -73,7 +73,8 @@
       if (typeof r === 'string') out.reasoning += r;
     }
     if (json && json.timings && typeof json.timings === 'object') out.timings = json.timings;
-    if (!out.content && !out.reasoning && !out.timings) return null;
+    if (ch && typeof ch.finish_reason === 'string' && ch.finish_reason) out.finishReason = ch.finish_reason;
+    if (!out.content && !out.reasoning && !out.timings && !out.finishReason) return null;
     return out;
   }
 

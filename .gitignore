@@ -16,3 +16,6 @@ launcher/dist/
 Thumbs.db
 Desktop.ini
 .DS_Store
+# QA 运行期临时状态与本地证据快照
+qa-results/
+

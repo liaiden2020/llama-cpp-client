@@ -23,21 +23,22 @@
     briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',
     check: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
     wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
-    download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
+    download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+    wand: '<path d="M15 4V2M15 10V8M11 6H9M21 6h-2M18.5 3.5l1 1M18.5 8.5l1-1"/><path d="M13.5 7.5l3 3L5 22l-3-3L13.5 7.5z" transform="translate(-0.5,-1.5)"/><path d="M4 19l2 2"/>'
   };
 
   const ICON_KEYS = Object.keys(AGENT_ICONS);
 
   const AGENT_CATEGORIES = [
     { key: 'all', label: '全部智能体', shortLabel: '全部', desc: '浏览全部内置智能体与你的自定义助手', icon: 'grid' },
-    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '模型体检排错、Hugging Face 模型检索与一键下载（直接调用本机工具，无需对话模型在线）', icon: 'wrench' },
+    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '模型体检排错、HF 找模型下载、提示词工坊（工具与共创助手可直接使用，无需在线等待）', icon: 'wrench' },
     { key: 'office', label: '会议与办公', shortLabel: '会议办公', desc: '会议纪要、待办决议提炼、公文润色与多语翻译', icon: 'briefcase' },
     { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '代码编写、代码评审、调试排错与技术方案设计', icon: 'code' },
     { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '通用问答、学习辅导、创意策划与深度思考', icon: 'book' }
   ];
 
   const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
-  const TOOL_IDS = ['model-doctor', 'hf-search'];
+  const TOOL_IDS = ['model-doctor', 'hf-search', 'prompt-studio'];
 
   /**
    * 每个内置智能体：
@@ -91,6 +92,22 @@
         '推荐适合我 16G 显卡的最新开源模型',
         '帮我找代码能力强的 14B GGUF 模型',
         '最新发布的热门 GGUF 模型有哪些'
+      ]
+    },
+    {
+      id: 'prompt-studio',
+      name: '提示词工坊',
+      icon: 'wand',
+      desc: '画面、分镜、故事或冷笑话：先聊清细节，再给你直接可用的提示词',
+      category: 'ops',
+      tools: ['prompt-studio'],
+      prompt: '你是「提示词工坊」的创作助手。用户发来的每一段专业提示词都是精心设计的创作指令，请严格按照该指令直接产出高质量正文（例如画面文学描述、镜头脚本或幽默笑话），不要复述指令本身，不要解释你做了什么。若指令是写笑话，请直接给好笑、有反转、不解释笑点的笑话正文。',
+      temperature: 0.7,
+      welcome: '想生成什么画面，或者想个什么梗？先说个大概想法，我追问你 3 个关键问题，帮你打磨成专业提示词。',
+      suggestions: [
+        '我想生成一个雨夜霓虹下的古风侠客画面',
+        '我想写一个职场冷笑话',
+        '帮我优化一段提示词：写一个产品介绍'
       ]
     },
     {
@@ -290,6 +307,60 @@
     return list.filter((t) => TOOL_IDS.includes(t));
   }
 
+  /** 可选采样覆盖：null/空串表示「跟随全局」，返回 { ok, value } */
+  function parseOptionalField(raw, kind) {
+    if (raw === undefined || raw === null || raw === '' || raw === 'follow') return { ok: true, value: null };
+    if (typeof raw === 'boolean') return { ok: false, value: null };
+    const n = Number(raw);
+    if (kind === 'topP') {
+      return Number.isFinite(n) && n >= 0.01 && n <= 1 ? { ok: true, value: Math.round(n * 1000) / 1000 } : { ok: false, value: null };
+    }
+    if (kind === 'topK') {
+      return Number.isInteger(n) && n >= 0 && n <= 200 ? { ok: true, value: n } : { ok: false, value: null };
+    }
+    if (kind === 'repeatPenalty') {
+      return Number.isFinite(n) && n >= 0.5 && n <= 2 ? { ok: true, value: Math.round(n * 100) / 100 } : { ok: false, value: null };
+    }
+    if (kind === 'maxTokens') {
+      if (n === 0) return { ok: true, value: null }; // 智能体弹窗中 0 表示跟随全局
+      return Number.isInteger(n) && n >= 1 && n <= 32768 ? { ok: true, value: n } : { ok: false, value: null };
+    }
+    return { ok: false, value: null };
+  }
+
+  function parseThinkingMode(raw) {
+    if (raw === undefined || raw === null || raw === '' || raw === 'follow') return { ok: true, value: null };
+    return raw === 'off' || raw === 'default' ? { ok: true, value: raw } : { ok: false, value: null };
+  }
+
+  function extractOptionalSampling(src, errors) {
+    const r = src && typeof src === 'object' ? src : {};
+    const out = {};
+    const pairs = [
+      ['topP', 'topP', 'Top P 需在 0.01–1 之间（留空跟随全局）'],
+      ['topK', 'topK', 'Top K 需为 0–200 的整数（留空跟随全局）'],
+      ['repeatPenalty', 'repeatPenalty', '重复惩罚需在 0.5–2 之间（留空跟随全局）'],
+      ['maxTokens', 'maxTokens', '单次最大 tokens 需为 0–32768 的整数（0 或留空跟随全局）']
+    ];
+    for (const [key, kind, msg] of pairs) {
+      const p = parseOptionalField(r[key], kind);
+      if (!p.ok) {
+        if (errors) errors[key] = msg;
+        out[key] = null;
+      } else {
+        out[key] = p.value;
+      }
+    }
+    const tm = parseThinkingMode(r.thinkingMode);
+    if (!tm.ok) {
+      if (errors) errors.thinkingMode = '思考偏好仅支持跟随全局、启用思考或关闭思考';
+      out.thinkingMode = null;
+    } else {
+      out.thinkingMode = tm.value;
+    }
+    return out;
+  }
+
   function normalizeCustomAgent(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
@@ -303,9 +374,10 @@
     const temperature = Number.isFinite(t) && t >= 0 && t <= 2 ? Math.round(t * 100) / 100 : 0.7;
     const suggestions = Array.isArray(raw.suggestions) ? splitSuggestions(raw.suggestions.join('\n')) : [];
     const category = normalizeCategory(raw.category, 'study');
-    const tools = normalizeTools(raw.tools);
+    const tools = normalizeTools(raw.tools).filter((t2) => t2 !== 'prompt-studio');
     const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
-    return { id, name, icon, desc, prompt, temperature, suggestions, category, tools, createdAt, builtin: false };
+    const opts = extractOptionalSampling(raw, null);
+    return { id, name, icon, desc, prompt, temperature, ...opts, suggestions, category, tools, createdAt, builtin: false };
   }
 
   /** 校验新建 / 编辑智能体弹窗里的草稿。 */
@@ -323,6 +395,7 @@
     if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) errors.temperature = '温度需在 0–2 之间';
     const icon = ICON_KEYS.includes(d.icon) ? d.icon : 'spark';
     const suggestions = Array.isArray(d.suggestions) ? splitSuggestions(d.suggestions.join('\n')) : splitSuggestions(d.suggestions);
+    const opts = extractOptionalSampling(d, errors);
     if (Object.keys(errors).length) return { ok: false, errors, value: null };
     return {
       ok: true,
@@ -333,9 +406,10 @@
         desc: Array.from(desc).slice(0, 80).join(''),
         prompt,
         temperature: Math.round(temperature * 100) / 100,
+        ...opts,
         suggestions,
         category: normalizeCategory(d.category, 'study'),
-        tools: normalizeTools(d.tools)
+        tools: normalizeTools(d.tools).filter((t2) => t2 !== 'prompt-studio')
       }
     };
   }
@@ -347,10 +421,88 @@
     return normalizeCustomAgent({ ...res.value, id, createdAt: Date.now() });
   }
 
+  /** 清洗内置智能体覆盖层（localStorage 键 llamaLauncher.agentOverrides.v1） */
+  function normalizeAgentOverrides(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const b of BUILTIN_AGENTS) {
+      const o = raw[b.id];
+      if (!o || typeof o !== 'object' || Array.isArray(o)) continue;
+      const entry = {};
+      if (typeof o.name === 'string' && o.name.trim() && Array.from(o.name.trim()).length <= 24) entry.name = o.name.replace(/\s+/g, ' ').trim();
+      if (typeof o.desc === 'string') entry.desc = Array.from(o.desc.trim()).slice(0, 80).join('');
+      if (typeof o.prompt === 'string' && o.prompt.length <= 6000) entry.prompt = o.prompt;
+      if (o.temperature === null) entry.temperature = null;
+      else if (o.temperature !== undefined && o.temperature !== '' && Number.isFinite(Number(o.temperature)) && Number(o.temperature) >= 0 && Number(o.temperature) <= 2) {
+        entry.temperature = Math.round(Number(o.temperature) * 100) / 100;
+      }
+      if (ICON_KEYS.includes(o.icon)) entry.icon = o.icon;
+      if (Array.isArray(o.suggestions)) entry.suggestions = splitSuggestions(o.suggestions.join('\n'));
+      const opts = extractOptionalSampling(o, null);
+      for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+        if (opts[k] !== null) entry[k] = opts[k];
+      }
+      if (Object.keys(entry).length) out[b.id] = entry;
+    }
+    return out;
+  }
+
   /**
-   * 计算一次对话请求实际使用的系统提示词与温度：
-   * - 智能体提示词在前，资源设置里的全局系统提示词在后（都非空时拼接）。
-   * - 智能体 temperature 为 null 时跟随全局设置；否则用智能体的。
+   * 合并内置智能体覆盖层 + 自定义列表：
+   * 内置只覆盖展示/提示词/采样字段，强制锁定 id、builtin、tools、category；自定义原样保留。
+   */
+  function applyAgentOverrides(builtins, customs, overrides) {
+    const list = Array.isArray(builtins) ? builtins : BUILTIN_AGENTS;
+    const ov = overrides && typeof overrides === 'object' && !Array.isArray(overrides) ? overrides : {};
+    const merged = list.map((b) => {
+      const item = { ...b, tools: Array.isArray(b.tools) ? b.tools.slice() : [] };
+      const o = ov[b.id];
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        for (const k of ['name', 'desc', 'prompt', 'temperature', 'icon', 'suggestions', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+          if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined) {
+            item[k] = k === 'suggestions' && Array.isArray(o[k]) ? o[k].slice() : o[k];
+          }
+        }
+      }
+      item.id = b.id;
+      item.builtin = true;
+      item.tools = Array.isArray(b.tools) ? b.tools.slice() : [];
+      item.category = b.category;
+      return item;
+    });
+    return merged.concat(Array.isArray(customs) ? customs.slice() : []);
+  }
+
+  function isAgentOverridden(agent, overrides) {
+    if (!agent || !agent.builtin || !agent.id || !overrides || typeof overrides !== 'object') return false;
+    const o = overrides[agent.id];
+    return !!(o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length > 0);
+  }
+
+  /** 由弹窗草稿构造内置智能体的覆盖条目（不含 id/tools/category 等锁定字段） */
+  function buildBuiltinOverride(builtinAgent, draft) {
+    if (!builtinAgent || !builtinAgent.id) return null;
+    const res = validateAgentDraft(draft);
+    if (!res.ok) return null;
+    const v = res.value;
+    const entry = {
+      name: v.name,
+      desc: v.desc,
+      icon: v.icon,
+      prompt: v.prompt,
+      temperature: v.temperature,
+      suggestions: v.suggestions.slice()
+    };
+    for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+      if (v[k] !== null) entry[k] = v[k];
+    }
+    return entry;
+  }
+
+  /**
+   * 计算一次对话请求实际使用的系统提示词与采样参数：
+   * - 提示词合并顺序：智能体提示词在前，全局系统提示词在后。
+   * - 采样参数合并优先级：智能体非空字段 > 全局 settings > 内置默认。
    */
   function resolveChatConfig(agent, settings) {
     const s = settings || {};
@@ -359,9 +511,38 @@
     if (typeof s.systemPrompt === 'string' && s.systemPrompt.trim()) parts.push(s.systemPrompt.trim());
     const agentTemp = agent && typeof agent.temperature === 'number' && Number.isFinite(agent.temperature) ? agent.temperature : null;
     const globalTemp = typeof s.temperature === 'number' && Number.isFinite(s.temperature) ? s.temperature : 0.8;
+
+    const aT = agent && agent.topP != null && agent.topP !== '' ? Number(agent.topP) : NaN;
+    const gT = typeof s.topP === 'number' && Number.isFinite(s.topP) ? s.topP : 0.95;
+    const topP = Number.isFinite(aT) && aT >= 0.01 && aT <= 1 ? Math.round(aT * 1000) / 1000 : Math.round(gT * 1000) / 1000;
+
+    const aK = agent && agent.topK != null && agent.topK !== '' ? Number(agent.topK) : NaN;
+    const topK = Number.isInteger(aK) && aK >= 0 && aK <= 200 ? aK
+      : (Number.isInteger(s.topK) && s.topK >= 0 && s.topK <= 200 ? s.topK : 20);
+
+    const aR = agent && agent.repeatPenalty != null && agent.repeatPenalty !== '' ? Number(agent.repeatPenalty) : NaN;
+    const topRepeatPenalty = Number.isFinite(aR) && aR >= 0.5 && aR <= 2 ? Math.round(aR * 100) / 100
+      : (typeof s.repeatPenalty === 'number' && s.repeatPenalty >= 0.5 && s.repeatPenalty <= 2 ? s.repeatPenalty : 1.05);
+
+    const aM = agent && agent.maxTokens != null && agent.maxTokens !== '' ? Number(agent.maxTokens) : NaN;
+    const maxTokens = Number.isInteger(aM) && aM > 0 && aM <= 32768 ? aM
+      : (Number.isInteger(s.maxTokens) && s.maxTokens >= 0 && s.maxTokens <= 32768 ? s.maxTokens : 2048);
+
+    const thinkingMode = agent && (agent.thinkingMode === 'off' || agent.thinkingMode === 'default') ? agent.thinkingMode
+      : (s.thinkingMode === 'off' || s.thinkingMode === 'default' ? s.thinkingMode : 'default');
+
+    const rb = Number(s.reasoningBudget);
+    const reasoningBudget = Number.isInteger(rb) && (rb === -1 || (rb >= 64 && rb <= 32768)) ? rb : -1;
+
     return {
       systemPrompt: parts.join('\n\n'),
-      temperature: Math.round((agentTemp == null ? globalTemp : agentTemp) * 100) / 100
+      temperature: Math.round((agentTemp == null ? globalTemp : agentTemp) * 100) / 100,
+      topP,
+      topK,
+      repeatPenalty: topRepeatPenalty,
+      maxTokens,
+      thinkingMode,
+      reasoningBudget
     };
   }
 
@@ -435,6 +616,12 @@
     validateAgentDraft,
     buildCustomAgent,
     resolveChatConfig,
+    parseOptionalField,
+    parseThinkingMode,
+    normalizeAgentOverrides,
+    applyAgentOverrides,
+    isAgentOverridden,
+    buildBuiltinOverride,
     buildAttachmentContext,
     buildConversationMarkdown
   };

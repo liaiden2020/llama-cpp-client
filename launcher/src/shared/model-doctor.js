@@ -784,7 +784,13 @@ function buildDiagnosis(opts) {
       report.severity = 'error';
       report.rootCauseCode = 'STRATA_PLE_SPECIAL';
       report.verdict = '你下载的不是一个能独立运行的完整模型，而是第三方 Strata 引擎专用的「PLE 查表分包」（strata-ple 格式）。';
-      report.summary = `当前 llama.cpp（本地推理引擎）支持的标准架构是 qwen4 / qwen4exp 等，不认识 Strata 私有的 strata-ple 架构，所以加载时直接报「unknown model architecture: 'strata-ple'」。`;
+      let supSample = 'qwen2 / qwen3 / llama';
+      if (supSet && supSet.size) {
+        const common = ['llama', 'qwen2', 'qwen3', 'deepseek2', 'mistral', 'glm4', 'gemma3'].filter((a) => supSet.has(a));
+        const rest = Array.from(supSet).filter((a) => !common.includes(a)).slice(0, Math.max(0, 5 - common.length));
+        supSample = [...common, ...rest].slice(0, 6).join(' / ');
+      }
+      report.summary = `当前 llama.cpp（本地推理引擎）支持的标准架构包括 ${supSample} 等，但不认识 Strata 私有的 strata-ple 架构，所以加载时直接报「unknown model architecture: 'strata-ple'」。`;
       report.reasons.push(`文件内部写入的模型架构标识是 strata-ple，属于 Strata 推理引擎（GitHub 项目 Niko1221/Strata）的私有扩展格式。`);
       if (header.extra.pleSource) report.reasons.push(`GGUF 元数据里记录了 strata.ple.source = "${header.extra.pleSource}"，且张量数量仅 ${header.tensorCount} 个（主体语言模型权重不在这个文件里）。`);
       report.reasons.push('PLE 是从模型中单独拆出来的 n-gram 查表参数包，需要配合 Strata 专属引擎（≥ 0.2.26）和对应主模型一起运行；把它单独丢进标准 llama.cpp 加载一定会报错。');

@@ -38,9 +38,23 @@ const DEFAULT_SETTINGS = {
   port: DEFAULT_PORT,
   modelsDir: '',
   llamaExe: '',
-  ctxSize: 0, // 0 = 跟随模型默认上下文
+  ctxSize: 16384, // 上下文长度；0 = 跟随模型原生（启动时读取 GGUF nativeCtx 传正整数，回退 16384）
   gpuLayers: 'auto', // auto | all | 数字
-  temperature: 0.8, // 每次请求的采样温度
+  parallelSlots: 1, // 并发槽位（-1 自动，或 1–64；单用户默认 1 独占 KV 缓存，避免 4 槽均分上下文）
+  flashAttn: 'on', // on | auto | off
+  kvCacheType: 'f16', // f16 | q8_0 | q4_0
+  threads: -1, // 生成线程（-1 自动，或 1–128）
+  threadsBatch: 0, // 批处理线程（0 默认，或 1–256）
+  batchSize: 2048, // 逻辑批大小 32–32768
+  ubatchSize: 512, // 物理批大小 16–16384
+  reasoningPreserve: false, // 是否把历史思考保留进后续上下文（默认关闭减少 token 膨胀）
+  temperature: 0.7, // 每次请求的采样温度
+  topP: 0.95, // nucleus 采样 0.01–1
+  topK: 20, // top_k 采样 0–200（0 = 不限制）
+  repeatPenalty: 1.05, // 重复惩罚 0.5–2
+  maxTokens: 2048, // 单次最大回复 tokens（0 = 不限）
+  thinkingMode: 'default', // default | off（off 传 chat_template_kwargs.enable_thinking=false）
+  reasoningBudget: -1, // 思考 token 预算（-1 不限，或 64–32768）
   systemPrompt: '',
   autoStart: true, // 客户端启动时自动拉起 llama 服务
   hfRoute: 'auto', // auto | mirror | official | custom
@@ -49,8 +63,143 @@ const DEFAULT_SETTINGS = {
   hfToken: '' // 可选 HF Access Token，提升接口限流额度
 };
 
+// 影响 llama serve 进程命令行的键：仅当这些键变化且子进程在跑时才重启服务
+// 采样类参数（temperature/topP/topK/repeatPenalty/maxTokens/thinkingMode/reasoningBudget）随每次请求透传，绝不重启服务
+const SERVER_SETTING_KEYS = [
+  'ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType',
+  'threads', 'threadsBatch', 'batchSize', 'ubatchSize', 'reasoningPreserve'
+];
+
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 let settings = { ...DEFAULT_SETTINGS };
+
+/** 原子校验一组设置变更：任一键非法即整体拒绝（不产生部分写入）。 */
+function validateSettingsPatch(patch) {
+  const value = {};
+  const fail = (message) => ({ ok: false, message, value: null });
+  const intOk = (raw, pred) => {
+    if (raw === '' || raw === null || raw === undefined || typeof raw === 'boolean') return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && pred(n) ? n : null;
+  };
+  const numIn = (raw, min, max) => {
+    if (raw === '' || raw === null || raw === undefined || typeof raw === 'boolean') return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= min && n <= max ? n : null;
+  };
+
+  if ('ctxSize' in patch) {
+    const n = intOk(patch.ctxSize, (x) => x >= 0 && x <= 1048576);
+    if (n === null) return fail('上下文长度需为 0–1048576 的整数（0 = 跟随模型原生）');
+    value.ctxSize = n;
+  }
+  if ('gpuLayers' in patch) {
+    const g = String(patch.gpuLayers == null ? '' : patch.gpuLayers).trim().toLowerCase();
+    if (!/^(auto|all|\d{1,4})$/.test(g)) return fail('GPU 层数取值无效（支持 auto、all 或 0–9999 的整数）');
+    value.gpuLayers = g;
+  }
+  if ('parallelSlots' in patch) {
+    const n = intOk(patch.parallelSlots, (x) => x === -1 || (x >= 1 && x <= 64));
+    if (n === null) return fail('并发槽位需为 -1（自动）或 1–64 的整数');
+    value.parallelSlots = n;
+  }
+  if ('flashAttn' in patch) {
+    const v = String(patch.flashAttn == null ? '' : patch.flashAttn).trim().toLowerCase();
+    if (!['on', 'auto', 'off'].includes(v)) return fail('Flash Attention 取值需为 on、auto 或 off');
+    value.flashAttn = v;
+  }
+  if ('kvCacheType' in patch) {
+    const v = String(patch.kvCacheType == null ? '' : patch.kvCacheType).trim().toLowerCase();
+    if (!['f16', 'q8_0', 'q4_0'].includes(v)) return fail('KV 缓存精度仅支持 f16、q8_0 或 q4_0');
+    value.kvCacheType = v;
+  }
+  if ('threads' in patch) {
+    const n = intOk(patch.threads, (x) => x === -1 || (x >= 1 && x <= 128));
+    if (n === null) return fail('生成线程数需为 -1（自动）或 1–128 的整数');
+    value.threads = n;
+  }
+  if ('threadsBatch' in patch) {
+    const n = intOk(patch.threadsBatch, (x) => x === 0 || (x >= 1 && x <= 256));
+    if (n === null) return fail('批处理线程数需为 0（默认）或 1–256 的整数');
+    value.threadsBatch = n;
+  }
+  if ('batchSize' in patch) {
+    const n = intOk(patch.batchSize, (x) => x >= 32 && x <= 32768);
+    if (n === null) return fail('批大小（batch size）需为 32–32768 的整数');
+    value.batchSize = n;
+  }
+  if ('ubatchSize' in patch) {
+    const n = intOk(patch.ubatchSize, (x) => x >= 16 && x <= 16384);
+    if (n === null) return fail('物理批大小（ubatch size）需为 16–16384 的整数');
+    value.ubatchSize = n;
+  }
+  if ('reasoningPreserve' in patch) {
+    if (typeof patch.reasoningPreserve !== 'boolean') return fail('保留历史思考需为开关布尔值');
+    value.reasoningPreserve = patch.reasoningPreserve;
+  }
+  if ('temperature' in patch) {
+    const t = numIn(patch.temperature, 0, 2);
+    if (t === null) return fail('温度需在 0–2 之间');
+    value.temperature = Math.round(t * 100) / 100;
+  }
+  if ('topP' in patch) {
+    const t = numIn(patch.topP, 0.01, 1);
+    if (t === null) return fail('Top P 需在 0.01–1 之间');
+    value.topP = Math.round(t * 1000) / 1000;
+  }
+  if ('topK' in patch) {
+    const n = intOk(patch.topK, (x) => x >= 0 && x <= 200);
+    if (n === null) return fail('Top K 需为 0–200 的整数（0 = 不限制）');
+    value.topK = n;
+  }
+  if ('repeatPenalty' in patch) {
+    const t = numIn(patch.repeatPenalty, 0.5, 2);
+    if (t === null) return fail('重复惩罚需在 0.5–2 之间');
+    value.repeatPenalty = Math.round(t * 100) / 100;
+  }
+  if ('maxTokens' in patch) {
+    const n = intOk(patch.maxTokens, (x) => x >= 0 && x <= 32768);
+    if (n === null) return fail('单次最大回复 tokens 需为 0–32768 的整数（0 = 不限）');
+    value.maxTokens = n;
+  }
+  if ('thinkingMode' in patch) {
+    if (!['default', 'off'].includes(patch.thinkingMode)) return fail('思考模式仅支持 default 或 off');
+    value.thinkingMode = patch.thinkingMode;
+  }
+  if ('reasoningBudget' in patch) {
+    const n = intOk(patch.reasoningBudget, (x) => x === -1 || (x >= 64 && x <= 32768));
+    if (n === null) return fail('思考预算需为 -1（不限）或 64–32768 的整数');
+    value.reasoningBudget = n;
+  }
+  if ('systemPrompt' in patch) {
+    if (typeof patch.systemPrompt !== 'string') return fail('系统提示词格式无效');
+    if (patch.systemPrompt.length > 8000) return fail('系统提示词过长（最多 8000 字）');
+    value.systemPrompt = patch.systemPrompt;
+  }
+  if ('autoStart' in patch) value.autoStart = !!patch.autoStart;
+  if ('hfRoute' in patch) {
+    if (!['auto', 'mirror', 'official', 'custom'].includes(patch.hfRoute)) return fail('下载线路选项无效');
+    value.hfRoute = patch.hfRoute;
+  }
+  if ('hfCustomMirror' in patch) {
+    const cm = String(patch.hfCustomMirror || '').trim().replace(/\/+$/, '');
+    if (cm && !/^https?:\/\/[^\s]+$/i.test(cm)) return fail('自定义镜像地址需以 http:// 或 https:// 开头');
+    value.hfCustomMirror = cm.slice(0, 300);
+  }
+  if ('hfProxy' in patch) {
+    const px = String(patch.hfProxy || '').trim();
+    if (px && !/^https?:\/\/[^\s]+$/i.test(px) && !/^[a-zA-Z0-9.-]+:[0-9]{2,5}$/.test(px)) {
+      return fail('代理地址格式示例：http://127.0.0.1:7890');
+    }
+    value.hfProxy = px.slice(0, 300);
+  }
+  if ('hfToken' in patch) {
+    const tk = String(patch.hfToken || '').trim();
+    if (/\s/.test(tk)) return fail('HF Token 内不应包含空格或换行');
+    value.hfToken = tk.slice(0, 200);
+  }
+  return { ok: true, message: '', value };
+}
 
 function sanitizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -59,30 +208,12 @@ function sanitizeSettings(raw) {
   if (Number.isInteger(port) && port >= 1024 && port <= 65535) out.port = port;
   if (typeof src.modelsDir === 'string') out.modelsDir = src.modelsDir;
   if (typeof src.llamaExe === 'string') out.llamaExe = src.llamaExe;
-  const ctx = Number(src.ctxSize);
-  if (Number.isInteger(ctx) && ctx >= 0 && ctx <= 1048576) out.ctxSize = ctx;
-  if (typeof src.gpuLayers === 'string' || typeof src.gpuLayers === 'number') {
-    const g = String(src.gpuLayers).trim().toLowerCase();
-    if (/^(auto|all|\d{1,4})$/.test(g)) out.gpuLayers = g;
-  }
-  const temp = Number(src.temperature);
-  if (Number.isFinite(temp) && temp >= 0 && temp <= 2) out.temperature = Math.round(temp * 100) / 100;
-  if (typeof src.systemPrompt === 'string') out.systemPrompt = src.systemPrompt.slice(0, 8000);
-  if (typeof src.autoStart === 'boolean') out.autoStart = src.autoStart;
-  if (['auto', 'mirror', 'official', 'custom'].includes(src.hfRoute)) out.hfRoute = src.hfRoute;
-  if (typeof src.hfCustomMirror === 'string') {
-    const cm = src.hfCustomMirror.trim().replace(/\/+$/, '');
-    if (!cm || /^https?:\/\/[^\s]+$/i.test(cm)) out.hfCustomMirror = cm.slice(0, 300);
-  }
-  if (typeof src.hfProxy === 'string') {
-    const px = src.hfProxy.trim();
-    if (!px || /^https?:\/\/[^\s]+$/i.test(px) || /^[^\s/:]+\d*:[0-9]{2,5}$/.test(px) || /^127\.0\.0\.1:[0-9]{2,5}$/.test(px)) {
-      out.hfProxy = px.slice(0, 300);
-    }
-  }
-  if (typeof src.hfToken === 'string') {
-    const tk = src.hfToken.trim();
-    if (!/\s/.test(tk)) out.hfToken = tk.slice(0, 200);
+  // 其余键逐字段独立校验：某一项损坏只回退该项默认值，不牵连其他合法配置
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (key === 'port' || key === 'modelsDir' || key === 'llamaExe') continue;
+    if (!(key in src)) continue;
+    const r = validateSettingsPatch({ [key]: src[key] });
+    if (r.ok && key in r.value) out[key] = r.value[key];
   }
   return out;
 }
@@ -273,6 +404,36 @@ function listGgufFilesInDir(dirPath) {
   }
 }
 
+const nativeCtxCache = new Map(); // filePath::size -> contextLength（文件头极小，缓存避免重复读盘）
+
+function readGroupNativeCtx(filePath) {
+  if (!filePath) return 0;
+  try {
+    if (!fs.existsSync(filePath)) return 0;
+    const size = fs.statSync(filePath).size;
+    const key = `${filePath}::${size}`;
+    if (nativeCtxCache.has(key)) return nativeCtxCache.get(key);
+    let nctx = 0;
+    const h = Doc.readGgufHeaderFile(filePath);
+    if (h && h.ok) {
+      nctx = Number((h.extra && h.extra.contextLength) || 0);
+      if (!(nctx > 0) && h.scalarKV) {
+        for (const [k, v] of Object.entries(h.scalarKV)) {
+          if (/\.context_length$/.test(k) && Number(v) > 0) {
+            nctx = Number(v);
+            break;
+          }
+        }
+      }
+    }
+    if (!Number.isInteger(nctx) || nctx <= 0) nctx = 0;
+    nativeCtxCache.set(key, nctx);
+    return nctx;
+  } catch {
+    return 0;
+  }
+}
+
 function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
   const groups = [];
   for (const f of files) {
@@ -285,6 +446,7 @@ function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
     const firstShard = groupFiles.find((x) => { const p = Doc.parseShardName(x.name); return !p.isShard || p.index === 1; }) || groupFiles[0] || f;
     const totalBytes = groupFiles.reduce((acc, x) => acc + (x.size || 0), 0);
     const stem = firstShard.name.replace(/\.gguf$/i, '');
+    const fullFirstPath = path.join(containerDir, firstShard.name);
     groups.push({
       id: stem,
       name: firstShard.name,
@@ -296,8 +458,9 @@ function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
       presentShards: groupFiles.length,
       dir: containerDir,
       relDir: relDir || '',
-      filePath: path.join(containerDir, firstShard.name),
-      inSubdir: !!relDir
+      filePath: fullFirstPath,
+      inSubdir: !!relDir,
+      nativeCtx: readGroupNativeCtx(fullFirstPath)
     });
   }
   // 按整套体积从大到小排序后，去重（同组只保留一次）
@@ -437,17 +600,27 @@ function getSupportedArchs() {
   if (key !== 'fallback') {
     try {
       const buf = fs.readFileSync(dllPath);
-      for (const archRaw of Doc.KNOWN_ARCHITECTURES) {
-        const arch = String(archRaw).toLowerCase();
-        if (arch === 'qwen4exp_ple') continue; // 仅出现在 C++ 内部符号中，非注册架构
+      const knownLower = new Set(
+        Doc.KNOWN_ARCHITECTURES.map((a) => String(a).toLowerCase()).filter((a) => a !== 'qwen4exp_ple')
+      );
+      const isIdentCode = (ch) =>
+        (ch >= 48 && ch <= 57) || (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95;
+      for (const arch of knownLower) {
         const needle = Buffer.from(`${arch}\0`, 'ascii');
         let pos = buf.indexOf(needle, 0);
         let found = false;
         while (pos !== -1) {
           const prev = pos > 0 ? buf[pos - 1] : 0;
-          const isIdentChar =
-            (prev >= 48 && prev <= 57) || (prev >= 65 && prev <= 90) || (prev >= 97 && prev <= 122) || prev === 95;
-          if (!isIdentChar) {
+          if (!isIdentCode(prev)) {
+            found = true;
+            break;
+          }
+          // MSVC /GF 会把后缀相同的字符串字面量合并存储（如 "qwen2\0" 合并进 "rwkv6qwen2\0"）：
+          // 回溯完整标识符，若它本身也是一个已知架构名，则判定为合法的后缀合并字面量而非子串误匹配。
+          let start = pos;
+          while (start > 0 && isIdentCode(buf[start - 1])) start -= 1;
+          const fullToken = buf.subarray(start, pos + arch.length).toString('ascii').toLowerCase();
+          if (knownLower.has(fullToken)) {
             found = true;
             break;
           }
@@ -697,12 +870,38 @@ function startHealthLoop() {
 // 启动 / 停止 / 重启
 // ---------------------------------------------------------------------------
 
+/** 解析实际传给 -c 的上下文：正整数直接用；0（模型原生）解析为目录内最大模型组的 GGUF nativeCtx，回退 16384 */
+function resolveEffectiveCtxSize() {
+  if (Number.isInteger(settings.ctxSize) && settings.ctxSize > 0) return settings.ctxSize;
+  try {
+    const groups = (scanModels().groups || []).slice().sort((a, b) => (b.size || 0) - (a.size || 0));
+    for (const g of groups) {
+      const nc = Number(g.nativeCtx);
+      if (Number.isInteger(nc) && nc >= 1024) return nc;
+    }
+  } catch {
+    /* 扫描失败时走安全回退 */
+  }
+  return 16384;
+}
+
 function buildServeArgs(port) {
   const args = ['serve', '--host', HOST, '--port', String(port)];
   const modelsDir = (settings.modelsDir || '').trim();
   if (modelsDir && fs.existsSync(modelsDir)) args.push('--models-dir', modelsDir);
-  if (settings.ctxSize > 0) args.push('-c', String(settings.ctxSize));
+  // 始终传明确正整数 -c：杜绝不传 -c 时 router 按默认拆成 n_ctx_slot = 4096
+  args.push('-c', String(resolveEffectiveCtxSize()));
+  args.push('-np', String(settings.parallelSlots != null ? settings.parallelSlots : 1));
   if (settings.gpuLayers && settings.gpuLayers !== 'auto') args.push('-ngl', String(settings.gpuLayers));
+  args.push('-fa', String(settings.flashAttn || 'on'));
+  if (settings.kvCacheType && settings.kvCacheType !== 'f16') {
+    args.push('-ctk', String(settings.kvCacheType), '-ctv', String(settings.kvCacheType));
+  }
+  if (settings.threads > 0) args.push('-t', String(settings.threads));
+  if (settings.threadsBatch > 0) args.push('-tb', String(settings.threadsBatch));
+  if (settings.batchSize !== 2048) args.push('-b', String(settings.batchSize));
+  if (settings.ubatchSize !== 512) args.push('-ub', String(settings.ubatchSize));
+  args.push(settings.reasoningPreserve ? '--reasoning-preserve' : '--no-reasoning-preserve');
   return args;
 }
 
@@ -884,11 +1083,14 @@ function killChildSync() {
 
 function buildInfo() {
   const r = resolveLlama();
+  const os = require('os');
   return {
     appName: APP_NAME,
     appVersion: app.getVersion(),
     isPackaged: app.isPackaged,
     settings: { ...settings },
+    effectiveCtxSize: resolveEffectiveCtxSize(),
+    systemMemory: { totalBytes: os.totalmem(), freeBytes: os.freemem() },
     state: currentState(),
     llama: r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: llamaVersion, tag: buildTag(llamaVersion) } : null,
     models: scanModels(),
@@ -1098,80 +1300,53 @@ function registerIpc() {
     return { ok: true, message: '端口已保存', info: buildInfo() };
   });
 
-  // 设置抽屉里的推理参数 / 偏好：校验 → 保存 → 必要时重启服务
+  // 设置抽屉里的推理参数 / 偏好：白名单原子校验 → 保存 → 仅服务端参数变化时重启服务
   ipcMain.handle('settings:update', async (_e, patch) => {
-    if (!patch || typeof patch !== 'object') return { ok: false, message: '无效的设置', info: buildInfo() };
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return { ok: false, message: '无效的设置', info: buildInfo() };
+    }
+    const validated = validateSettingsPatch(patch);
+    if (!validated.ok) {
+      return { ok: false, message: validated.message, info: buildInfo() };
+    }
     const prev = { ...settings };
-    const next = { ...settings };
-    let message = '已保存';
-
-    if ('ctxSize' in patch) {
-      const n = Number(patch.ctxSize);
-      if (!Number.isInteger(n) || n < 0 || n > 1048576) {
-        return { ok: false, message: '上下文长度需为 0–1048576 的整数（0 = 跟随模型默认）', info: buildInfo() };
-      }
-      next.ctxSize = n;
-      message = n > 0 ? `上下文长度已设为 ${n}` : '上下文长度已设为跟随模型默认';
-    }
-    if ('gpuLayers' in patch) {
-      const g = String(patch.gpuLayers == null ? '' : patch.gpuLayers).trim().toLowerCase();
-      if (!/^(auto|all|\d{1,4})$/.test(g)) return { ok: false, message: 'GPU 层数取值无效', info: buildInfo() };
-      next.gpuLayers = g;
-      message = g === 'auto' ? 'GPU 层数已设为：自动' : g === 'all' ? 'GPU 层数已设为：全部' : g === '0' ? 'GPU 层数已设为 0（纯 CPU）' : `GPU 层数已设为 ${g}`;
-    }
-    if ('temperature' in patch) {
-      const t = Number(patch.temperature);
-      if (!Number.isFinite(t) || t < 0 || t > 2) return { ok: false, message: '温度需在 0–2 之间', info: buildInfo() };
-      next.temperature = Math.round(t * 100) / 100;
-      message = `温度已设为 ${next.temperature.toFixed(2)}`;
-    }
-    if ('systemPrompt' in patch) {
-      if (typeof patch.systemPrompt !== 'string') return { ok: false, message: '系统提示词格式无效', info: buildInfo() };
-      if (patch.systemPrompt.length > 8000) return { ok: false, message: '系统提示词过长（最多 8000 字）', info: buildInfo() };
-      next.systemPrompt = patch.systemPrompt;
-      message = '系统提示词已保存';
-    }
-    if ('autoStart' in patch) {
-      next.autoStart = !!patch.autoStart;
-      message = next.autoStart ? '已开启：启动客户端时自动启动服务' : '已关闭：启动客户端时不自动启动服务';
-    }
-    if ('hfRoute' in patch) {
-      if (!['auto', 'mirror', 'official', 'custom'].includes(patch.hfRoute)) return { ok: false, message: '下载线路选项无效', info: buildInfo() };
-      next.hfRoute = patch.hfRoute;
-      message = 'Hugging Face 线路设置已保存';
-    }
-    if ('hfCustomMirror' in patch) {
-      const cm = String(patch.hfCustomMirror || '').trim().replace(/\/+$/, '');
-      if (cm && !/^https?:\/\/[^\s]+$/i.test(cm)) return { ok: false, message: '自定义镜像地址需以 http:// 或 https:// 开头', info: buildInfo() };
-      next.hfCustomMirror = cm.slice(0, 300);
-      message = '自定义镜像地址已保存';
-    }
-    if ('hfProxy' in patch) {
-      const px = String(patch.hfProxy || '').trim();
-      if (px && !/^https?:\/\/[^\s]+$/i.test(px) && !/^[a-zA-Z0-9.-]+:[0-9]{2,5}$/.test(px)) {
-        return { ok: false, message: '代理地址格式示例：http://127.0.0.1:7890', info: buildInfo() };
-      }
-      next.hfProxy = px.slice(0, 300);
-      message = next.hfProxy ? '下载代理已保存（下载与线路测试将经由此代理）' : '已清除代理设置';
-    }
-    if ('hfToken' in patch) {
-      const tk = String(patch.hfToken || '').trim();
-      if (/\s/.test(tk)) return { ok: false, message: 'HF Token 内不应包含空格或换行', info: buildInfo() };
-      next.hfToken = tk.slice(0, 200);
-      message = tk ? 'HF Token 已保存' : '已清除 HF Token';
-    }
-
-    const changed = ['ctxSize', 'gpuLayers', 'temperature', 'systemPrompt', 'autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].filter((k) => next[k] !== prev[k]);
+    const next = { ...settings, ...validated.value };
+    const changed = Object.keys(validated.value).filter((k) => next[k] !== prev[k]);
     if (!changed.length) return { ok: true, message: '', info: buildInfo() };
 
-    const serverChanged = next.ctxSize !== prev.ctxSize || next.gpuLayers !== prev.gpuLayers;
+    const serverChanged = SERVER_SETTING_KEYS.some((k) => changed.includes(k));
     settings = next;
     saveSettings();
-    if (serverChanged) pushLog(`推理参数已更新：ctx=${settings.ctxSize || '默认'}，GPU 层数=${settings.gpuLayers}`, 'sys');
-    if (serverChanged && child) {
-      pushLog('正在重启服务以应用新的推理参数…', 'sys');
-      message += ' · 服务重启中';
-      restartServer();
+
+    const parts = [];
+    if ('ctxSize' in validated.value) {
+      parts.push(settings.ctxSize > 0 ? `上下文长度已设为 ${settings.ctxSize}` : `上下文已设为跟随模型原生（当前生效 ${resolveEffectiveCtxSize()}）`);
+    }
+    if ('parallelSlots' in validated.value) parts.push(`并发槽位已设为 ${settings.parallelSlots}`);
+    if ('gpuLayers' in validated.value) {
+      const g = settings.gpuLayers;
+      parts.push(g === 'auto' ? 'GPU 层数已设为：自动' : g === 'all' ? 'GPU 层数已设为：全部' : `GPU 层数已设为 ${g}`);
+    }
+    if ('flashAttn' in validated.value) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
+    if ('temperature' in validated.value) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
+    if (['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode', 'reasoningBudget'].some((k) => changed.includes(k))) {
+      parts.push('生成采样参数已更新（下次提问立即生效，无需重启）');
+    }
+    if (['systemPrompt', 'autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].some((k) => changed.includes(k))) {
+      parts.push('设置已保存');
+    }
+    let message = parts.join(' · ') || '已保存';
+
+    if (serverChanged) {
+      pushLog(
+        `服务端推理参数已更新：ctx=${settings.ctxSize > 0 ? settings.ctxSize : `原生(${resolveEffectiveCtxSize()})`}，np=${settings.parallelSlots}，ngl=${settings.gpuLayers}，fa=${settings.flashAttn}，kv=${settings.kvCacheType}，threads=${settings.threads}`,
+        'sys'
+      );
+      if (child) {
+        pushLog('正在重启服务以应用新的推理参数…', 'sys');
+        message += ' · 服务重启中';
+        restartServer();
+      }
     }
     broadcastState();
     return { ok: true, message, info: buildInfo() };

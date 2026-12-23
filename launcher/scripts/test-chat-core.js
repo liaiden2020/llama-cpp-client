@@ -63,7 +63,7 @@ test('parseSsePayload 识别 [DONE] / 错误对象 / 空增量 / 非法 JSON', (
   const err = core.parseSsePayload('{"error":{"code":500,"message":"model failed to load"}}');
   assert.equal(err.kind, 'error');
   assert.equal(err.message, 'model failed to load');
-  assert.equal(core.parseSsePayload('{"choices":[{"delta":{},"finish_reason":"stop"}]}'), null);
+  assert.equal(core.parseSsePayload('{"choices":[{"delta":{},"finish_reason":"stop"}]}').finishReason, 'stop');
   assert.equal(core.parseSsePayload('not json'), null);
   assert.equal(core.parseSsePayload(''), null);
   assert.equal(core.parseSsePayload('   '), null);
@@ -143,3 +143,17 @@ test('renderMarkdown 空输入返回空串', () => {
 });
 
 console.log(`\n${passed} tests passed${process.exitCode ? ', some FAILED' : ''}`);
+
+test('parseSsePayload / createSseParser 透传 finish_reason=length 与 [DONE]', () => {
+  const ev = core.parseSsePayload('{"choices":[{"delta":{},"finish_reason":"length"}]}');
+  assert.equal(ev.kind, 'chunk');
+  assert.equal(ev.finishReason, 'length');
+  const p = core.createSseParser();
+  const list = [
+    ...p.push('data: {"choices":[{"delta":{"content":"半句"}}]}\n\n'),
+    ...p.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n')
+  ];
+  assert.equal(list.length, 3);
+  assert.equal(list[1].finishReason, 'length');
+  assert.equal(list[2].kind, 'done');
+});

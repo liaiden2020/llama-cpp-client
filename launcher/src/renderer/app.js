@@ -95,6 +95,42 @@
     btnSend: $('btnSend'),
     composerHint: $('composerHint'),
     genParams: $('genParams'),
+    btnOptimizeDraft: $('btnOptimizeDraft'),
+    draftOptPopover: $('draftOptPopover'),
+    draftOptMeta: $('draftOptMeta'),
+    draftOptResult: $('draftOptResult'),
+    btnDraftOptOnline: $('btnDraftOptOnline'),
+    btnDraftOptApply: $('btnDraftOptApply'),
+    btnDraftOptCopy: $('btnDraftOptCopy'),
+    btnDraftOptClose: $('btnDraftOptClose'),
+    btnRunParams: $('btnRunParams'),
+    runParamsDrawer: $('runParamsDrawer'),
+    runParamsScrim: $('runParamsScrim'),
+    btnRpClose: $('btnRpClose'),
+    btnRpCancel: $('btnRpCancel'),
+    rpModelHint: $('rpModelHint'),
+    btnRpPresetFast: $('btnRpPresetFast'),
+    btnRpPresetDeep: $('btnRpPresetDeep'),
+    rpCtx: $('rpCtx'),
+    btnRpCtxNative: $('btnRpCtxNative'),
+    rpGpuLayers: $('rpGpuLayers'),
+    rpParallelSlots: $('rpParallelSlots'),
+    rpFlashAttn: $('rpFlashAttn'),
+    rpKvCacheType: $('rpKvCacheType'),
+    rpThreads: $('rpThreads'),
+    rpTemp: $('rpTemp'),
+    rpTempVal: $('rpTempVal'),
+    rpTopP: $('rpTopP'),
+    rpTopPVal: $('rpTopPVal'),
+    rpTopK: $('rpTopK'),
+    rpRepeatPenalty: $('rpRepeatPenalty'),
+    rpRepeatPenaltyVal: $('rpRepeatPenaltyVal'),
+    rpMaxTokens: $('rpMaxTokens'),
+    rpThinkingMode: $('rpThinkingMode'),
+    rpReasoningBudget: $('rpReasoningBudget'),
+    rpStatusMsg: $('rpStatusMsg'),
+    btnRpResetDefault: $('btnRpResetDefault'),
+    btnRpSave: $('btnRpSave'),
 
     // 模型工作区
     btnModelsPick: $('btnModelsPick'),
@@ -136,6 +172,20 @@
     btnAgentCancel: $('btnAgentCancel'),
     btnAgentSave: $('btnAgentSave'),
     inputAgentCategory: $('inputAgentCategory'),
+    agentBuiltinHint: $('agentBuiltinHint'),
+    btnAgentOptimizePrompt: $('btnAgentOptimizePrompt'),
+    btnAgentOptOnline: $('btnAgentOptOnline'),
+    agentOptPanel: $('agentOptPanel'),
+    agentOptMeta: $('agentOptMeta'),
+    agentOptResult: $('agentOptResult'),
+    btnAgentOptApply: $('btnAgentOptApply'),
+    btnAgentOptDiscard: $('btnAgentOptDiscard'),
+    btnAgentResetBuiltin: $('btnAgentResetBuiltin'),
+    inputAgentTopP: $('inputAgentTopP'),
+    inputAgentTopK: $('inputAgentTopK'),
+    inputAgentRepeatPenalty: $('inputAgentRepeatPenalty'),
+    inputAgentMaxTokens: $('inputAgentMaxTokens'),
+    inputAgentThinking: $('inputAgentThinking'),
     agentsCatTitle: $('agentsCatTitle'),
     agentsCatDesc: $('agentsCatDesc'),
     agentsCatCount: $('agentsCatCount'),
@@ -217,6 +267,11 @@
 
     inputCtx: $('inputCtx'),
     selectGpu: $('selectGpu'),
+    inputGpuCustom: $('inputGpuCustom'),
+    inputTopP: $('inputTopP'),
+    inputTopK: $('inputTopK'),
+    inputRepeatPenalty: $('inputRepeatPenalty'),
+    inputMaxTokens: $('inputMaxTokens'),
     inputTemp: $('inputTemp'),
     tempVal: $('tempVal'),
     inputSystem: $('inputSystem'),
@@ -245,6 +300,16 @@
   let conversations = [];
   let activeId = '';
   let customAgents = [];
+  let agentOverrides = {};
+  let agentOptSeq = 0;
+  let agentOptPreviewText = '';
+  let agentOptBaseText = '';
+  let agentResetTimer = 0;
+  let draftOptSeq = 0;
+  let draftOptPreviewText = '';
+  let runParamsDraft = null;
+  let runParamsContextModelId = '';
+  const RUN_PARAMS_SERVER_KEYS = ['ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType', 'threads', 'threadsBatch', 'batchSize', 'ubatchSize', 'reasoningPreserve'];
   let activeAgentId = 'general';
   let agentCategory = 'all';
   let selectedCardAgentId = '';
@@ -254,6 +319,8 @@
   let selectedModel = '';
   let stream = null; // { convId, msg, controller }
   let streamRenderQueued = false;
+  let streamRenderTimer = 0;
+  let lastStreamRenderAt = 0;
   let shownPort = 9931;
   let portDirty = false;
   let modelMenuOpen = false;
@@ -475,7 +542,7 @@
   // ------------------------------------------------------------------
 
   function allAgents() {
-    return [...AgentCore.BUILTIN_AGENTS.map((a) => ({ ...a, builtin: true })), ...customAgents];
+    return AgentCore.applyAgentOverrides(AgentCore.BUILTIN_AGENTS, customAgents, agentOverrides);
   }
 
   function agentById(id) {
@@ -499,6 +566,24 @@
       customAgents = AgentCore.normalizeCustomAgents(raw).map((a) => ({ ...a, builtin: false }));
     } catch {
       customAgents = [];
+    }
+    loadAgentOverrides();
+  }
+
+  function loadAgentOverrides() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('llamaLauncher.agentOverrides.v1') || '{}');
+      agentOverrides = AgentCore.normalizeAgentOverrides(raw);
+    } catch {
+      agentOverrides = {};
+    }
+  }
+
+  function saveAgentOverrides() {
+    try {
+      localStorage.setItem('llamaLauncher.agentOverrides.v1', JSON.stringify(agentOverrides || {}));
+    } catch (err) {
+      console.warn('保存内置智能体调优失败', err);
     }
   }
 
@@ -1047,6 +1132,12 @@
         cur.textContent = '当前助手';
         badges.append(cur);
       }
+      if (agent.builtin && AgentCore.isAgentOverridden(agent, agentOverrides)) {
+        const tuned = document.createElement('span');
+        tuned.className = 'ac-badge badge-tuned';
+        tuned.textContent = '已调优';
+        badges.append(tuned);
+      }
       if (isToolAgent(agent)) {
         const tb = document.createElement('span');
         tb.className = 'ac-badge is-tool';
@@ -1090,13 +1181,19 @@
       actions.append(startBtn);
 
       if (agent.builtin) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-mini';
+        editBtn.dataset.act = 'edit';
+        editBtn.title = '调整提示词、温度与采样参数（不改动出厂默认模板）';
+        editBtn.textContent = '调优';
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
         copyBtn.className = 'btn btn-mini';
         copyBtn.dataset.act = 'copy';
         copyBtn.title = '复制一份提示词，改成你自己的智能体';
         copyBtn.textContent = '复制为我的';
-        actions.append(copyBtn);
+        actions.append(editBtn, copyBtn);
       } else {
         const editBtn = document.createElement('button');
         editBtn.type = 'button';
@@ -1263,6 +1360,19 @@
     els.agentFormError.hidden = true;
   }
 
+  function resetAgentOptPanel() {
+    agentOptSeq += 1;
+    agentOptPreviewText = '';
+    agentOptBaseText = '';
+    if (els.agentOptPanel) els.agentOptPanel.hidden = true;
+    if (els.agentOptResult) els.agentOptResult.textContent = '';
+    if (els.agentOptMeta) els.agentOptMeta.textContent = '';
+    if (els.btnAgentOptOnline) {
+      els.btnAgentOptOnline.textContent = '深度润色';
+      els.btnAgentOptOnline.disabled = !(service && service.status === 'running');
+    }
+  }
+
   function openAgentModal(opts = {}) {
     if (stream) {
       toast('正在生成回复，请先停止生成再编辑智能体');
@@ -1273,6 +1383,7 @@
     const mode = opts.mode || 'create';
     const isEdit = mode === 'edit';
     const source = isEdit ? opts.agent : opts.source || null;
+    const sourceIsBuiltin = !!(source && source.builtin);
     const settings = (info && info.settings) || {};
     const globalTemp = typeof settings.temperature === 'number' ? settings.temperature : 0.8;
 
@@ -1280,7 +1391,12 @@
     agentModalState.editingId = isEdit ? opts.agent.id : '';
     agentModalState.lastFocus = document.activeElement;
 
-    els.agentModalTitle.textContent = isEdit ? '编辑智能体' : mode === 'copy' ? '复制为我的智能体' : '新建智能体';
+    els.agentModalTitle.textContent = isEdit
+      ? (sourceIsBuiltin ? '调优内置智能体' : '编辑智能体')
+      : mode === 'copy'
+        ? '复制为我的智能体'
+        : '新建智能体';
+    els.btnAgentSave.textContent = isEdit && sourceIsBuiltin ? '保存调优' : '保存智能体';
     if (source) {
       els.inputAgentName.value = isEdit ? source.name : clampChars(`${source.name} 副本`, 24);
       els.inputAgentDesc.value = clampChars(source.desc || '', 80);
@@ -1289,6 +1405,11 @@
       els.inputAgentTemp.value = String(t);
       els.inputAgentSuggest.value = (source.suggestions || []).join('\n');
       els.inputAgentCategory.value = AgentCore.normalizeCategory(source.category, 'study');
+      els.inputAgentTopP.value = source.topP != null ? String(source.topP) : '';
+      els.inputAgentTopK.value = source.topK != null ? String(source.topK) : '';
+      els.inputAgentRepeatPenalty.value = source.repeatPenalty != null ? String(source.repeatPenalty) : '';
+      els.inputAgentMaxTokens.value = source.maxTokens != null ? String(source.maxTokens) : '';
+      els.inputAgentThinking.value = source.thinkingMode || '';
       agentModalState.selectedIcon = AgentCore.ICON_KEYS.includes(source.icon) ? source.icon : 'spark';
     } else {
       els.inputAgentName.value = '';
@@ -1297,8 +1418,36 @@
       els.inputAgentTemp.value = '0.7';
       els.inputAgentSuggest.value = '';
       els.inputAgentCategory.value = agentCategory !== 'all' ? agentCategory : 'study';
+      els.inputAgentTopP.value = '';
+      els.inputAgentTopK.value = '';
+      els.inputAgentRepeatPenalty.value = '';
+      els.inputAgentMaxTokens.value = '';
+      els.inputAgentThinking.value = '';
       agentModalState.selectedIcon = 'spark';
     }
+    if (els.inputAgentCategory) els.inputAgentCategory.disabled = isEdit && sourceIsBuiltin;
+    if (els.agentBuiltinHint) {
+      if (isEdit && sourceIsBuiltin) {
+        const isTool = isToolAgent(source);
+        els.agentBuiltinHint.textContent = isTool
+          ? `这是对内置智能体「${source.name}」的个人调优，不会修改默认模板；工具型助手的检测/检索逻辑由本机工具直接执行，修改其提示词主要影响对话解释配合${source.tools && source.tools.includes('prompt-studio') ? '，以及点击「让模型直接生成」时本地模型的直出正文表现' : ''}。类目与工具属性已锁定。`
+          : `这是对内置智能体「${source.name}」的个人调优，不会修改默认模板；只保存在你自己的浏览器配置里，随时可点左下角「恢复内置默认」一键还原。`;
+        els.agentBuiltinHint.hidden = false;
+      } else {
+        els.agentBuiltinHint.hidden = true;
+      }
+    }
+    if (els.btnAgentResetBuiltin) {
+      clearTimeout(agentResetTimer);
+      els.btnAgentResetBuiltin.textContent = '恢复内置默认';
+      els.btnAgentResetBuiltin.dataset.confirm = '0';
+      els.btnAgentResetBuiltin.hidden = !(isEdit && sourceIsBuiltin && AgentCore.isAgentOverridden(source, agentOverrides));
+    }
+    if (els.btnAgentOptOnline) {
+      els.btnAgentOptOnline.disabled = service.status !== 'running';
+      els.btnAgentOptOnline.title = service.status === 'running' ? '调用本地运行中的模型深度润色' : '本地服务未启动，启动服务后可用（可先点左侧离线优化）';
+    }
+    resetAgentOptPanel();
     els.agentTempVal.textContent = Number(els.inputAgentTemp.value).toFixed(2);
     clearFormError();
     renderIconRow();
@@ -1309,6 +1458,8 @@
   }
 
   function closeAgentModal() {
+    resetAgentOptPanel();
+    clearTimeout(agentResetTimer);
     if (els.agentModal.hidden) return;
     els.agentModal.hidden = true;
     els.agentModal.setAttribute('aria-hidden', 'true');
@@ -1324,6 +1475,129 @@
     }
   }
 
+  function scrollAgentOptPanelIntoView() {
+    if (!els.agentOptPanel || els.agentOptPanel.hidden) return;
+    requestAnimationFrame(() => {
+      try {
+        if (!els.agentOptPanel.hidden) els.agentOptPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      } catch { /* 忽略 */ }
+    });
+  }
+
+  function showAgentOptPreview(text, meta, baseText) {
+    agentOptPreviewText = String(text || '');
+    agentOptBaseText = String(baseText || '');
+    els.agentOptResult.textContent = agentOptPreviewText;
+    els.agentOptMeta.textContent = meta || '';
+    els.agentOptPanel.hidden = false;
+    scrollAgentOptPanelIntoView();
+  }
+
+  /** 调用本地运行中的模型做提示词深度润色（兼容非流式 JSON 与 SSE；400 模板参数自动降级） */
+  async function requestOnlinePromptRewrite(metaPrompt, signal) {
+    if (service.status !== 'running' || !service.url) {
+      throw new Error('本地服务未启动，请先启动服务后再使用 AI 深度润色');
+    }
+    const modelId = selectedModel || (models && models[0] && models[0].id) || '';
+    const baseBody = {
+      messages: [{ role: 'user', content: metaPrompt }],
+      temperature: 0.3,
+      top_p: 0.9,
+      max_tokens: 2048,
+      stream: false,
+      cache_prompt: true
+    };
+    if (modelId) baseBody.model = modelId;
+    const url = `${String(service.url).replace(/\/+$/, '')}/v1/chat/completions`;
+    const timeoutCtrl = new AbortController();
+    const timer = setTimeout(() => timeoutCtrl.abort(), 90000);
+    const onOuterAbort = () => timeoutCtrl.abort();
+    if (signal) signal.addEventListener('abort', onOuterAbort, { once: true });
+    const doFetch = (extra) => fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...baseBody, ...extra }),
+      signal: timeoutCtrl.signal
+    });
+    try {
+      let res = await doFetch({ chat_template_kwargs: { enable_thinking: false } });
+      if (res.status === 400) {
+        const errTxt = await res.text().catch(() => '');
+        if (/chat_template_kwargs|reasoning|template/i.test(errTxt)) {
+          res = await doFetch({});
+        } else {
+          throw new Error(`模型服务返回 400：${errTxt.slice(0, 200)}`);
+        }
+      }
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        throw new Error(`模型服务返回 ${res.status}：${t.slice(0, 200)}`);
+      }
+      const rawText = await res.text();
+      try {
+        const data = JSON.parse(rawText);
+        if (data && data.error) throw new Error(data.error.message || String(data.error));
+        const c0 = data && Array.isArray(data.choices) ? data.choices[0] : null;
+        const content = (c0 && c0.message && typeof c0.message.content === 'string' && c0.message.content)
+          || (c0 && typeof c0.text === 'string' && c0.text)
+          || (typeof data.content === 'string' && data.content)
+          || '';
+        if (content) return content.trim();
+      } catch (e) {
+        if (e instanceof SyntaxError) {
+          /* 非 JSON，按 SSE 文本解析兜底 */
+        } else {
+          throw e;
+        }
+      }
+      let sseOut = '';
+      for (const line of rawText.split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t.startsWith('data:')) continue;
+        const payload = t.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(payload);
+          const d = obj.choices && obj.choices[0] && obj.choices[0].delta;
+          if (d && typeof d.content === 'string') sseOut += d.content;
+        } catch {
+          /* 忽略不完整片段 */
+        }
+      }
+      if (sseOut.trim()) return sseOut.trim();
+      throw new Error('模型没有返回可用的润色文本');
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw new Error('润色请求超时或被取消');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onOuterAbort);
+    }
+  }
+
+  function buildDraftOptimizeMetaPrompt(draft) {
+    const domain = PromptStudio.detectDomain(draft);
+    const domainHint = domain === 'image'
+      ? '这是一个画面/绘图创作相关的意图，请重点补全主体造型、环境氛围、景别焦段、光位与色彩比例、材质细节和画幅建议。'
+      : domain === 'video'
+        ? '这是一个视频镜头创作意图，请补全场景与人物锚点、单一明确的主运镜轨迹、动作节拍顺序与防穿帮约束。'
+        : domain === 'joke'
+          ? '这是一个笑话/段子创作意图，请明确喜剧结构（预期铺垫与反转）、目标受众尺度与「不解释笑点、不加 emoji」禁忌。'
+          : '请补全任务目标、必要背景、具体要求、禁忌与输出格式。';
+    return [
+      '你是一位顶尖的中文提示词工程师。请把用户在输入框里随手写下的一段话，改写成一段发给大模型的专业、清晰、可直接执行的提示词。',
+      `领域判断：${domain}。${domainHint}`,
+      '硬性规则：',
+      '1. 完整保留原话的核心意图与所有关键词，不要改变用户想做的事，也不要把任务缩减成另一件事。',
+      '2. 结构清晰（目标/要求/约束/输出形式层次分明），去掉啰嗦重复，不写空洞排比与 AI 八股。',
+      '3. 不要留「[待补充]」「（请填写…）」这类空洞占位符，缺失的非关键信息直接按合理默认值写清楚。',
+      '4. 只输出优化后的提示词正文本身，用单个 ```text 代码块包裹，代码块内外都不要写解释、寒暄或修改说明。',
+      '',
+      '【用户原始草稿】',
+      draft
+    ].join('\n');
+  }
+
   function saveAgentFromModal() {
     const draft = {
       name: els.inputAgentName.value,
@@ -1332,7 +1606,12 @@
       temperature: Number(els.inputAgentTemp.value),
       icon: agentModalState.selectedIcon,
       category: els.inputAgentCategory ? els.inputAgentCategory.value : 'study',
-      suggestions: els.inputAgentSuggest.value
+      suggestions: els.inputAgentSuggest.value,
+      topP: els.inputAgentTopP ? els.inputAgentTopP.value : '',
+      topK: els.inputAgentTopK ? els.inputAgentTopK.value : '',
+      repeatPenalty: els.inputAgentRepeatPenalty ? els.inputAgentRepeatPenalty.value : '',
+      maxTokens: els.inputAgentMaxTokens ? els.inputAgentMaxTokens.value : '',
+      thinkingMode: els.inputAgentThinking ? els.inputAgentThinking.value : ''
     };
     const res = AgentCore.validateAgentDraft(draft);
     if (!res.ok) {
@@ -1345,15 +1624,76 @@
       } else if (res.errors.prompt) {
         showFormError(res.errors.prompt);
         els.inputAgentPrompt.focus();
-      } else {
-        showFormError(res.errors.temperature || '请检查填写内容');
+      } else if (res.errors.temperature) {
+        showFormError(res.errors.temperature);
         els.inputAgentTemp.focus();
+      } else {
+        const firstKey = Object.keys(res.errors)[0];
+        const inputMap = {
+          topP: els.inputAgentTopP,
+          topK: els.inputAgentTopK,
+          repeatPenalty: els.inputAgentRepeatPenalty,
+          maxTokens: els.inputAgentMaxTokens,
+          thinkingMode: els.inputAgentThinking
+        };
+        showFormError(res.errors[firstKey] || '请检查填写内容');
+        if (inputMap[firstKey]) inputMap[firstKey].focus();
       }
       return;
     }
 
     const isEdit = agentModalState.mode === 'edit';
     if (isEdit) {
+      const existing = allAgents().find((a) => a.id === agentModalState.editingId);
+      if (existing && existing.builtin) {
+        const ovEntry = AgentCore.buildBuiltinOverride(existing, draft);
+        if (!ovEntry) {
+          showFormError('内置调优参数校验未通过');
+          return;
+        }
+        const fb = AgentCore.BUILTIN_AGENTS.find((b) => b.id === existing.id);
+        let equalsFactory = false;
+        if (fb) {
+          const sameStr = (a, b) => String(a == null ? '' : a) === String(b == null ? '' : b);
+          const optEq = (k) => {
+            const av = ovEntry[k];
+            const bv = fb[k];
+            if (k === 'thinkingMode') return String(av || '') === String(bv || '');
+            if (av == null || av === '') return bv == null || bv === '';
+            return bv != null && bv !== '' && Math.abs(Number(av) - Number(bv)) < 1e-6;
+          };
+          equalsFactory =
+            sameStr(ovEntry.name, fb.name) &&
+            sameStr(ovEntry.desc, fb.desc || '') &&
+            sameStr(ovEntry.prompt, fb.prompt) &&
+            Math.abs(Number(ovEntry.temperature) - Number(fb.temperature)) < 1e-6 &&
+            JSON.stringify(ovEntry.suggestions || []) === JSON.stringify(fb.suggestions || []) &&
+            sameStr(ovEntry.icon, fb.icon) &&
+            ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode'].every(optEq);
+        }
+        if (equalsFactory) {
+          if (agentOverrides && Object.prototype.hasOwnProperty.call(agentOverrides, existing.id)) {
+            delete agentOverrides[existing.id];
+            saveAgentOverrides();
+          }
+          closeAgentModal();
+          renderAgentLists();
+          renderAgentsView();
+          renderAgentChrome();
+          updateComposer();
+          toast('「' + existing.name + '」内容与内置默认一致，保持内置默认（不额外标记调优）');
+          return;
+        }
+        agentOverrides[existing.id] = ovEntry;
+        saveAgentOverrides();
+        closeAgentModal();
+        renderAgentLists();
+        renderAgentsView();
+        renderAgentChrome();
+        updateComposer();
+        toast(`已保存内置调优「${ovEntry.name}」（不改动出厂模板）`);
+        return;
+      }
       const idx = customAgents.findIndex((a) => a.id === agentModalState.editingId);
       if (idx < 0) {
         showFormError('找不到要编辑的智能体，可能已被删除');
@@ -1362,6 +1702,7 @@
       customAgents[idx] = {
         ...customAgents[idx],
         ...res.value,
+        tools: Array.isArray(customAgents[idx].tools) ? customAgents[idx].tools : [],
         builtin: false
       };
       saveCustomAgents();
@@ -1405,9 +1746,10 @@
       groups.find((x) => String(x.baseId || '').toLowerCase() === idLower) ||
       groups.find((x) => x.name === id || x.name === `${id}.gguf`) ||
       null;
-    if (g) return { name: g.name, size: g.size, shardCount: g.shardCount };
+    if (g) return { name: g.name, size: g.size, shardCount: g.shardCount, nativeCtx: Number(g.nativeCtx) || 0 };
     const files = (info && info.models && info.models.files) || [];
-    return files.find((f) => f && (f.name === id || f.name === `${id}.gguf` || f.name.replace(/\.gguf$/i, '') === id)) || null;
+    const f = files.find((x) => x && (x.name === id || x.name === `${id}.gguf` || x.name.replace(/\.gguf$/i, '') === id));
+    return f ? { ...f, nativeCtx: Number(f.nativeCtx) || 0 } : null;
   }
 
   /** 过滤非首分片（00002-of-000NN 单独加载必败）与 mmproj 视觉配件，避免列表重复/误加载 */
@@ -1839,6 +2181,13 @@
       const sizeSpan = document.createElement('span');
       sizeSpan.innerHTML = `大小 <b>${m.size ? core.formatBytes(m.size) : '未知'}</b>`;
       meta.append(sizeSpan);
+      const mfi = modelFileInfo(m.id);
+      if (mfi && Number(mfi.nativeCtx) > 0) {
+        const ncSpan = document.createElement('span');
+        ncSpan.className = 'mc-native-ctx';
+        ncSpan.textContent = `原生上下文 ${Number(mfi.nativeCtx).toLocaleString('zh-CN')}`;
+        meta.append(ncSpan);
+      }
       if (m.port) {
         const portSpan = document.createElement('span');
         portSpan.innerHTML = `端口 <b>${m.port}</b>`;
@@ -1872,6 +2221,8 @@
       // 体检按钮永远可用（无需启动服务）
       const diagBtn = makeIconButton('diag', hasHealthErr || status === 'failed' ? '查看诊断报告' : '体检', hasHealthErr ? 'is-primary' : '', '检查文件格式、分片、内部架构、运行日志与显存适配');
       actions.append(diagBtn);
+      const tuneBtn = makeIconButton('tune', '调参', '', '调整该模型的上下文与生成参数');
+      actions.append(tuneBtn);
 
       if (!hasHealthErr) {
         if (busy) {
@@ -1881,7 +2232,7 @@
         } else if (status === 'loaded') {
           const unloadBtn = makeIconButton('unload', '卸载', '', running ? '' : '服务未启动');
           unloadBtn.disabled = !running;
-          const useBtn = makeIconButton('use', isSelected ? '当前使用中' : '用它对话', isSelected ? '' : 'is-primary');
+          const useBtn = makeIconButton('use', isSelected ? '当前使用中' : '用它对话', isSelected ? 'is-current' : 'is-primary');
           actions.append(unloadBtn, useBtn);
         } else if (status === 'loading') {
           const b = makeIconButton('', '加载中…', '', '正在加载模型');
@@ -2123,7 +2474,8 @@
       return;
     }
     const cfg = AgentCore.resolveChatConfig(agent, s);
-    els.genParams.textContent = `温度 ${cfg.temperature.toFixed(2)} · 上下文 ${s.ctxSize ? s.ctxSize : '默认'} · 智能体 ${agent.name}`;
+    const ctxVal = (info && Number(info.effectiveCtxSize) > 0) ? Number(info.effectiveCtxSize) : (s.ctxSize > 0 ? s.ctxSize : '模型原生');
+    els.genParams.textContent = `温度 ${cfg.temperature.toFixed(2)} · 上下文 ${ctxVal} · ${agent.name}`;
   }
 
   function updateComposer() {
@@ -2143,17 +2495,24 @@
 
     const ready = service.status === 'running';
     if (toolMode) {
-      if (toolRunning) els.input.placeholder = '模型医生 / 模型猎手正在执行本机工具…';
+      if (toolRunning) els.input.placeholder = '工具正在执行或整理结果…';
       else if (agent.id === 'model-scout') els.input.placeholder = '描述你想要的模型（如「16G 显卡最新开源模型」）或直接输入 作者/仓库名…';
       else if (agent.id === 'model-doctor') els.input.placeholder = '例如：帮我体检整个模型目录 / 为什么模型加载报错（无需启动对话模型）';
+      else if (agent.id === 'prompt-studio' || (Array.isArray(agent.tools) && agent.tools.includes('prompt-studio'))) els.input.placeholder = '说说你的想法，比如：雨夜霓虹古风侠客画面 / 职场冷笑话（我先问你 3 个问题）';
       else els.input.placeholder = `告诉「${agent.name}」要执行什么任务…`;
     } else if (!ready) els.input.placeholder = '服务未启动 — 点击左侧「启动服务」';
     else if (!selectedModel) els.input.placeholder = '未发现模型 — 请先到「模型」工作区添加 .gguf 模型';
     else els.input.placeholder = agent.builtin && agent.id === 'general' ? '输入消息，Enter 发送 · Shift+Enter 换行' : `和「${agent.name}」说点什么… Enter 发送`;
 
-    if (toolRunning) els.composerHint.textContent = '正在调用本机工具…';
+    if (toolRunning) els.composerHint.textContent = '正在处理…';
+    else if (toolMode && (agent.id === 'prompt-studio' || (Array.isArray(agent.tools) && agent.tools.includes('prompt-studio')))) els.composerHint.textContent = '先问你 3 个问题澄清想法 · 离线即时生成专业提示词 · 无需服务在线';
     else if (toolMode) els.composerHint.textContent = '内置工具直接执行 · 不需要对话模型在线 · 结果自动保存';
     else els.composerHint.textContent = isStreaming ? '正在生成回复…' : '本地推理 · 对话仅保存在本机';
+    if (els.btnOptimizeDraft) {
+      els.btnOptimizeDraft.classList.toggle('is-active', els.input.value.trim().length > 0);
+      els.btnOptimizeDraft.disabled = !!stream;
+    }
+    if (els.btnDraftOptOnline) els.btnDraftOptOnline.disabled = service.status !== 'running';
 
     const usable = (ready && !!selectedModel && !isStreaming) || (toolMode && !isStreaming);
     for (const card of els.suggestGrid.querySelectorAll('.suggest-card')) card.disabled = !usable;
@@ -2269,10 +2628,15 @@
     const mTime = document.createElement('span');
     mTime.textContent = fmtClock(msg.ts);
     meta.append(mName, mModel, mTime);
-    if (msg.tps) {
+    if (!msg.toolPending && !msg.toolData && (msg.ttftMs || msg.tps || msg.totalMs)) {
       const t = document.createElement('span');
-      t.className = 'mono';
-      t.textContent = `${Number(msg.tps).toFixed(1)} tok/s`;
+      t.className = 'mono msg-perf';
+      const segs = [];
+      if (msg.ttftMs > 0) segs.push(`首字 ${(Number(msg.ttftMs) / 1000).toFixed(1)}s${Number(msg.ttftMs) >= 15000 ? '（含模型冷加载）' : ''}`);
+      if (msg.tps) segs.push(`${Number(msg.tps).toFixed(1)} tok/s`);
+      if (msg.totalMs > 0 && !isStreaming) segs.push(`用时 ${(Number(msg.totalMs) / 1000).toFixed(1)}s`);
+      t.textContent = segs.join(' · ');
+      t.title = '正文首字耗时（≥15 秒通常含大模型首次冷加载权重耗时，加载完成后后续对话无需重复加载） · 生成速度（tok/s） · 本轮总耗时';
       meta.append(t);
     }
     main.append(meta);
@@ -2287,10 +2651,16 @@
       content.className = 'msg-content';
       if (isStreaming && !msg.content && !msg.reasoning) {
         content.innerHTML = '<span class="typing" aria-label="正在生成"><i></i><i></i><i></i></span>';
+      } else if (isStreaming) {
+        content.classList.add('is-stream-preview');
+        content.textContent = msg.content || '';
       } else {
         content.innerHTML = core.renderMarkdown(msg.content || '');
       }
       main.append(content);
+      if (isStreaming && !msg.content && !msg.reasoning) {
+        main.append(buildStreamWaitEl());
+      }
     }
 
     if (msg.error) {
@@ -2315,6 +2685,19 @@
       st.textContent = '已停止生成';
       main.append(st);
     }
+    if (!isStreaming && !(msg.toolPending || msg.toolData) && msg.truncated && !msg.error) {
+      const bar = document.createElement('div');
+      bar.className = 'msg-truncated-bar';
+      const txt = document.createElement('span');
+      txt.textContent = '已达单次回复长度上限（可在右上角「运行参数」调整）';
+      const contBtn = document.createElement('button');
+      contBtn.type = 'button';
+      contBtn.className = 'btn btn-mini is-primary';
+      contBtn.dataset.continue = '1';
+      contBtn.textContent = '继续生成';
+      bar.append(txt, contBtn);
+      main.append(bar);
+    }
 
     if (!isStreaming && !msg.toolPending) {
       const actions = document.createElement('div');
@@ -2333,8 +2716,9 @@
         regen.type = 'button';
         regen.className = 'msg-action';
         regen.dataset.regen = '1';
-        regen.title = '重新执行这项工具检测';
-        regen.innerHTML = `${REGEN_ICON_SVG}<span>重新检测</span>`;
+        const isPsTool = !!(msg.toolData && String(msg.toolData.kind || '').startsWith('ps-'));
+        regen.title = isPsTool ? '重新生成提问卡片' : '重新执行这项工具检测';
+        regen.innerHTML = `${REGEN_ICON_SVG}<span>${isPsTool ? '重新提问' : '重新检测'}</span>`;
         actions.append(regen);
       } else if (idx > 0) {
         const regen = document.createElement('button');
@@ -2383,6 +2767,33 @@
     updateScrollButton();
   }
 
+  function buildStreamWaitEl() {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-stream-wait';
+    wrap.innerHTML = '<span class="stream-wait-hint">正在等待模型响应…</span><span class="stream-load-hint"></span>';
+    const hintEl = wrap.querySelector('.stream-load-hint');
+    const defaultText = '若大模型尚未载入显存/内存，首次冷加载约需 1–2 分钟；加载完成后后续对话会明显加快。';
+    const applyHint = (infoObj) => {
+      let text = defaultText;
+      try {
+        const mfi = modelFileInfo(selectedModel);
+        const sizeBytes = (mfi && Number(mfi.size)) || 0;
+        const freeBytes = (infoObj && infoObj.systemMemory && Number(infoObj.systemMemory.freeBytes)) || 0;
+        if (sizeBytes > 0 && freeBytes > 0 && sizeBytes > freeBytes * 1.05) {
+          const gb = (n) => (n / 1073741824).toFixed(1);
+          text = `模型体积 ${gb(sizeBytes)}GB 超过当前可用内存 ${gb(freeBytes)}GB：若后台运行大型游戏/软件会挤占内存导致硬盘换页变慢，关闭大型程序后速度会明显恢复。`;
+        }
+      } catch (_) {}
+      if (hintEl && hintEl.isConnected) hintEl.textContent = text;
+    };
+    if (hintEl) hintEl.textContent = defaultText;
+    applyHint(info);
+    if (window.launcher && typeof window.launcher.info === 'function') {
+      window.launcher.info().then((fresh) => applyHint(fresh)).catch(() => {});
+    }
+    return wrap;
+  }
+
   function updateStreamingMessageDom() {
     if (!stream) return;
     const conv = activeConv();
@@ -2402,19 +2813,58 @@
       if (body) body.textContent = msg.reasoning;
     }
     if (content) {
-      if (msg.content) content.innerHTML = core.renderMarkdown(msg.content);
-      else if (!msg.reasoning) content.innerHTML = '<span class="typing" aria-label="正在生成"><i></i><i></i><i></i></span>';
+      if (msg.content) {
+        // 流式阶段只做 O(n) 纯文本预览（不反复解析 Markdown 代码围栏），结束后再一次性完整渲染 Markdown
+        content.classList.add('is-stream-preview');
+        content.textContent = msg.content;
+      } else if (!msg.reasoning) {
+        content.classList.remove('is-stream-preview');
+        if (!content.querySelector('.typing')) {
+          content.innerHTML = '<span class="typing" aria-label="正在生成"><i></i><i></i><i></i></span>';
+        }
+      } else {
+        content.textContent = '';
+      }
+    }
+    const existingWait = row.querySelector('.msg-stream-wait');
+    if (msg.content || msg.reasoning) {
+      if (existingWait) existingWait.remove();
+    } else if (!existingWait && content && content.parentNode) {
+      content.parentNode.insertBefore(buildStreamWaitEl(), content.nextSibling);
     }
     if (stick) scrollMessagesToBottom();
   }
 
+  const STREAM_RENDER_INTERVAL = 80;
+
+  function cancelStreamRenderTimer() {
+    if (streamRenderTimer) {
+      clearTimeout(streamRenderTimer);
+      streamRenderTimer = 0;
+    }
+    streamRenderQueued = false;
+  }
+
   function scheduleStreamRender() {
-    if (streamRenderQueued) return;
-    streamRenderQueued = true;
-    requestAnimationFrame(() => {
+    if (!stream) return;
+    const now = Date.now();
+    const elapsed = now - lastStreamRenderAt;
+    const flush = () => {
+      streamRenderTimer = 0;
       streamRenderQueued = false;
-      updateStreamingMessageDom();
-    });
+      lastStreamRenderAt = Date.now();
+      if (stream) updateStreamingMessageDom();
+    };
+    if (elapsed >= STREAM_RENDER_INTERVAL) {
+      if (streamRenderTimer) {
+        clearTimeout(streamRenderTimer);
+        streamRenderTimer = 0;
+      }
+      streamRenderQueued = false;
+      requestAnimationFrame(flush);
+    } else if (!streamRenderTimer) {
+      streamRenderTimer = setTimeout(flush, STREAM_RENDER_INTERVAL - elapsed);
+    }
   }
 
   // ------------------------------------------------------------------
@@ -2585,49 +3035,91 @@
     }
   }
 
-  async function runCompletion(conv, msg) {
+  async function runCompletion(conv, msg, opts = {}) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const isAppend = !!o.append;
     const controller = new AbortController();
     stream = { convId: conv.id, msg, controller };
+    cancelStreamRenderTimer();
+    lastStreamRenderAt = 0;
+    msg.stopped = false;
+    msg.error = null;
+    msg.truncated = false;
+    msg.tps = null;
+    const startedAt = performance.now();
     renderMessages();
     updateComposer();
     scrollMessagesToBottom();
 
     const settings = (info && info.settings) || {};
-    const agent = agentById(conv.agentId);
+    const agent = o.systemPromptOverride
+      ? { prompt: o.systemPromptOverride, temperature: null }
+      : agentById(msg.agentId || conv.agentId);
     const cfg = AgentCore.resolveChatConfig(agent, settings);
     const base = service.url || `http://127.0.0.1:${service.port}`;
     const payloadMessages = [];
     if (cfg.systemPrompt && cfg.systemPrompt.trim()) payloadMessages.push({ role: 'system', content: cfg.systemPrompt });
     for (const m of conv.messages) {
-      if (m === msg) continue;
+      if (m === msg) {
+        if (isAppend && msg.content) payloadMessages.push({ role: 'assistant', content: msg.content });
+        continue;
+      }
       if (m.role === 'user') {
         payloadMessages.push({ role: 'user', content: AgentCore.buildAttachmentContext(m.content, m.attachments) });
-      } else if (m.role === 'assistant' && m.content && !m.error) payloadMessages.push({ role: 'assistant', content: m.content });
+      } else if (m.role === 'assistant' && m.content && !m.error && !m.toolData) payloadMessages.push({ role: 'assistant', content: m.content });
+    }
+    if (isAppend) {
+      payloadMessages.push({ role: 'user', content: '请紧接着上文继续写，直接续写，不要重复任何前文内容，也不要复述提示。' });
     }
     const body = {
-      model: msg.model,
+      model: msg.model || selectedModel,
       messages: payloadMessages,
       stream: true,
-      temperature: cfg.temperature
+      temperature: cfg.temperature,
+      top_p: cfg.topP,
+      repeat_penalty: cfg.repeatPenalty,
+      max_tokens: cfg.maxTokens > 0 ? cfg.maxTokens : -1,
+      cache_prompt: true
+    };
+    if (Number.isInteger(cfg.topK) && cfg.topK > 0) body.top_k = cfg.topK;
+    if (cfg.thinkingMode === 'off') body.chat_template_kwargs = { enable_thinking: false };
+    if (cfg.reasoningBudget !== -1) body.reasoning_budget = cfg.reasoningBudget;
+
+    const postChat = (payloadObj) => fetch(base + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadObj),
+      signal: controller.signal
+    });
+    const parseErrorJson = (txt, status) => {
+      try {
+        const j = JSON.parse(txt);
+        if (j && j.error && j.error.message) return j.error.message;
+      } catch {
+        /* 非 JSON 错误体 */
+      }
+      return txt ? txt.slice(0, 300) : `请求失败（HTTP ${status}）`;
     };
 
     let finalTimings = null;
+    let firstChunkAt = 0;
+    let firstContentAt = 0;
     try {
-      const res = await fetch(base + '/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-      if (!res.ok) {
-        let emsg = `请求失败（HTTP ${res.status}）`;
-        try {
-          const j = await res.json();
-          if (j && j.error && j.error.message) emsg = j.error.message;
-        } catch {
-          /* 非 JSON 错误体 */
+      let res = await postChat(body);
+      if (res.status === 400 && (body.chat_template_kwargs || body.reasoning_budget !== undefined)) {
+        const err400 = await res.text().catch(() => '');
+        if (/chat_template_kwargs|reasoning_budget|reasoning|template|template_kwargs/i.test(err400)) {
+          // 旧模板 GGUF 不支持 chat_template_kwargs / reasoning_budget 时自动降级重试一次
+          delete body.chat_template_kwargs;
+          delete body.reasoning_budget;
+          res = await postChat(body);
+        } else {
+          throw new Error(parseErrorJson(err400, 400));
         }
-        throw new Error(emsg);
+      }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(parseErrorJson(errText, res.status));
       }
       if (!res.body) throw new Error('服务没有返回内容流');
 
@@ -2638,9 +3130,17 @@
         for (const ev of events) {
           if (ev.kind === 'error') throw new Error(ev.message);
           if (ev.kind === 'chunk') {
-            if (ev.reasoning) msg.reasoning += ev.reasoning;
-            if (ev.content) msg.content += ev.content;
+            if (ev.reasoning) {
+              if (!firstChunkAt) firstChunkAt = performance.now();
+              msg.reasoning = (msg.reasoning || '') + ev.reasoning;
+            }
+            if (ev.content) {
+              if (!firstChunkAt) firstChunkAt = performance.now();
+              if (!firstContentAt) firstContentAt = performance.now();
+              msg.content += ev.content;
+            }
             if (ev.timings) finalTimings = ev.timings;
+            if (ev.finishReason) msg.finishReason = ev.finishReason;
             if (ev.content || ev.reasoning) scheduleStreamRender();
           }
         }
@@ -2657,8 +3157,13 @@
       if (err && err.name === 'AbortError') msg.stopped = true;
       else msg.error = (err && err.message) || String(err);
     } finally {
+      cancelStreamRenderTimer();
       const tps = finalTimings && Number(finalTimings.predicted_per_second);
       if (tps && Number.isFinite(tps) && tps > 0) msg.tps = Math.round(tps * 10) / 10;
+      const fAt = firstContentAt || firstChunkAt;
+      if (fAt) msg.ttftMs = Math.max(0, Math.round(fAt - startedAt));
+      msg.totalMs = Math.max(0, Math.round(performance.now() - startedAt));
+      msg.truncated = msg.finishReason === 'length' && !msg.stopped && !msg.error;
       stream = null;
       conv.updatedAt = Date.now();
       saveConversations();
@@ -2672,9 +3177,22 @@
     }
   }
 
+  async function continueCompletion(conv, msg) {
+    if (!conv || !msg || stream || toolRunning) {
+      if (stream || toolRunning) toast('正在生成中，请稍候再继续');
+      return;
+    }
+    if (service.status !== 'running') {
+      toast('本地服务未启动，请先启动服务再继续生成', true);
+      return;
+    }
+    await runCompletion(conv, msg, { append: true });
+  }
+
   async function sendMessage(rawText) {
     const text = String(rawText == null ? '' : rawText).trim();
     if (!text || stream || toolRunning) return;
+    closeDraftOptPopover();
     const agent = chatAgent();
     if (!isToolAgent(agent)) {
       if (service.status !== 'running') {
@@ -4452,6 +4970,28 @@
             content = diagnosisToMarkdown(rep);
           }
         }
+      } else if (toolKey === 'prompt-studio' || (Array.isArray(agent.tools) && agent.tools.includes('prompt-studio'))) {
+        // 提示词工坊：离线先问 3 个关键问题澄清想法（不访问网络、不需要模型在线）
+        const domain = PromptStudio.detectDomain(userText);
+        const questions = PromptStudio.buildQuestions(domain, userText);
+        const selections = PromptStudio.defaultSelections(questions);
+        const domainLabel = (PromptStudio.DOMAINS.find((d) => d.key === domain) || {}).label || '提示词';
+        data = {
+          kind: 'ps-questions',
+          domain,
+          userInput: userText,
+          questions,
+          selections,
+          note: ''
+        };
+        summary = `为了让提示词更准、不跑偏，我先问你 3 个关键问题（领域：${domainLabel}）。已按你的想法预选推荐项，可以直接点「生成专业提示词」，也可以点选调整。`;
+        content =
+          `### 你的想法\n\n${userText}\n\n` +
+          `### 为你预选的 3 个关键设定\n\n` +
+          questions.map((q, i) => {
+            const picked = q.options.find((o) => o.value === selections[q.key]) || q.options[0];
+            return `${i + 1}. **${q.title}** → ${picked.label}`;
+          }).join('\n');
       } else {
         // 模型猎手（HF 检索 / 推荐 / 详情 / 下载）
         const repoMatch = /(?<![\w./])([A-Za-z0-9](?:[A-Za-z0-9_.-]{0,95}[A-Za-z0-9])?)\/([A-Za-z0-9](?:[A-Za-z0-9_.-]{1,95}[A-Za-z0-9])?)(?![\w/])/i.exec(userText);
@@ -4504,7 +5044,8 @@
     msg.content = content;
     msg.ts = Date.now();
     if (!conv.title || conv.title === '新对话') {
-      conv.title = `${toolKey === 'model-doctor' ? '模型体检' : '模型检索'} · ${core.makeTitle(userText)}`;
+      const toolTitleTag = toolKey === 'model-doctor' ? '模型体检' : toolKey === 'prompt-studio' ? '提示词工坊' : '模型检索';
+      conv.title = `${toolTitleTag} · ${core.makeTitle(userText)}`;
     }
     conv.updatedAt = Date.now();
     toolRunning = false;
@@ -4540,7 +5081,11 @@
       box.append(sum);
     }
 
-    if (data.kind === 'diagnosis' && data.report) {
+    if (data.kind === 'ps-questions') {
+      box.append(buildPsQuestionsCard(msg, data, idx));
+    } else if (data.kind === 'ps-result') {
+      box.append(buildPsResultCard(msg, data, idx));
+    } else if (data.kind === 'diagnosis' && data.report) {
       box.append(buildDiagnosisCardEl(data.report));
     } else if (data.kind === 'health-scan' && data.scan) {
       const scan = data.scan;
@@ -4660,7 +5205,7 @@
       box.append(btns);
     }
 
-    if (data.kind && data.kind !== 'tool-error') {
+    if (data.kind && data.kind !== 'tool-error' && !String(data.kind).startsWith('ps-')) {
       const moreBar = document.createElement('div');
       moreBar.className = 'tc-more-bar';
       const det = document.createElement('details');
@@ -4796,13 +5341,21 @@
       els.exeChip.title = '';
     }
 
-    // 推理参数 / 偏好
-    els.inputCtx.value = String(s.ctxSize);
-    els.selectGpu.value = ['auto', 'all', '0'].includes(String(s.gpuLayers)) ? String(s.gpuLayers) : 'auto';
-    els.inputTemp.value = String(s.temperature);
+    // 推理参数 / 偏好（不覆盖用户正在编辑的输入框）
+    if (document.activeElement !== els.inputCtx) els.inputCtx.value = String(s.ctxSize);
+    syncGpuControls(s);
+    if (document.activeElement !== els.inputTemp) els.inputTemp.value = String(s.temperature);
     els.tempVal.textContent = Number(s.temperature).toFixed(2);
+    const syncGlobalNum = (el, val) => {
+      if (el && document.activeElement !== el) el.value = val == null ? '' : String(val);
+    };
+    syncGlobalNum(els.inputTopP, s.topP != null ? s.topP : 0.95);
+    syncGlobalNum(els.inputTopK, s.topK != null ? s.topK : 20);
+    syncGlobalNum(els.inputRepeatPenalty, s.repeatPenalty != null ? s.repeatPenalty : 1.05);
+    syncGlobalNum(els.inputMaxTokens, s.maxTokens != null ? s.maxTokens : 2048);
     if (document.activeElement !== els.inputSystem) els.inputSystem.value = s.systemPrompt || '';
     els.toggleAutoStart.checked = !!s.autoStart;
+    if (els.runParamsDrawer && !els.runParamsDrawer.hidden) syncRunParamsLiveFromInfo();
 
     // 关于
     els.aboutApp.textContent = `${info.appName} v${info.appVersion}`;
@@ -4988,6 +5541,16 @@
         }
       }
       if (e.key !== 'Escape') return;
+      if (els.draftOptPopover && !els.draftOptPopover.hidden) {
+        e.preventDefault();
+        closeDraftOptPopover();
+        return;
+      }
+      if (els.runParamsDrawer && !els.runParamsDrawer.hidden) {
+        e.preventDefault();
+        closeRunParams();
+        return;
+      }
       if (els.repoModal && !els.repoModal.hidden) {
         e.preventDefault();
         closeRepoModal();
@@ -5114,6 +5677,8 @@
         toast(`已选择模型 ${id}${service.status !== 'running' ? '（当前服务未启动，点「启动服务」后即可对话）' : ''}`);
       } else if (act === 'diag') {
         openDiagnosisForModel(id);
+      } else if (act === 'tune') {
+        openRunParams({ modelId: id });
       } else if (act === 'find-alt') {
         switchView('models');
         setModelCenterTab('online');
@@ -5511,6 +6076,73 @@
 
     // 消息操作：复制代码块 / 诊断报错 / 复制整条回复 / 重新生成或重跑工具
     els.msgStream.addEventListener('click', async (e) => {
+      // 提示词工坊交互优先级最高：chip 局部选中 / 领域切换 / 卡片动作均不冒泡到通用复制与重新生成
+      const psChip = e.target.closest('.ps-chip');
+      if (psChip) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cardEl = psChip.closest('.tool-response');
+        const row = psChip.closest('.msg');
+        const conv = activeConv();
+        const idx = row ? Number(row.dataset.idx) : -1;
+        const msg = conv && conv.messages[idx];
+        const data = msg && msg.toolData;
+        if (data && (data.kind === 'ps-questions' || data.kind === 'ps-result')) {
+          const group = psChip.closest('.ps-q-group');
+          const qkey = psChip.dataset.qkey || (group && group.dataset.qkey);
+          const val = psChip.dataset.val;
+          if (qkey && val) {
+            data.selections = data.selections || {};
+            data.selections[qkey] = val;
+            saveConversations();
+            if (group) {
+              for (const c of group.querySelectorAll('.ps-chip')) c.classList.toggle('is-active', c === psChip);
+            }
+          }
+        }
+        void cardEl;
+        return;
+      }
+      const psDomainBtn = e.target.closest('[data-ps-domain]');
+      if (psDomainBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const row = psDomainBtn.closest('.msg');
+        const conv = activeConv();
+        const idx = row ? Number(row.dataset.idx) : -1;
+        const msg = conv && conv.messages[idx];
+        const data = msg && msg.toolData;
+        const nextDomain = psDomainBtn.dataset.psDomain;
+        if (data && PromptStudio.DOMAIN_KEYS.includes(nextDomain)) {
+          data.domain = nextDomain;
+          data.questions = PromptStudio.buildQuestions(nextDomain, data.userInput);
+          data.selections = PromptStudio.defaultSelections(data.questions);
+          data.result = null;
+          data.kind = 'ps-questions';
+          const dLabel = (PromptStudio.DOMAINS.find((d) => d.key === nextDomain) || {}).label || nextDomain;
+          msg.toolSummary = `已切换到「${dLabel}」，下面 3 个问题已按你的原始想法重新预选，可继续调整或直接生成。`;
+          saveConversations();
+          rerenderMessageAt(idx);
+        }
+        return;
+      }
+      const psBtn = e.target.closest('[data-ps-act]');
+      if (psBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        await handlePsAction(psBtn);
+        return;
+      }
+      const contBtn = e.target.closest('[data-continue]');
+      if (contBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const row = contBtn.closest('.msg');
+        const conv = activeConv();
+        const idx = row ? Number(row.dataset.idx) : -1;
+        if (conv && Number.isInteger(idx) && conv.messages[idx]) await continueCompletion(conv, conv.messages[idx]);
+        return;
+      }
       const msgDiagBtn = e.target.closest('[data-msg-diag]');
       if (msgDiagBtn) {
         const mid = msgDiagBtn.dataset.msgDiag || selectedModel;
@@ -5553,6 +6185,19 @@
           const ok = await copyText(msg.content);
           if (ok) toast('已复制');
         }
+      }
+    });
+
+    els.msgStream.addEventListener('input', (e) => {
+      const noteInput = e.target.closest('.ps-note-input');
+      if (!noteInput) return;
+      const row = noteInput.closest('.msg');
+      const conv = activeConv();
+      const idx = row ? Number(row.dataset.idx) : -1;
+      const msg = conv && conv.messages[idx];
+      if (msg && msg.toolData && String(msg.toolData.kind || '').startsWith('ps-')) {
+        msg.toolData.note = noteInput.value;
+        saveConversations();
       }
     });
 
@@ -5665,14 +6310,16 @@
       const n = Number(raw);
       if (raw === '' || !Number.isInteger(n) || n < 0 || n > 1048576) {
         els.inputCtx.value = String(info.settings.ctxSize);
-        toast('上下文长度需为 0–1048576 的整数（0 = 跟随模型默认）', true);
+        toast('上下文长度需为 0–1048576 的整数（0 = 跟随模型原生上下文）', true);
         return;
       }
       if (n === info.settings.ctxSize) return;
       await onUpdateSettings({ ctxSize: n });
     });
     els.selectGpu.addEventListener('change', async () => {
-      await onUpdateSettings({ gpuLayers: els.selectGpu.value });
+      const chosen = els.selectGpu.value;
+      const r = await onUpdateSettings({ gpuLayers: chosen });
+      if (info) syncGpuControls(r && r.ok === false ? info.settings : { ...(info.settings || {}), gpuLayers: chosen });
     });
     els.inputTemp.addEventListener('input', () => {
       els.tempVal.textContent = Number(els.inputTemp.value).toFixed(2);
@@ -5694,12 +6341,989 @@
     });
   }
 
+  // ==================================================================
+  // v3.1.3 运行参数抽屉 · 提示词工坊 · 草稿与智能体提示词优化
+  // ==================================================================
+
+  const byIdFallback = (key, id) => els[key] || document.getElementById(id || key);
+  let draftOptSourceText = '';
+  let draftOptPreviewCache = '';
+  let rpSaving = false;
+
+  function setRpStatus(text, isErr) {
+    const node = byIdFallback('rpStatusMsg');
+    if (!node) return;
+    node.textContent = text || '';
+    node.classList.toggle('is-err', !!isErr);
+  }
+
+  function syncGpuControls(s) {
+    const st = s || {};
+    const gpuStr = String(st.gpuLayers == null ? 'auto' : st.gpuLayers).trim().toLowerCase();
+    if (els.selectGpu) {
+      // 清理旧的自定义数字 option，保留当前非预设数字（如 35）并选中它，绝不误回显成 auto
+      for (const opt of Array.from(els.selectGpu.querySelectorAll('option[data-gpu-custom="1"]'))) opt.remove();
+      if (!['auto', 'all', '0'].includes(gpuStr) && /^\d+$/.test(gpuStr)) {
+        const opt = document.createElement('option');
+        opt.value = gpuStr;
+        opt.textContent = `自定义 · ${gpuStr} 层`;
+        opt.dataset.gpuCustom = '1';
+        els.selectGpu.append(opt);
+      }
+      if (document.activeElement !== els.selectGpu) els.selectGpu.value = gpuStr;
+      else if (Array.from(els.selectGpu.options).some((o) => o.value === gpuStr)) els.selectGpu.value = gpuStr;
+    }
+    if (els.inputGpuCustom && document.activeElement !== els.inputGpuCustom) {
+      els.inputGpuCustom.value = ['auto', 'all'].includes(gpuStr) || gpuStr === '0' ? '' : gpuStr;
+    }
+  }
+
+  function ensureSelectOption(sel, val) {
+    if (!sel) return;
+    const s = String(val);
+    if (!Array.from(sel.options).some((o) => o.value === s)) {
+      const opt = document.createElement('option');
+      opt.value = s;
+      opt.textContent = s;
+      sel.append(opt);
+    }
+    sel.value = s;
+  }
+
+  function getRpModelInfo() {
+    const s = (info && info.settings) || {};
+    const mid = runParamsContextModelId || selectedModel || '';
+    if (mid) {
+      const mfi = modelFileInfo(mid);
+      if (mfi && (mfi.nativeCtx || mfi.name)) {
+        return { id: mid, name: mfi.name || mid, nativeCtx: Number(mfi.nativeCtx) || 0 };
+      }
+      return { id: mid, name: mid, nativeCtx: 0 };
+    }
+    const g = (localGroups || [])[0];
+    const fallbackNative = Number(s.nativeCtx || (info && info.nativeCtx) || (info && info.effectiveCtxSize) || 0);
+    if (g) {
+      const gid = g.id || g.baseId || '';
+      const mfi = modelFileInfo(gid);
+      return { id: gid, name: gid, nativeCtx: Number((mfi && mfi.nativeCtx) || g.nativeCtx || 0) || fallbackNative };
+    }
+    return { id: '', name: '当前推理服务', nativeCtx: fallbackNative || Number(s.ctxSize) || 16384 };
+  }
+
+  function syncCtxChips() {
+    if (!els.runParamsDrawer) return;
+    const cur = Number(els.rpCtx ? els.rpCtx.value : NaN);
+    for (const chip of els.runParamsDrawer.querySelectorAll('.rp-ctx-chip[data-ctx]')) {
+      chip.classList.toggle('is-active', Number(chip.dataset.ctx) === cur);
+    }
+  }
+
+  function syncRpLiveLabels() {
+    const fmt = (el, fallback) => (el && el.value !== '' && Number.isFinite(Number(el.value)) ? Number(el.value) : fallback);
+    if (els.rpTempVal) els.rpTempVal.textContent = fmt(els.rpTemp, 0.7).toFixed(2);
+    if (els.rpTopPVal) els.rpTopPVal.textContent = fmt(els.rpTopP, 0.95).toFixed(2);
+    if (els.rpRepeatPenaltyVal) els.rpRepeatPenaltyVal.textContent = fmt(els.rpRepeatPenalty, 1.05).toFixed(2);
+  }
+
+  function fillRpForm(s) {
+    const src = s || {};
+    if (els.rpCtx) els.rpCtx.value = String(src.ctxSize != null ? src.ctxSize : 16384);
+    if (els.rpGpuLayers) els.rpGpuLayers.value = String(src.gpuLayers != null ? src.gpuLayers : 'auto');
+    ensureSelectOption(els.rpParallelSlots, src.parallelSlots != null ? src.parallelSlots : 1);
+    ensureSelectOption(els.rpFlashAttn, src.flashAttn || 'on');
+    ensureSelectOption(els.rpKvCacheType, src.kvCacheType || 'f16');
+    if (els.rpThreads) els.rpThreads.value = String(src.threads != null ? src.threads : -1);
+    if (els.rpTemp) els.rpTemp.value = String(src.temperature != null ? src.temperature : 0.7);
+    if (els.rpTopP) els.rpTopP.value = String(src.topP != null ? src.topP : 0.95);
+    if (els.rpTopK) els.rpTopK.value = String(src.topK != null ? src.topK : 20);
+    if (els.rpRepeatPenalty) els.rpRepeatPenalty.value = String(src.repeatPenalty != null ? src.repeatPenalty : 1.05);
+    if (els.rpMaxTokens) els.rpMaxTokens.value = String(src.maxTokens != null ? src.maxTokens : 2048);
+    ensureSelectOption(els.rpThinkingMode, src.thinkingMode || 'default');
+    if (els.rpReasoningBudget) els.rpReasoningBudget.value = String(src.reasoningBudget != null ? src.reasoningBudget : -1);
+    runParamsDraft = { ...src };
+    syncRpLiveLabels();
+    syncCtxChips();
+    updateRpSaveLabel();
+  }
+
+  function syncRunParamsLiveFromInfo() {
+    if (!els.runParamsDrawer || els.runParamsDrawer.hidden || !info) return;
+    const s = info.settings || {};
+    const ae = document.activeElement;
+    if (!els.runParamsDrawer.contains(ae)) {
+      fillRpForm(s);
+      return;
+    }
+    const put = (el, val) => {
+      if (el && document.activeElement !== el) el.value = String(val);
+    };
+    put(els.rpCtx, s.ctxSize);
+    put(els.rpGpuLayers, s.gpuLayers);
+    if (els.rpParallelSlots && document.activeElement !== els.rpParallelSlots) ensureSelectOption(els.rpParallelSlots, s.parallelSlots);
+    if (els.rpFlashAttn && document.activeElement !== els.rpFlashAttn) ensureSelectOption(els.rpFlashAttn, s.flashAttn);
+    if (els.rpKvCacheType && document.activeElement !== els.rpKvCacheType) ensureSelectOption(els.rpKvCacheType, s.kvCacheType);
+    put(els.rpThreads, s.threads);
+    put(els.rpTemp, s.temperature);
+    put(els.rpTopP, s.topP);
+    put(els.rpTopK, s.topK);
+    put(els.rpRepeatPenalty, s.repeatPenalty);
+    put(els.rpMaxTokens, s.maxTokens);
+    if (els.rpThinkingMode && document.activeElement !== els.rpThinkingMode) ensureSelectOption(els.rpThinkingMode, s.thinkingMode || 'default');
+    put(els.rpReasoningBudget, s.reasoningBudget);
+    syncRpLiveLabels();
+    syncCtxChips();
+    updateRpSaveLabel();
+  }
+
+  function readRpForm() {
+    const val = (el) => (el ? String(el.value).trim() : '');
+    const intIn = (raw, min, max, allowMinusOne) => {
+      if (raw === '' || !/^-?\d+$/.test(raw)) return null;
+      const n = Number(raw);
+      if (!Number.isInteger(n)) return null;
+      if (allowMinusOne && n === -1) return n;
+      return n >= min && n <= max ? n : null;
+    };
+    const floatIn = (raw, min, max) => {
+      if (raw === '') return null;
+      const n = Number(raw);
+      return Number.isFinite(n) && n >= min && n <= max ? n : null;
+    };
+    const fail = (message) => ({ ok: false, message });
+    const ctxSize = intIn(val(els.rpCtx), 0, 1048576, false);
+    if (ctxSize === null) return fail('上下文长度需为 0–1048576 的整数（0 = 跟随模型原生上下文）');
+    const gpuLayers = val(els.rpGpuLayers).toLowerCase() || 'auto';
+    if (!/^(auto|all|\d{1,4})$/.test(gpuLayers)) return fail('GPU 卸载层数请填 auto、all 或 0–9999 的整数');
+    if (gpuLayers !== 'auto' && gpuLayers !== 'all' && Number(gpuLayers) > 9999) return fail('GPU 卸载层数超出合理范围（最大 9999）');
+    const parallelSlots = intIn(val(els.rpParallelSlots), 1, 64, true);
+    if (parallelSlots === null) return fail('并行槽位需为 1–64 或 -1（自动）');
+    const flashAttn = val(els.rpFlashAttn) || 'on';
+    if (!['on', 'auto', 'off'].includes(flashAttn)) return fail('Flash Attention 仅支持 on / auto / off');
+    const kvCacheType = val(els.rpKvCacheType) || 'f16';
+    if (!['f16', 'q8_0', 'q4_0'].includes(kvCacheType)) return fail('KV 缓存精度仅支持 f16 / q8_0 / q4_0');
+    const threads = intIn(val(els.rpThreads) || '-1', 1, 128, true);
+    if (threads === null) return fail('CPU 线程数需为 -1（自动）或 1–128');
+    const temperature = floatIn(val(els.rpTemp), 0, 2);
+    if (temperature === null) return fail('温度需在 0–2 之间');
+    const topP = floatIn(val(els.rpTopP), 0.01, 1);
+    if (topP === null) return fail('Top-P 需在 0.01–1 之间');
+    const topK = intIn(val(els.rpTopK), 0, 200, false);
+    if (topK === null) return fail('Top-K 需为 0–200 的整数（0 表示关闭）');
+    const repeatPenalty = floatIn(val(els.rpRepeatPenalty), 0.5, 2);
+    if (repeatPenalty === null) return fail('重复惩罚需在 0.5–2 之间');
+    const maxTokens = intIn(val(els.rpMaxTokens), 0, 32768, false);
+    if (maxTokens === null) return fail('单次最大回复长度需为 0–32768 的整数（0 = 不限制）');
+    const thinkingMode = val(els.rpThinkingMode) || 'default';
+    if (!['default', 'off'].includes(thinkingMode)) return fail('思考模式仅支持 default 或 off');
+    const reasoningBudget = intIn(val(els.rpReasoningBudget), 64, 32768, true);
+    if (reasoningBudget === null) return fail('思考预算需为 -1（不限制）或 64–32768');
+
+    const patch = {
+      ctxSize,
+      gpuLayers,
+      parallelSlots,
+      flashAttn,
+      kvCacheType,
+      threads,
+      temperature,
+      topP,
+      topK,
+      repeatPenalty,
+      maxTokens,
+      thinkingMode,
+      reasoningBudget
+    };
+    const s = (info && info.settings) || {};
+    const drawerServerKeys = ['ctxSize', 'gpuLayers', 'parallelSlots', 'flashAttn', 'kvCacheType', 'threads'];
+    const serverChanged = drawerServerKeys.some((k) => patch[k] !== s[k]);
+    return { ok: true, patch, serverChanged };
+  }
+
+  function updateRpSaveLabel() {
+    const btn = els.btnRpSave;
+    if (!btn) return;
+    const r = readRpForm();
+    const s = (info && info.settings) || {};
+    if (!r.ok) {
+      btn.textContent = '保存';
+      btn.dataset.serverChanged = '0';
+      return;
+    }
+    const samplingDirty = ['temperature', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode', 'reasoningBudget'].some((k) => r.patch[k] !== s[k]);
+    btn.textContent = r.serverChanged ? '保存并重启服务' : samplingDirty ? '保存（即时生效）' : '保存';
+    btn.dataset.serverChanged = r.serverChanged ? '1' : '0';
+  }
+
+  function applyRpPreset(kind) {
+    const preset = kind === 'deep'
+      ? { ctxSize: 32768, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 8192, thinkingMode: 'default', reasoningBudget: -1 }
+      : { ctxSize: 16384, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 2048, thinkingMode: 'off', reasoningBudget: -1 };
+    fillRpForm(preset);
+    setRpStatus(kind === 'deep' ? '已填入「深度思考」预设，确认后点下方保存生效' : '已填入「极速秒回」预设，确认后点下方保存生效', false);
+  }
+
+  function openRunParams(opts = {}) {
+    if (!els.runParamsDrawer || !info) return;
+    runParamsContextModelId = (opts && opts.modelId) || '';
+    if (document.body.dataset.drawer === 'open' && typeof closeSettings === 'function') closeSettings();
+    const mi = getRpModelInfo();
+    if (els.rpModelHint) {
+      const rawName = String(mi.name || '').trim();
+      const shortName = rawName.length <= 24 ? rawName : `${rawName.replace(/\.gguf$/i, '').slice(0, 14)}…${rawName.slice(-11)}`;
+      const ncText = mi.nativeCtx > 0 ? `原生上下文 ${Number(mi.nativeCtx).toLocaleString('zh-CN')}` : '原生上下文未标注';
+      els.rpModelHint.textContent = `${shortName ? `参考 ${shortName} · ` : ''}${ncText} · 改采样免重启，改服务参数需重启`;
+    }
+    fillRpForm(info.settings || {});
+    setRpStatus('', false);
+    els.runParamsScrim.hidden = false;
+    els.runParamsDrawer.hidden = false;
+    // 兜底同步主进程最新持久化设置（覆盖外部设置变更/恢复场景，已聚焦编辑的输入框不打扰）
+    api.info().then((fresh) => {
+      if (!fresh || !fresh.settings || !els.runParamsDrawer || els.runParamsDrawer.hidden) return;
+      info = fresh;
+      syncRunParamsLiveFromInfo();
+    }).catch(() => {});
+    els.runParamsDrawer.classList.add('is-open');
+    els.runParamsDrawer.setAttribute('aria-hidden', 'false');
+    if (els.btnRunParams) {
+      els.btnRunParams.classList.add('is-active');
+      els.btnRunParams.setAttribute('aria-expanded', 'true');
+    }
+    if (els.btnRpClose) els.btnRpClose.focus();
+  }
+
+  function closeRunParams() {
+    if (!els.runParamsDrawer || els.runParamsDrawer.hidden) return;
+    els.runParamsDrawer.hidden = true;
+    els.runParamsDrawer.classList.remove('is-open');
+    els.runParamsDrawer.setAttribute('aria-hidden', 'true');
+    if (els.runParamsScrim) els.runParamsScrim.hidden = true;
+    if (els.btnRunParams) {
+      els.btnRunParams.classList.remove('is-active');
+      els.btnRunParams.setAttribute('aria-expanded', 'false');
+    }
+    runParamsDraft = null;
+    runParamsContextModelId = '';
+  }
+
+  async function saveRunParams() {
+    if (rpSaving) return;
+    const r = readRpForm();
+    if (!r.ok) {
+      setRpStatus(r.message, true);
+      return;
+    }
+    rpSaving = true;
+    if (els.btnRpSave) els.btnRpSave.disabled = true;
+    setRpStatus(r.serverChanged ? '正在保存并重启本地推理服务…' : '正在保存采样参数…', false);
+    try {
+      const res = await api.updateSettings(r.patch);
+      if (!res || !res.ok) {
+        setRpStatus((res && res.message) || '参数校验未通过，已保留原设置', true);
+        return;
+      }
+      if (res.info) applyInfo(res.info);
+      closeRunParams();
+      toast(res.message || '运行参数已保存');
+      if (res.info && res.info.state && res.info.state.status === 'running') {
+        setTimeout(() => refreshModels(true), 1800);
+      }
+    } catch (err) {
+      setRpStatus(`保存失败：${(err && err.message) || err}`, true);
+    } finally {
+      rpSaving = false;
+      if (els.btnRpSave) els.btnRpSave.disabled = false;
+      updateRpSaveLabel();
+    }
+  }
+
+  function rerenderMessageAt(idx) {
+    const conv = activeConv();
+    if (!conv || !conv.messages[idx]) return;
+    const row = els.msgStream.querySelector(`.msg[data-idx="${idx}"]`);
+    if (!row) {
+      renderMessages();
+      return;
+    }
+    const st = els.messages.scrollTop;
+    const fresh = buildMessageEl(conv.messages[idx], idx);
+    row.replaceWith(fresh);
+    els.messages.scrollTop = st;
+  }
+
+  function makePsBtn(act, idx, label, extraClass) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `btn btn-mini${extraClass ? ` ${extraClass}` : ''}`;
+    b.dataset.psAct = act;
+    b.dataset.msgIdx = String(idx);
+    b.textContent = label;
+    return b;
+  }
+
+  function psDomainLabel(key) {
+    const d = PromptStudio.DOMAINS.find((item) => item.key === key);
+    return d ? d.label : '专业提示词';
+  }
+
+  function psRunButtonLabel(domain) {
+    if (domain === 'image' || domain === 'video') return '让模型润色画面描述';
+    if (domain === 'joke') return '直接给我讲个笑话';
+    return '让模型直接生成正文';
+  }
+
+  function buildPsQuestionsCard(msg, data, idx) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ps-card ps-questions';
+
+    const domainBar = document.createElement('div');
+    domainBar.className = 'ps-domain-bar';
+    for (const d of PromptStudio.DOMAINS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ps-domain-btn' + (d.key === data.domain ? ' is-active' : '');
+      b.dataset.psDomain = d.key;
+      b.textContent = d.label;
+      b.title = d.hint || d.label;
+      domainBar.append(b);
+    }
+    wrap.append(domainBar);
+
+    const ideaBox = document.createElement('div');
+    ideaBox.className = 'ps-idea-box';
+    const ideaTag = document.createElement('span');
+    ideaTag.className = 'ps-idea-tag';
+    ideaTag.textContent = '你的想法';
+    const ideaText = document.createElement('p');
+    ideaText.className = 'ps-idea-text';
+    ideaText.textContent = data.userInput || '';
+    ideaBox.append(ideaTag, ideaText);
+    wrap.append(ideaBox);
+
+    const qs = Array.isArray(data.questions) && data.questions.length ? data.questions : PromptStudio.buildQuestions(data.domain, data.userInput);
+    const sels = data.selections || {};
+    for (const q of qs) {
+      const group = document.createElement('div');
+      group.className = 'ps-q-group';
+      group.dataset.qkey = q.key;
+      const head = document.createElement('div');
+      head.className = 'ps-q-head';
+      const title = document.createElement('div');
+      title.className = 'ps-q-title';
+      title.textContent = q.title;
+      head.append(title);
+      if (q.hint) {
+        const hint = document.createElement('div');
+        hint.className = 'ps-q-hint';
+        hint.textContent = q.hint;
+        head.append(hint);
+      }
+      const opts = document.createElement('div');
+      opts.className = 'ps-q-options';
+      for (const opt of q.options || []) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'ps-chip' + (sels[q.key] === opt.value ? ' is-active' : '');
+        chip.dataset.qkey = q.key;
+        chip.dataset.val = opt.value;
+        chip.textContent = opt.label;
+        opts.append(chip);
+      }
+      group.append(head, opts);
+      wrap.append(group);
+    }
+
+    const noteWrap = document.createElement('label');
+    noteWrap.className = 'ps-note-wrap';
+    const noteLabel = document.createElement('span');
+    noteLabel.className = 'ps-note-label';
+    noteLabel.textContent = '补充一句特殊要求（可选）';
+    const noteInput = document.createElement('input');
+    noteInput.type = 'text';
+    noteInput.className = 'input ps-note-input';
+    noteInput.dataset.msgIdx = String(idx);
+    noteInput.placeholder = data.domain === 'joke' ? '比如：拿来年会上吐槽老板，但别太狠' : data.domain === 'image' ? '比如：人物不要正脸，一定要有电影海报质感' : '比如：控制在 200 字以内，语气犀利一点';
+    noteInput.value = data.note || '';
+    noteInput.maxLength = 300;
+    noteWrap.append(noteLabel, noteInput);
+    wrap.append(noteWrap);
+
+    const actions = document.createElement('div');
+    actions.className = 'ps-card-actions';
+    actions.append(
+      makePsBtn('compose', idx, '生成专业提示词', 'is-primary'),
+      makePsBtn('reask', idx, '重新输入想法', '')
+    );
+    wrap.append(actions);
+    return wrap;
+  }
+
+  function buildPsResultCard(msg, data, idx) {
+    const result = data.result || PromptStudio.composePrompt(data.domain, data.userInput, data.selections, data.note);
+    const wrap = document.createElement('div');
+    wrap.className = 'ps-card ps-result';
+    wrap.dataset.domain = data.domain || result.domain;
+
+    const head = document.createElement('div');
+    head.className = 'ps-result-head';
+    const title = document.createElement('h4');
+    title.className = 'ps-result-title';
+    title.textContent = result.title || '专业提示词';
+    const tag = document.createElement('span');
+    tag.className = 'ps-domain-tag';
+    tag.textContent = psDomainLabel(data.domain || result.domain);
+    head.append(title, tag);
+    wrap.append(head);
+
+    if (Array.isArray(result.highlights) && result.highlights.length) {
+      const hl = document.createElement('div');
+      hl.className = 'ps-highlights';
+      for (const item of result.highlights) {
+        const chip = document.createElement('span');
+        chip.className = 'ps-hl-chip';
+        chip.textContent = item;
+        hl.append(chip);
+      }
+      wrap.append(hl);
+    }
+
+    const bodyLabel = document.createElement('div');
+    bodyLabel.className = 'ps-sub-label';
+    bodyLabel.textContent = '专业提示词正文（复制即可粘贴到生成工具）';
+    const body = document.createElement('div');
+    body.className = 'ps-prompt-body';
+    body.textContent = result.promptText || '';
+    body.style.whiteSpace = 'pre-wrap';
+    wrap.append(bodyLabel, body);
+
+    if (result.englishPrompt && String(result.englishPrompt).trim()) {
+      const enLabel = document.createElement('div');
+      enLabel.className = 'ps-sub-label';
+      enLabel.textContent = 'English Prompt（适配 Midjourney / 海外绘图模型）';
+      const en = document.createElement('div');
+      en.className = 'ps-prompt-en';
+      en.textContent = result.englishPrompt;
+      en.style.whiteSpace = 'pre-wrap';
+      wrap.append(enLabel, en);
+    }
+    if (result.negativePrompt && String(result.negativePrompt).trim()) {
+      const negLabel = document.createElement('div');
+      negLabel.className = 'ps-sub-label';
+      negLabel.textContent = '反向提示词 Negative Prompt（避坑防塑料感）';
+      const neg = document.createElement('div');
+      neg.className = 'ps-prompt-neg';
+      neg.textContent = result.negativePrompt;
+      neg.style.whiteSpace = 'pre-wrap';
+      wrap.append(negLabel, neg);
+    }
+
+    const mainActs = document.createElement('div');
+    mainActs.className = 'ps-card-actions ps-main-actions';
+    mainActs.append(
+      makePsBtn('copy-prompt', idx, '复制提示词', 'is-primary'),
+      makePsBtn('fill-draft', idx, '填入输入框', ''),
+      makePsBtn('run-prompt', idx, psRunButtonLabel(data.domain || result.domain), 'ps-run-btn')
+    );
+    if (result.englishPrompt && String(result.englishPrompt).trim()) {
+      mainActs.append(makePsBtn('copy-en', idx, '复制英文', ''));
+    }
+    if (result.negativePrompt && String(result.negativePrompt).trim()) {
+      mainActs.append(makePsBtn('copy-neg', idx, '复制负面词', ''));
+    }
+
+    const subActs = document.createElement('div');
+    subActs.className = 'ps-card-actions ps-sub-actions';
+    subActs.append(
+      makePsBtn('back', idx, '返回修改选项', ''),
+      makePsBtn('save-agent', idx, '存为专属智能体', '')
+    );
+    wrap.append(mainActs, subActs);
+    return wrap;
+  }
+
+  async function handlePsAction(btn) {
+    const conv = activeConv();
+    if (!conv) return;
+    const idx = Number(btn.dataset.msgIdx);
+    const msg = Number.isInteger(idx) ? conv.messages[idx] : null;
+    if (!msg) return;
+    const data = msg.toolData;
+    if (!data || !String(data.kind || '').startsWith('ps-')) return;
+    const act = btn.dataset.psAct;
+
+    if (act === 'compose') {
+      const result = PromptStudio.composePrompt(data.domain, data.userInput, data.selections, data.note);
+      data.result = result;
+      data.kind = 'ps-result';
+      msg.content = result.promptText + (result.englishPrompt ? `\n\n${result.englishPrompt}` : '') + (result.negativePrompt ? `\n\nNegative Prompt: ${result.negativePrompt}` : '');
+      msg.toolSummary = `已按你的选择生成「${psDomainLabel(data.domain)}」专业提示词，可直接复制使用，或让本地模型按这份提示词直接生成内容。`;
+      saveConversations();
+      rerenderMessageAt(idx);
+      return;
+    }
+    if (act === 'back') {
+      data.kind = 'ps-questions';
+      saveConversations();
+      rerenderMessageAt(idx);
+      return;
+    }
+    if (act === 'reask') {
+      closeDraftOptPopover();
+      els.input.value = data.userInput || '';
+      autoGrowTextarea();
+      updateComposer();
+      els.input.focus();
+      toast('想法已放回输入框，修改后按 Enter 重新提问');
+      return;
+    }
+
+    const result = data.result || PromptStudio.composePrompt(data.domain, data.userInput, data.selections, data.note);
+    if (act === 'copy-prompt') {
+      const ok = await copyText(result.fullCopyText || result.promptText || '');
+      toast(ok ? '专业提示词已复制（纯净正文，无多余包装）' : '复制失败，请手动选中复制', !ok);
+      return;
+    }
+    if (act === 'copy-en') {
+      const ok = await copyText(result.englishPrompt || '');
+      toast(ok ? '英文 Prompt 已复制' : '复制失败', !ok);
+      return;
+    }
+    if (act === 'copy-neg') {
+      const ok = await copyText(result.negativePrompt || '');
+      toast(ok ? '反向提示词已复制' : '复制失败', !ok);
+      return;
+    }
+    if (act === 'fill-draft') {
+      closeDraftOptPopover();
+      els.input.value = result.promptText || '';
+      autoGrowTextarea();
+      updateComposer();
+      els.input.focus();
+      toast('已填入输入框草稿，修改后再发送');
+      return;
+    }
+    if (act === 'save-agent') {
+      const baseName = String(result.title || '提示词助手').split('·').pop().trim() || '提示词助手';
+      let suffix = 1;
+      let name = baseName.slice(0, 20);
+      const names = new Set(customAgents.map((c) => c.name));
+      while (names.has(name) && suffix < 50) {
+        name = `${baseName.slice(0, 16)}${suffix}`;
+        suffix += 1;
+      }
+      const newId = 'u_' + Date.now().toString(36).slice(-8) + Math.random().toString(36).slice(2, 6);
+      const draft = {
+        name,
+        desc: `提示词工坊定制 · ${psDomainLabel(data.domain)}`,
+        category: 'study',
+        icon: 'wand',
+        prompt: result.promptText,
+        temperature: 0.7,
+        suggestions: [`帮我用「${name}」的风格写一个「${String(data.userInput || '').slice(0, 20) || '新主题'}」`]
+      };
+      const built = AgentCore.buildCustomAgent(newId, draft);
+      if (!built) {
+        toast('生成智能体失败：名称或提示词超长，请精简后再试', true);
+        return;
+      }
+      customAgents.push(built);
+      saveCustomAgents();
+      renderAgentLists();
+      renderAgentsView();
+      toast(`已保存专属智能体「${built.name}」，可在「智能体」页或左上角切换使用`);
+      return;
+    }
+    if (act === 'run-prompt') {
+      if (service.status !== 'running') {
+        toast('本地服务尚未启动，请先点左侧「启动服务」，或先复制提示词', true);
+        return;
+      }
+      if (stream || toolRunning) {
+        toast('当前已有生成任务进行中，请稍候或先停止当前生成');
+        return;
+      }
+      let runModel = selectedModel;
+      if (!runModel) {
+        const loaded = models.find((m) => m.status === 'loaded') || models[0];
+        runModel = loaded ? loaded.id : (localGroups[0] && localGroups[0].id) || '';
+      }
+      if (!runModel) {
+        toast('还没有可用模型，请先到「模型」页加载一个模型', true);
+        switchView('models');
+        return;
+      }
+      if (conv.modelId !== runModel) conv.modelId = runModel;
+      const uMsg = { role: 'user', content: result.promptText, ts: Date.now() };
+      const aMsg = { role: 'assistant', content: '', reasoning: '', ts: Date.now(), model: runModel, agentId: 'general' };
+      conv.messages.push(uMsg, aMsg);
+      conv.updatedAt = Date.now();
+      saveConversations();
+      renderConversations();
+      renderMessages();
+      updateComposer();
+      scrollMessagesToBottom();
+      await runCompletion(conv, aMsg);
+    }
+  }
+
+  function closeDraftOptPopover() {
+    if (!els.draftOptPopover || els.draftOptPopover.hidden) return;
+    ++draftOptSeq;
+    els.draftOptPopover.hidden = true;
+    if (els.btnDraftOptOnline) {
+      els.btnDraftOptOnline.disabled = service.status !== 'running';
+      els.btnDraftOptOnline.textContent = 'AI 深度润色';
+    }
+  }
+
+  function openDraftOptPopover() {
+    if (!els.draftOptPopover) return;
+    const raw = els.input.value;
+    if (!raw.trim()) {
+      toast('先在输入框写一点想法或草稿，再来优化提示词');
+      els.input.focus();
+      return;
+    }
+    ++draftOptSeq;
+    draftOptSourceText = raw;
+    draftOptPreviewCache = PromptStudio.optimizePromptOffline(raw, { mode: 'user' });
+    els.draftOptResult.textContent = draftOptPreviewCache;
+    els.draftOptMeta.textContent = '离线结构化扩写预览（保留原意 · 补全约束与禁忌 · 未改动原稿）';
+    els.draftOptPopover.hidden = false;
+    if (els.btnDraftOptOnline) {
+      els.btnDraftOptOnline.disabled = service.status !== 'running';
+      els.btnDraftOptOnline.textContent = 'AI 深度润色';
+      els.btnDraftOptOnline.title = service.status === 'running' ? '调用本地大模型做更深度的个性化润色' : '启动本地服务后可使用模型深度润色';
+    }
+  }
+
+  async function runDraftOnlineOptimize() {
+    const raw = els.input.value.trim() ? els.input.value : draftOptSourceText || els.input.value;
+    if (!raw.trim()) return;
+    if (service.status !== 'running') {
+      toast('本地服务未启动，当前展示的是离线优化预览', true);
+      return;
+    }
+    const seq = ++draftOptSeq;
+    if (els.btnDraftOptOnline) {
+      els.btnDraftOptOnline.disabled = true;
+      els.btnDraftOptOnline.textContent = '润色中…';
+    }
+    els.draftOptMeta.textContent = '本地模型正在深度润色草稿，请稍候…';
+    try {
+      const reply = await requestOnlinePromptRewrite(buildDraftOptimizeMetaPrompt(raw));
+      if (seq !== draftOptSeq || els.draftOptPopover.hidden) return;
+      const cleaned = PromptStudio.extractPromptFromReply(reply);
+      if (cleaned) {
+        draftOptPreviewCache = cleaned;
+        els.draftOptResult.textContent = cleaned;
+        els.draftOptMeta.textContent = '本地模型深度润色完成（预览中 · 点「替换草稿」后才会写入输入框）';
+      } else {
+        els.draftOptMeta.textContent = '模型未返回可用文本，已保留当前离线预览，可重试';
+      }
+    } catch (err) {
+      if (seq === draftOptSeq && !els.draftOptPopover.hidden) {
+        els.draftOptMeta.textContent = `在线润色未完成：${(err && err.message) || err}（离线预览仍可用）`;
+      }
+    } finally {
+      if (seq === draftOptSeq && els.btnDraftOptOnline) {
+        els.btnDraftOptOnline.disabled = service.status !== 'running';
+        els.btnDraftOptOnline.textContent = 'AI 深度润色';
+      }
+    }
+  }
+
+  function resetAgentOnlineBtnIdle() {
+    if (!els.btnAgentOptOnline) return;
+    els.btnAgentOptOnline.disabled = service.status !== 'running';
+    els.btnAgentOptOnline.textContent = '深度润色';
+  }
+
+  function startOfflineAgentPromptOpt() {
+    // 离线预览优先展示时，作废任何尚未返回的在线润色请求，防止迟到响应覆盖当前预览
+    ++agentOptSeq;
+    resetAgentOnlineBtnIdle();
+    const source = els.inputAgentPrompt.value;
+    const goalDesc = (els.inputAgentDesc && els.inputAgentDesc.value.trim()) || '';
+    const sysText = PromptStudio.optimizePromptOffline(source, { mode: 'system', goal: goalDesc });
+    showAgentOptPreview(sysText, '离线五段式结构化预览（保留原意 · 未写入输入框）', source);
+  }
+
+  async function startOnlineAgentPromptOpt() {
+    if (service.status !== 'running') {
+      toast('本地服务未启动，可先使用左侧离线优化预览', true);
+      return;
+    }
+    const source = els.inputAgentPrompt.value;
+    const meta = PromptStudio.buildSystemOptimizeMetaPrompt(source, 'system');
+    const seq = ++agentOptSeq;
+    els.agentOptPanel.hidden = false;
+    els.agentOptMeta.textContent = '本地模型正在深度润色系统提示词…';
+    els.agentOptResult.textContent = source || '（原提示词为空，将根据角色名称生成）';
+    scrollAgentOptPanelIntoView();
+    els.btnAgentOptOnline.disabled = true;
+    els.btnAgentOptOnline.textContent = '润色中…';
+    try {
+      const reply = await requestOnlinePromptRewrite(meta);
+      if (seq !== agentOptSeq || els.agentModal.hidden || els.agentOptPanel.hidden) return;
+      const cleaned = PromptStudio.extractPromptFromReply(reply);
+      if (cleaned) {
+        showAgentOptPreview(cleaned, '本地模型深度润色预览（未写入输入框 · 满意再点「采用此版本」）', source);
+      } else {
+        els.agentOptMeta.textContent = '模型未返回可用文本，原提示词未做任何改动';
+      }
+    } catch (err) {
+      if (seq === agentOptSeq && !els.agentModal.hidden && !els.agentOptPanel.hidden) {
+        els.agentOptMeta.textContent = `在线润色失败：${(err && err.message) || err}（原提示词未改动）`;
+      }
+    } finally {
+      if (seq === agentOptSeq && els.btnAgentOptOnline) {
+        els.btnAgentOptOnline.disabled = service.status !== 'running';
+        els.btnAgentOptOnline.textContent = '深度润色';
+      }
+    }
+  }
+
+  function resetBuiltinOverrideFlow() {
+    if (agentModalState.mode !== 'edit') return;
+    const target = AgentCore.BUILTIN_AGENTS.find((b) => b.id === agentModalState.editingId);
+    if (!target) return;
+    const now = Date.now();
+    const confirming = agentResetTimer && (now - (resetBuiltinOverrideFlow._firstAt || 0) < 3000);
+    if (!confirming) {
+      resetBuiltinOverrideFlow._firstAt = now;
+      els.btnAgentResetBuiltin.textContent = '再点一次确认恢复出厂';
+      els.btnAgentResetBuiltin.classList.add('is-warn');
+      clearTimeout(agentResetTimer);
+      agentResetTimer = setTimeout(() => {
+        agentResetTimer = 0;
+        if (els.btnAgentResetBuiltin) {
+          els.btnAgentResetBuiltin.textContent = '恢复内置默认';
+          els.btnAgentResetBuiltin.classList.remove('is-warn');
+        }
+      }, 3000);
+      return;
+    }
+    clearTimeout(agentResetTimer);
+    agentResetTimer = 0;
+    resetBuiltinOverrideFlow._firstAt = 0;
+    if (agentOverrides && Object.prototype.hasOwnProperty.call(agentOverrides, target.id)) {
+      delete agentOverrides[target.id];
+      saveAgentOverrides();
+    }
+    els.btnAgentResetBuiltin.textContent = '恢复内置默认';
+    els.btnAgentResetBuiltin.classList.remove('is-warn');
+    els.btnAgentResetBuiltin.hidden = true;
+    // 留在弹窗内并立即把表单还原为出厂模板，方便用户当场核对，而不是突然关闭窗口
+    const settingsNow = (info && info.settings) || {};
+    const fallbackTemp = typeof settingsNow.temperature === 'number' ? settingsNow.temperature : 0.8;
+    els.inputAgentName.value = target.name || '';
+    els.inputAgentDesc.value = target.desc || '';
+    els.inputAgentPrompt.value = target.prompt || '';
+    els.inputAgentTemp.value = String(target.temperature == null ? fallbackTemp : target.temperature);
+    els.inputAgentSuggest.value = (target.suggestions || []).join('\n');
+    els.inputAgentCategory.value = target.category || 'study';
+    els.inputAgentTopP.value = target.topP != null ? String(target.topP) : '';
+    els.inputAgentTopK.value = target.topK != null ? String(target.topK) : '';
+    els.inputAgentRepeatPenalty.value = target.repeatPenalty != null ? String(target.repeatPenalty) : '';
+    els.inputAgentMaxTokens.value = target.maxTokens != null ? String(target.maxTokens) : '';
+    els.inputAgentThinking.value = target.thinkingMode || '';
+    agentModalState.selectedIcon = AgentCore.ICON_KEYS.includes(target.icon) ? target.icon : 'spark';
+    els.agentTempVal.textContent = Number(els.inputAgentTemp.value).toFixed(2);
+    resetAgentOptPanel();
+    clearFormError();
+    renderIconRow();
+    renderAgentLists();
+    renderAgentsView();
+    renderAgentChrome();
+    updateComposer();
+    toast(`「${target.name}」已恢复内置默认设定（出厂原稿已回填，可直接关闭）`);
+  }
+
+  function saveSettingsNumField(el, key, min, max, isInt) {
+    if (!el || !info) return;
+    el.addEventListener('change', async () => {
+      const raw = String(el.value).trim();
+      const n = Number(raw);
+      const valid = raw !== '' && Number.isFinite(n) && (isInt ? Number.isInteger(n) : true) && n >= min && n <= max;
+      if (!valid) {
+        el.value = String(info.settings[key]);
+        toast(`参数超出范围（允许 ${min}–${max}${isInt ? ' 整数' : ''}），已恢复原值`, true);
+        return;
+      }
+      if (info.settings[key] === n) return;
+      const r = await onUpdateSettings({ [key]: n });
+      if (!r || r.ok === false) el.value = String(info.settings[key]);
+    });
+  }
+
+  function bindV313Events() {
+    // 运行参数抽屉
+    if (els.btnRunParams) {
+      els.btnRunParams.setAttribute('aria-expanded', 'false');
+      els.btnRunParams.addEventListener('click', () => {
+        if (els.runParamsDrawer && !els.runParamsDrawer.hidden) closeRunParams();
+        else openRunParams();
+      });
+    }
+    for (const b of [els.btnRpClose, els.btnRpCancel]) {
+      if (b) b.addEventListener('click', () => closeRunParams());
+    }
+    if (els.runParamsScrim) els.runParamsScrim.addEventListener('click', () => closeRunParams());
+    if (els.btnRpPresetFast) els.btnRpPresetFast.addEventListener('click', () => applyRpPreset('fast'));
+    if (els.btnRpPresetDeep) els.btnRpPresetDeep.addEventListener('click', () => applyRpPreset('deep'));
+    if (els.btnRpResetDefault) els.btnRpResetDefault.addEventListener('click', () => applyRpPreset('fast'));
+    if (els.btnRpSave) els.btnRpSave.addEventListener('click', saveRunParams);
+    if (els.rpCtx) els.rpCtx.addEventListener('input', () => { syncCtxChips(); updateRpSaveLabel(); });
+    if (els.btnRpCtxNative) {
+      els.btnRpCtxNative.addEventListener('click', () => {
+        const mi = getRpModelInfo();
+        const nc = Number(mi.nativeCtx) || 0;
+        els.rpCtx.value = String(nc);
+        syncCtxChips();
+        updateRpSaveLabel();
+        setRpStatus(nc > 0 ? `已填入模型原生上下文 ${nc}` : '该模型未标注原生上下文，已填入 0（启动时自动解析）', false);
+      });
+    }
+    if (els.runParamsDrawer) {
+      for (const chip of els.runParamsDrawer.querySelectorAll('.rp-ctx-chip[data-ctx]')) {
+        chip.addEventListener('click', () => {
+          els.rpCtx.value = chip.dataset.ctx;
+          syncCtxChips();
+          updateRpSaveLabel();
+        });
+      }
+      els.runParamsDrawer.addEventListener('input', (e) => {
+        if ([els.rpTemp, els.rpTopP, els.rpRepeatPenalty].includes(e.target)) syncRpLiveLabels();
+        updateRpSaveLabel();
+      });
+      els.runParamsDrawer.addEventListener('change', () => updateRpSaveLabel());
+    }
+
+    // 设置抽屉新增字段（采样保存即时生效不重启；GPU 自定义层数精确控制）
+    if (els.inputGpuCustom) {
+      els.inputGpuCustom.addEventListener('change', async () => {
+        const raw = els.inputGpuCustom.value.trim();
+        if (raw === '') {
+          const nextSel = ['auto', 'all', '0'].includes(String(els.selectGpu.value)) ? els.selectGpu.value : 'auto';
+          const r = await onUpdateSettings({ gpuLayers: nextSel });
+          if (r && r.ok === false) els.inputGpuCustom.value = '';
+          else if (info) syncGpuControls(info.settings);
+          return;
+        }
+        const n = Number(raw);
+        if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 0 || n > 9999) {
+          toast('自定义 GPU 层数需为 0–9999 的整数（留空则跟随下拉选项）', true);
+          els.inputGpuCustom.value = ['auto', 'all', '0'].includes(String(info.settings.gpuLayers)) ? '' : String(info.settings.gpuLayers);
+          return;
+        }
+        const valStr = String(n);
+        if (String(info.settings.gpuLayers) === valStr) return;
+        const r = await onUpdateSettings({ gpuLayers: valStr });
+        if (r && r.ok === false) {
+          els.inputGpuCustom.value = ['auto', 'all', '0'].includes(String(info.settings.gpuLayers)) ? '' : String(info.settings.gpuLayers);
+        }
+      });
+    }
+    saveSettingsNumField(els.inputTopP, 'topP', 0.01, 1, false);
+    saveSettingsNumField(els.inputTopK, 'topK', 0, 200, true);
+    saveSettingsNumField(els.inputRepeatPenalty, 'repeatPenalty', 0.5, 2, false);
+    saveSettingsNumField(els.inputMaxTokens, 'maxTokens', 0, 32768, true);
+
+    // 输入框草稿提示词优化浮层
+    if (els.btnOptimizeDraft) els.btnOptimizeDraft.addEventListener('click', () => {
+      if (els.draftOptPopover && !els.draftOptPopover.hidden) closeDraftOptPopover();
+      else openDraftOptPopover();
+    });
+    if (els.btnDraftOptClose) els.btnDraftOptClose.addEventListener('click', () => closeDraftOptPopover());
+    if (els.btnDraftOptOnline) els.btnDraftOptOnline.addEventListener('click', runDraftOnlineOptimize);
+    if (els.btnDraftOptCopy) els.btnDraftOptCopy.addEventListener('click', async () => {
+      const txt = draftOptPreviewCache || (els.draftOptResult ? els.draftOptResult.textContent : '');
+      const ok = txt ? await copyText(txt) : false;
+      toast(ok ? '优化后的提示词已复制' : '没有可复制的优化结果', !ok);
+    });
+    if (els.btnDraftOptApply) els.btnDraftOptApply.addEventListener('click', () => {
+      const txt = draftOptPreviewCache || (els.draftOptResult ? els.draftOptResult.textContent : '');
+      if (!txt.trim()) {
+        toast('当前没有可替换的优化文本', true);
+        return;
+      }
+      els.input.value = txt;
+      autoGrowTextarea();
+      updateComposer();
+      closeDraftOptPopover();
+      els.input.focus();
+      toast('已替换输入框草稿（未自动发送，可继续编辑）');
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (els.draftOptPopover && !els.draftOptPopover.hidden) {
+        if (!els.draftOptPopover.contains(e.target) && e.target !== els.btnOptimizeDraft && !(els.btnOptimizeDraft && els.btnOptimizeDraft.contains(e.target))) {
+          closeDraftOptPopover();
+        }
+      }
+    });
+
+    // 智能体弹窗：离线/在线提示词优化预览、采用、放弃、恢复出厂默认
+    if (els.btnAgentOptimizePrompt) els.btnAgentOptimizePrompt.addEventListener('click', startOfflineAgentPromptOpt);
+    if (els.btnAgentOptOnline) els.btnAgentOptOnline.addEventListener('click', startOnlineAgentPromptOpt);
+    // 原稿在在线润色进行中发生修改时，立即作废未完成的旧请求并允许用户直接发起新一轮润色
+    for (const ta of [els.inputAgentPrompt, els.inputAgentDesc]) {
+      if (ta) ta.addEventListener('input', () => {
+        ++agentOptSeq;
+        resetAgentOnlineBtnIdle();
+        if (els.agentOptPanel && !els.agentOptPanel.hidden && els.agentOptMeta && /正在深度润色/.test(els.agentOptMeta.textContent)) {
+          els.agentOptMeta.textContent = '检测到原稿已修改，旧请求已作废；请重新点击「深度润色」获取最新结果';
+        }
+      });
+    }
+    if (els.input) {
+      els.input.addEventListener('input', () => {
+        if (els.draftOptPopover && !els.draftOptPopover.hidden && els.btnDraftOptOnline && els.btnDraftOptOnline.textContent === '润色中…') {
+          ++draftOptSeq;
+          els.btnDraftOptOnline.disabled = service.status !== 'running';
+          els.btnDraftOptOnline.textContent = 'AI 深度润色';
+          if (els.draftOptMeta) els.draftOptMeta.textContent = '检测到草稿已修改，旧请求已作废；可重新点击「AI 深度润色」';
+        }
+      });
+    }
+    if (els.btnAgentOptApply) els.btnAgentOptApply.addEventListener('click', () => {
+      const txt = (els.agentOptResult && els.agentOptResult.textContent) || '';
+      if (!txt.trim()) return;
+      els.inputAgentPrompt.value = txt;
+      if (els.agentOptPanel) els.agentOptPanel.hidden = true;
+      agentOptPreviewText = '';
+      clearFormError();
+      els.inputAgentPrompt.focus();
+      toast('已把优化版本填入提示词框，确认后点击底部「保存」才会生效');
+    });
+    if (els.btnAgentOptDiscard) els.btnAgentOptDiscard.addEventListener('click', () => {
+      ++agentOptSeq;
+      if (els.agentOptPanel) els.agentOptPanel.hidden = true;
+      agentOptPreviewText = '';
+      if (els.btnAgentOptOnline) {
+        els.btnAgentOptOnline.disabled = service.status !== 'running';
+        els.btnAgentOptOnline.textContent = '深度润色';
+      }
+    });
+    if (els.btnAgentResetBuiltin) els.btnAgentResetBuiltin.addEventListener('click', resetBuiltinOverrideFlow);
+
+    // 输入框 Esc 时若草稿优化浮层开着则只关浮层
+    els.input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && els.draftOptPopover && !els.draftOptPopover.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDraftOptPopover();
+      }
+    });
+  }
+
   // ------------------------------------------------------------------
   // 启动
   // ------------------------------------------------------------------
 
   async function init() {
     bindEvents();
+    bindV313Events();
 
     api.onState((s) => applyState(s));
     api.onLog((entry) => appendLog(entry));

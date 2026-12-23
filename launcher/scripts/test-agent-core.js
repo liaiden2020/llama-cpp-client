@@ -22,8 +22,8 @@ function test(name, fn) {
 
 console.log('agent-core unit tests');
 
-test('图标集：15 个图标且路径均为 24 网格 SVG', () => {
-  assert.equal(AgentCore.ICON_KEYS.length, 15);
+test('图标集：16 个图标且路径均为 24 网格 SVG', () => {
+  assert.equal(AgentCore.ICON_KEYS.length, 16);
   for (const key of AgentCore.ICON_KEYS) {
     const path = AgentCore.AGENT_ICONS[key];
     assert.ok(typeof path === 'string' && /<(path|rect|circle)/.test(path), `图标 ${key} 非法`);
@@ -38,10 +38,10 @@ test('iconSvg 输出带尺寸的 svg，未知 key 回退到 spark', () => {
   assert.ok(fallback.includes(AgentCore.AGENT_ICONS.spark));
 });
 
-test('内置智能体：12 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
+test('内置智能体：13 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
   const list = AgentCore.BUILTIN_AGENTS;
-  assert.equal(list.length, 12);
-  assert.equal(new Set(list.map((a) => a.id)).size, 12);
+  assert.equal(list.length, 13);
+  assert.equal(new Set(list.map((a) => a.id)).size, 13);
   assert.deepEqual(AgentCore.CUSTOM_CATEGORY_KEYS, ['ops', 'office', 'dev', 'study']);
   for (const key of AgentCore.CUSTOM_CATEGORY_KEYS) {
     const inCat = list.filter((a) => a.category === key);
@@ -264,3 +264,47 @@ test('buildConversationMarkdown：用户消息的附件名写入导出', () => {
 });
 
 console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);
+
+test('prompt-studio 内置智能体：位于 ops 类目，工具声明合法，温度数值', () => {
+  const a = AgentCore.BUILTIN_AGENTS.find((x) => x.id === 'prompt-studio');
+  assert.ok(a && a.name === '提示词工坊');
+  assert.equal(a.category, 'ops');
+  assert.deepEqual(a.tools, ['prompt-studio']);
+  assert.equal(a.icon, 'wand');
+  assert.equal(typeof a.temperature, 'number');
+  assert.ok(AgentCore.TOOL_IDS.includes('prompt-studio'));
+  assert.ok(AgentCore.BUILTIN_AGENTS.findIndex((x) => x.id === 'prompt-studio') > AgentCore.BUILTIN_AGENTS.findIndex((x) => x.id === 'model-scout'));
+  assert.equal(AgentCore.BUILTIN_AGENTS[0].id, 'general');
+});
+
+test('resolveChatConfig 采样合并优先级：智能体非空覆盖全局，全局覆盖默认', () => {
+  const base = { temperature: 0.8, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 2048, thinkingMode: 'default', reasoningBudget: -1 };
+  const c1 = AgentCore.resolveChatConfig({ prompt: 'p', temperature: null }, base);
+  assert.equal(c1.temperature, 0.8); assert.equal(c1.topP, 0.95); assert.equal(c1.topK, 20); assert.equal(c1.maxTokens, 2048); assert.equal(c1.thinkingMode, 'default');
+  const c2 = AgentCore.resolveChatConfig({ prompt: 'p', temperature: 0.4, topP: 0.85, topK: 40, repeatPenalty: 1.2, maxTokens: 512, thinkingMode: 'off' }, base);
+  assert.equal(c2.temperature, 0.4); assert.equal(c2.topP, 0.85); assert.equal(c2.topK, 40); assert.equal(c2.repeatPenalty, 1.2); assert.equal(c2.maxTokens, 512); assert.equal(c2.thinkingMode, 'off');
+  const c3 = AgentCore.resolveChatConfig({ topK: 0, maxTokens: 0 }, base);
+  assert.equal(c3.topK, 0); assert.equal(c3.maxTokens, 2048);
+  const c4 = AgentCore.resolveChatConfig(null, { reasoningBudget: 512 });
+  assert.equal(c4.reasoningBudget, 512);
+});
+
+test('内置智能体覆盖层：applyAgentOverrides 锁定 id/tools/category/builtin，自定义原样保留', () => {
+  const customs = [{ id: 'u_abc123', name: '我的自定义', builtin: false, category: 'dev', tools: [] }];
+  const ov = { 'model-doctor': { prompt: '我的定制体检提示词', temperature: 0.5, category: 'dev', tools: ['evil'], id: 'hacked' } };
+  const merged = AgentCore.applyAgentOverrides(AgentCore.BUILTIN_AGENTS, customs, ov);
+  assert.equal(merged.length, 14);
+  const doc = merged.find((a) => a.id === 'model-doctor');
+  assert.equal(doc.prompt, '我的定制体检提示词'); assert.equal(doc.temperature, 0.5);
+  assert.equal(doc.category, 'ops'); assert.deepEqual(doc.tools, ['model-doctor']); assert.equal(doc.builtin, true);
+  assert.equal(merged[merged.length - 1], customs[0]);
+  assert.equal(AgentCore.isAgentOverridden(doc, ov), true);
+  assert.equal(AgentCore.isAgentOverridden(AgentCore.BUILTIN_AGENTS[0], ov), false);
+  const clean = AgentCore.normalizeAgentOverrides({ 'model-doctor': { temperature: 9, name: '调优医生' }, evil: { name: 'x' } });
+  assert.equal(clean['model-doctor'].name, '调优医生'); assert.equal(clean['model-doctor'].temperature, undefined); assert.equal(clean.evil, undefined);
+  const built = AgentCore.buildBuiltinOverride(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'writer'), { name: '润色高手', prompt: 'p', temperature: 0.6, topK: 30 });
+  assert.equal(built.name, '润色高手'); assert.equal(built.topK, 30); assert.equal(built.id, undefined); assert.equal(built.tools, undefined);
+  assert.equal(AgentCore.buildBuiltinOverride(AgentCore.BUILTIN_AGENTS[0], { name: '', prompt: 'p', temperature: 0.7 }), null);
+  const draftBad = AgentCore.validateAgentDraft({ name: 'ok', prompt: 'p', temperature: 0.7, topP: 1.5 });
+  assert.equal(draftBad.ok, false);
+});

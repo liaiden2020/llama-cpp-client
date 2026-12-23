@@ -192,6 +192,12 @@
               <div class="agent-menu" id="agentMenu" role="listbox" aria-label="切换智能体" hidden></div>
 
               <div class="chat-head-spacer"></div>
+              <button class="rp-head-btn" id="btnRunParams" type="button" title="调整上下文、显卡与生成参数（即时优化速度）" aria-label="运行参数">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                  <path d="M4 7h16M4 12h16M4 17h16" /><circle cx="9" cy="7" r="2.2" fill="currentColor" /><circle cx="15" cy="12" r="2.2" fill="currentColor" /><circle cx="10" cy="17" r="2.2" fill="currentColor" />
+                </svg>
+                <span>运行参数</span>
+              </button>
               <button class="icon-btn" id="btnExportChat" type="button" title="导出当前对话为 Markdown" aria-label="导出当前对话">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />
@@ -240,10 +246,16 @@
                         <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6" />
                       </svg>
                     </button>
+                    <button class="composer-tool" id="btnOptimizeDraft" type="button" title="优化输入框里的提示词（先离线整理结构，可用本地模型深度润色）" aria-label="优化输入草稿">
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 4V2M15 10V8M11 6H9M21 6h-2M18.5 3.5l1 1M18.5 8.5l1-1" />
+                        <path d="M13.5 6l3 3L4 21.5l-3-3L13.5 6z" transform="translate(1.5,-1.5)" />
+                      </svg>
+                    </button>
                     <textarea
                       id="input"
                       rows="1"
-                      placeholder="输入消息…"
+                      placeholder="输入消息…（想到什么画面或笑话，可让「提示词工坊」先问你 3 个问题）"
                       spellcheck="false"
                       autocomplete="off"
                       aria-label="输入消息"
@@ -256,6 +268,22 @@
                         <rect x="7" y="7" width="10" height="10" rx="2" />
                       </svg>
                     </button>
+                  </div>
+                  <div class="draft-opt-popover" id="draftOptPopover" role="dialog" aria-label="优化输入草稿" hidden>
+                    <div class="draft-opt-head">
+                      <div class="draft-opt-title"><span class="draft-opt-badge">✨</span><span>提示词优化预览</span></div>
+                      <button class="icon-btn" id="btnDraftOptClose" type="button" title="关闭预览（不影响草稿）" aria-label="关闭优化预览">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+                      </button>
+                    </div>
+                    <div class="draft-opt-meta" id="draftOptMeta">已生成离线结构化草稿（原文已保留）。点击「替换草稿」才会写回输入框。</div>
+                    <div class="draft-opt-result" id="draftOptResult" tabindex="0"></div>
+                    <div class="draft-opt-actions">
+                      <button class="btn btn-mini" id="btnDraftOptOnline" type="button" title="调用本地运行中的模型深度润色">AI 深度润色</button>
+                      <span class="draft-opt-spacer"></span>
+                      <button class="btn btn-mini" id="btnDraftOptCopy" type="button">复制</button>
+                      <button class="btn btn-mini is-primary" id="btnDraftOptApply" type="button">替换草稿</button>
+                    </div>
                   </div>
                   <div class="composer-foot">
                     <span id="composerHint">本地推理 · 对话仅保存在本机</span>
@@ -435,6 +463,7 @@
           </button>
         </header>
         <div class="modal-body">
+          <div class="agent-builtin-hint" id="agentBuiltinHint" hidden></div>
           <div class="field">
             <div class="field-head">
               <label class="field-label" for="inputAgentName">名称 <span class="req">*</span></label>
@@ -470,17 +499,45 @@
           <div class="field">
             <div class="field-head">
               <label class="field-label" for="inputAgentPrompt">系统提示词</label>
-              <span class="field-side">最多 6000 字</span>
+              <div class="field-side field-side-btns">
+                <button class="link-btn opt-link-btn" id="btnAgentOptimizePrompt" type="button" title="本地规则离线优化（即时、保留原文、不联网）">✨ AI 优化提示词</button>
+                <button class="link-btn opt-link-btn" id="btnAgentOptOnline" type="button" title="调用本地运行中的模型做深度润色">深度润色</button>
+              </div>
             </div>
-            <textarea class="textarea" id="inputAgentPrompt" rows="5" placeholder="告诉模型：它是谁、要遵守什么规则、输出成什么格式。" spellcheck="false"></textarea>
+            <textarea class="textarea" id="inputAgentPrompt" rows="6" placeholder="告诉模型：它是谁、要遵守什么规则、输出成什么格式。" spellcheck="false"></textarea>
+            <div class="agent-opt-panel" id="agentOptPanel" hidden>
+              <div class="agent-opt-meta" id="agentOptMeta"></div>
+              <div class="agent-opt-result" id="agentOptResult" tabindex="0"></div>
+              <div class="agent-opt-btns">
+                <button class="btn btn-mini is-primary" id="btnAgentOptApply" type="button">采用此版本</button>
+                <button class="btn btn-mini" id="btnAgentOptDiscard" type="button">放弃预览</button>
+              </div>
+            </div>
           </div>
           <div class="field">
             <div class="field-head">
               <label class="field-label" for="inputAgentTemp">温度</label>
               <span class="field-side mono" id="agentTempVal">0.70</span>
             </div>
-            <input class="range" id="inputAgentTemp" type="range" min="0" max="1.5" step="0.05" />
+            <input class="range" id="inputAgentTemp" type="range" min="0" max="2" step="0.01" />
             <div class="field-tip">越低越稳定（写代码、翻译），越高越有创造力（写作、头脑风暴）。</div>
+          </div>
+          <div class="field agent-sampling-field">
+            <div class="field-head">
+              <span class="field-label">专属采样参数</span>
+              <span class="field-side">留空即跟随全局 · 上限 32768</span>
+            </div>
+            <div class="agent-sampling-grid">
+              <label class="mini-field"><span>Top P</span><input class="input mono" id="inputAgentTopP" type="number" min="0.01" max="1" step="0.05" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>Top K</span><input class="input mono" id="inputAgentTopK" type="number" min="0" max="200" step="1" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>重复惩罚</span><input class="input mono" id="inputAgentRepeatPenalty" type="number" min="0.5" max="2" step="0.05" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>最大回复 tokens</span><input class="input mono" id="inputAgentMaxTokens" type="number" min="0" max="32768" step="1" placeholder="0 或留空" /></label>
+              <label class="mini-field mini-field-wide"><span>思考模式偏好</span><select class="select" id="inputAgentThinking">
+                <option value="">跟随全局</option>
+                <option value="off">关闭思考（直接出正文，最快）</option>
+                <option value="default">启用思考（推理模型深度思考）</option>
+              </select></label>
+            </div>
           </div>
           <div class="field">
             <div class="field-head">
@@ -492,8 +549,11 @@
           <div class="form-error" id="agentFormError" role="alert" hidden></div>
         </div>
         <footer class="modal-foot">
-          <button class="btn btn-mini" id="btnAgentCancel" type="button">取消</button>
-          <button class="btn btn-mini is-primary" id="btnAgentSave" type="button">保存智能体</button>
+          <button class="btn btn-mini btn-reset-builtin" id="btnAgentResetBuiltin" type="button" title="删除此内置智能体的个人调优，恢复出厂默认提示词与参数" hidden>恢复内置默认</button>
+          <div class="modal-foot-btns agent-modal-foot-btns">
+            <button class="btn btn-mini" id="btnAgentCancel" type="button">取消</button>
+            <button class="btn btn-mini is-primary" id="btnAgentSave" type="button">保存智能体</button>
+          </div>
         </footer>
       </div>
     </div>
@@ -521,7 +581,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.1.2</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.1.3</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -571,13 +631,13 @@
             <div class="field">
               <div class="field-head">
                 <label class="field-label" for="inputCtx">上下文长度</label>
-                <span class="field-side">0 = 跟随模型默认</span>
+                <span class="field-side">0 = 跟随模型原生（自动读取模型原生上下文）</span>
               </div>
               <div class="field-row">
                 <input class="input mono" id="inputCtx" type="number" min="0" max="1048576" step="512" spellcheck="false" autocomplete="off" />
                 <span class="chip">tokens</span>
               </div>
-              <div class="field-tip">修改后自动重启服务生效，数值越大越占显存 / 内存。</div>
+              <div class="field-tip">修改后自动重启服务生效。填 0 时客户端会读取模型 GGUF 的原生上下文传给 llama（绝不掉回 4096 槽位默认值）。</div>
             </div>
 
             <div class="field">
@@ -590,8 +650,9 @@
                   <option value="all">全部放到 GPU</option>
                   <option value="0">0 · 仅用 CPU</option>
                 </select>
+                <input class="input mono input-gpu-custom" id="inputGpuCustom" type="number" min="0" max="9999" step="1" placeholder="自定义层数（留空跟随左侧）" title="需要指定精确的 GPU 层数时填写此处（0–9999）" />
               </div>
-              <div class="field-tip">修改后自动重启服务生效。</div>
+              <div class="field-tip">显卡显存充足可填更高层数（如 35）；部分层放 CPU 更稳时可精确指定，修改后重启服务生效。</div>
             </div>
 
             <div class="field">
@@ -599,8 +660,21 @@
                 <label class="field-label" for="inputTemp">默认温度</label>
                 <span class="field-side mono" id="tempVal">0.80</span>
               </div>
-              <input class="range" id="inputTemp" type="range" min="0" max="1.5" step="0.05" />
+              <input class="range" id="inputTemp" type="range" min="0" max="2" step="0.01" />
               <div class="field-tip">「通用助手」和未指定温度的智能体使用这个温度；其余智能体用各自的温度。</div>
+            </div>
+
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label">全局采样默认值</span>
+                <span class="field-side">每次提问即时携带，改动无需重启服务</span>
+              </div>
+              <div class="set-sampling-grid">
+                <label class="mini-field"><span>Top P（0.01–1）</span><input class="input mono" id="inputTopP" type="number" min="0.01" max="1" step="0.01" /></label>
+                <label class="mini-field"><span>Top K（0–200，0 不限）</span><input class="input mono" id="inputTopK" type="number" min="0" max="200" step="1" /></label>
+                <label class="mini-field"><span>重复惩罚（0.5–2）</span><input class="input mono" id="inputRepeatPenalty" type="number" min="0.5" max="2" step="0.01" /></label>
+                <label class="mini-field"><span>单次最大回复（0 不限）</span><input class="input mono" id="inputMaxTokens" type="number" min="0" max="32768" step="1" /></label>
+              </div>
             </div>
 
             <div class="field">
@@ -688,7 +762,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.1.2</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.1.3</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
@@ -758,8 +832,166 @@
 
     <div class="toast" id="toast" role="status"></div>
 
+    <!-- 运行参数抽屉（根级挂载，模型中心与对话页均可直接打开） -->
+    <div class="rp-scrim" id="runParamsScrim" hidden></div>
+    <aside class="rp-drawer" id="runParamsDrawer" role="dialog" aria-modal="false" aria-labelledby="rpTitle" aria-hidden="true" hidden>
+      <header class="rp-head">
+        <div class="rp-head-titles">
+          <div class="rp-title-row">
+            <h2 class="rp-title" id="rpTitle">运行参数</h2>
+            <span class="rp-tag">推理与采样</span>
+          </div>
+          <p class="rp-model-hint" id="rpModelHint">当前模型：—</p>
+        </div>
+        <button class="icon-btn" id="btnRpClose" type="button" title="关闭（未保存的修改不生效）" aria-label="关闭运行参数">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+        </button>
+      </header>
+
+      <div class="rp-body">
+        <div class="rp-presets">
+          <button class="rp-preset" id="btnRpPresetFast" type="button">
+            <span class="rp-preset-title">⚡ 极速秒回</span>
+            <span class="rp-preset-desc">上下文 16K · 单槽位 · 关闭思考 · 首字更快更省显存</span>
+          </button>
+          <button class="rp-preset" id="btnRpPresetDeep" type="button">
+            <span class="rp-preset-title">🧠 深度思考</span>
+            <span class="rp-preset-desc">上下文 32K · 单槽位 · 思考不限长 · 适合复杂推理</span>
+          </button>
+        </div>
+        <div class="rp-preset-tip">预设只会填入下方表单，确认无误后点击底部「保存」才生效。</div>
+
+        <section class="rp-section">
+          <div class="rp-sec-head"><h3>上下文与显存</h3><span class="rp-sec-badge">改动需重启服务</span></div>
+          <div class="rp-field">
+            <div class="rp-label-row">
+              <label class="rp-label" for="rpCtx">上下文长度（-c）</label>
+              <button class="link-btn" id="btnRpCtxNative" type="button">用模型原生</button>
+            </div>
+            <div class="rp-inline">
+              <input class="input mono" id="rpCtx" type="number" min="0" max="1048576" step="512" />
+              <span class="rp-unit">tokens</span>
+            </div>
+            <div class="rp-chips">
+              <button type="button" class="rp-ctx-chip" data-ctx="4096">4K</button>
+              <button type="button" class="rp-ctx-chip" data-ctx="8192">8K</button>
+              <button type="button" class="rp-ctx-chip" data-ctx="16384">16K</button>
+              <button type="button" class="rp-ctx-chip" data-ctx="32768">32K</button>
+              <button type="button" class="rp-ctx-chip" data-ctx="65536">64K</button>
+            </div>
+            <div class="rp-tip">0 = 跟随模型原生上下文（自动读取 GGUF 原生长度）。数值超过模型原生长度时，llama 仍受模型上限约束。</div>
+          </div>
+
+          <div class="rp-grid-2">
+            <div class="rp-field">
+              <label class="rp-label" for="rpGpuLayers">GPU 层数（-ngl）</label>
+              <input class="input mono" id="rpGpuLayers" type="text" list="rpGpuDatalist" placeholder="auto" />
+              <datalist id="rpGpuDatalist">
+                <option value="auto">自动分配（推荐）</option>
+                <option value="all">全部放入显存</option>
+                <option value="0">纯 CPU</option>
+                <option value="20">20 层</option>
+                <option value="35">35 层</option>
+                <option value="99">最多 99 层</option>
+              </datalist>
+              <div class="rp-tip">auto / all 或 0–9999 整数</div>
+            </div>
+            <div class="rp-field">
+              <label class="rp-label" for="rpParallelSlots">并发槽位（-np）</label>
+              <select class="select" id="rpParallelSlots">
+                <option value="1">1 · 独占上下文（最快）</option>
+                <option value="2">2 · 双并发</option>
+                <option value="4">4 · 四并发</option>
+                <option value="-1">-1 · 自动</option>
+              </select>
+              <div class="rp-tip">单人聊天选 1，上下文不再被均分</div>
+            </div>
+          </div>
+
+          <div class="rp-grid-2">
+            <div class="rp-field">
+              <label class="rp-label" for="rpFlashAttn">Flash Attention</label>
+              <select class="select" id="rpFlashAttn">
+                <option value="on">on · 开启（提速省显存）</option>
+                <option value="auto">auto · 自动</option>
+                <option value="off">off · 关闭</option>
+              </select>
+            </div>
+            <div class="rp-field">
+              <label class="rp-label" for="rpKvCacheType">KV 缓存精度</label>
+              <select class="select" id="rpKvCacheType">
+                <option value="f16">f16 · 默认无损</option>
+                <option value="q8_0">q8_0 · 省显存（需 Flash Attention）</option>
+                <option value="q4_0">q4_0 · 最省显存</option>
+              </select>
+            </div>
+          </div>
+
+          <details class="rp-advanced">
+            <summary>高级 CPU 选项</summary>
+            <div class="rp-field rp-adv-inner">
+              <label class="rp-label" for="rpThreads">生成线程数（-t，-1 为自动）</label>
+              <input class="input mono" id="rpThreads" type="number" min="-1" max="128" step="1" />
+            </div>
+          </details>
+        </section>
+
+        <section class="rp-section">
+          <div class="rp-sec-head"><h3>生成与采样</h3><span class="rp-sec-badge is-live">保存即时生效，无需重启</span></div>
+          <div class="rp-field">
+            <div class="rp-label-row"><label class="rp-label" for="rpTemp">温度</label><output class="rp-val mono" id="rpTempVal" for="rpTemp">0.70</output></div>
+            <input class="range" id="rpTemp" type="range" min="0" max="2" step="0.01" />
+          </div>
+          <div class="rp-field">
+            <div class="rp-label-row"><label class="rp-label" for="rpTopP">Top P（核采样）</label><output class="rp-val mono" id="rpTopPVal" for="rpTopP">0.95</output></div>
+            <input class="range" id="rpTopP" type="range" min="0.05" max="1" step="0.01" />
+          </div>
+          <div class="rp-field">
+            <div class="rp-label-row"><label class="rp-label" for="rpRepeatPenalty">重复惩罚</label><output class="rp-val mono" id="rpRepeatPenaltyVal" for="rpRepeatPenalty">1.05</output></div>
+            <input class="range" id="rpRepeatPenalty" type="range" min="0.5" max="2" step="0.01" />
+          </div>
+          <div class="rp-grid-2">
+            <div class="rp-field">
+              <label class="rp-label" for="rpTopK">Top K（0 不限）</label>
+              <input class="input mono" id="rpTopK" type="number" min="0" max="200" step="1" />
+            </div>
+            <div class="rp-field">
+              <label class="rp-label" for="rpMaxTokens">单次最大回复</label>
+              <input class="input mono" id="rpMaxTokens" type="number" min="0" max="32768" step="1" />
+              <div class="rp-tip">0 = 不限长度；写不完可点「继续生成」</div>
+            </div>
+          </div>
+          <div class="rp-grid-2">
+            <div class="rp-field">
+              <label class="rp-label" for="rpThinkingMode">思考模式</label>
+              <select class="select" id="rpThinkingMode">
+                <option value="default">default · 跟随模型模板</option>
+                <option value="off">off · 关闭思考（直出正文）</option>
+              </select>
+            </div>
+            <div class="rp-field">
+              <label class="rp-label" for="rpReasoningBudget">思考预算 tokens</label>
+              <input class="input mono" id="rpReasoningBudget" type="number" min="-1" max="32768" step="64" />
+              <div class="rp-tip">-1 不限，或填 64–32768 限制思考长度</div>
+            </div>
+          </div>
+        </section>
+
+        <div class="rp-status" id="rpStatusMsg" role="status" aria-live="polite"></div>
+      </div>
+
+      <footer class="rp-foot">
+        <button class="btn" id="btnRpResetDefault" type="button" title="把表单填回极速推荐默认值（需再点保存才生效）">恢复极速默认</button>
+        <div class="rp-foot-right">
+          <button class="btn btn-cancel-rp" id="btnRpCancel" type="button">取消</button>
+          <button class="btn is-primary" id="btnRpSave" type="button">保存</button>
+        </div>
+      </footer>
+    </aside>
+
     <script src="chat-core.js"></script>
     <script src="agent-core.js"></script>
+    <script src="prompt-studio.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

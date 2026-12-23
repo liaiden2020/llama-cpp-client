@@ -363,7 +363,7 @@ class E2EHarness {
     this.opts = opts;
     this.ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     this.tag = opts.tag || `${suiteName}-${this.ts}`;
-    this.shotDir = path.join(os.tmpdir(), 'llama-v312-shots', this.tag);
+    this.shotDir = path.join(os.tmpdir(), 'llama-v313-shots', 'reg-' + this.tag);
     this.tmpRoot = path.join(os.tmpdir(), `llama-v312-e2e-${suiteName}-${Date.now()}`);
     this.userData = path.join(this.tmpRoot, 'userData');
     this.modelsDir = path.join(this.tmpRoot, 'models');
@@ -574,7 +574,7 @@ async function suiteAgents(h) {
 
   await h.test('A1-点左栏5个类目均留在智能体页且不跳对话', async () => {
     const cats = ['ops', 'office', 'dev', 'study', 'all'];
-    const expectedCounts = { ops: 2, office: 4, dev: 3, study: 3, all: 12 };
+    const expectedCounts = { ops: 3, office: 4, dev: 3, study: 3, all: 13 };
     for (const cat of cats) {
       await h.clickSelector(`.agent-list-item[data-cat="${cat}"]`);
       const st = await c.eval(`(() => {
@@ -601,13 +601,13 @@ async function suiteAgents(h) {
     return 'ops/office/dev/study/all 全部正确筛选、左栏唯一高亮、零跳视图';
   });
 
-  await h.test('A2-ops类目右栏只列模型医生与模型猎手，其他类目不含它们', async () => {
+  await h.test('A2-ops类目只列模型医生、模型猎手与提示词共创，其他类目不含它们', async () => {
     await h.clickSelector('.agent-list-item[data-cat="ops"]');
     const opsIds = await c.eval(`Array.from(document.querySelectorAll('#agentsGrid .agent-card')).map(c => c.dataset.id)`);
-    assert(opsIds.length === 2 && opsIds.includes('model-doctor') && opsIds.includes('model-scout'), `ops 卡片不符: ${JSON.stringify(opsIds)}`);
+    assert(opsIds.length === 3 && opsIds.includes('model-doctor') && opsIds.includes('model-scout') && opsIds.includes('prompt-studio'), `ops 卡片不符: ${JSON.stringify(opsIds)}`);
     await h.clickSelector('.agent-list-item[data-cat="office"]');
     const offIds = await c.eval(`Array.from(document.querySelectorAll('#agentsGrid .agent-card')).map(c => c.dataset.id)`);
-    assert(!offIds.includes('model-doctor') && !offIds.includes('model-scout'), `office 混入工具智能体: ${JSON.stringify(offIds)}`);
+    assert(!offIds.includes('model-doctor') && !offIds.includes('model-scout') && !offIds.includes('prompt-studio'), `office 混入工具智能体: ${JSON.stringify(offIds)}`);
     const order = await c.eval(`(() => {
       const items = Array.from(document.querySelectorAll('#agentList .agent-list-item'));
       return items.map(x => x.dataset.cat).join(',');
@@ -710,9 +710,9 @@ async function suiteAgents(h) {
     return `空态提示正常（${emptyTitle}），切类目自动清搜索词，搜索「审查」精确命中 ${filtered.join(',')}`;
   });
 
-  await h.test('A7-版本号显示为 v3.1.2', async () => {
+  await h.test('A7-版本号显示为 v3.1.3', async () => {
     const v = await c.eval(`document.getElementById('aboutVersion').textContent.trim()`);
-    assert(v.includes('3.1.2'), `版本号不是 v3.1.2: ${v}`);
+    assert(v.includes('3.1.3'), `版本号不是 v3.1.3: ${v}`);
     // 页面副标题不折出孤字（智能体页 + 模型页）
     for (const [viewSel, navId] of [['#viewAgents', '#navAgents'], ['#viewModels', '#navModels']]) {
       await h.clickSelector(navId);
@@ -1376,7 +1376,7 @@ async function suiteRealModel(h) {
   const allSuites = ['agents', 'ime', 'doctor', 'hf', 'realmodel'];
   const targets = suiteArg === 'all' ? allSuites : suiteArg.split(',').map((s) => s.trim()).filter(Boolean);
 
-  const summary = { version: '3.1.2', startedAt: new Date().toISOString(), suites: [], totalPass: 0, totalFail: 0 };
+  const summary = { version: '3.1.3-reg', startedAt: new Date().toISOString(), suites: [], totalPass: 0, totalFail: 0 };
   for (const name of targets) {
     const runnerMap = { agents: suiteAgents, ime: suiteIme, doctor: suiteDoctor, hf: suiteHf, realmodel: suiteRealModel };
     const fn = runnerMap[name];
@@ -1405,7 +1405,7 @@ async function suiteRealModel(h) {
     }
     await h.cleanup();
 
-    const reportFile = path.join(os.tmpdir(), `llama-v312-e2e-${h.tag}-report.json`);
+    const reportFile = path.join(os.tmpdir(), `llama-v313-reg-e2e-${h.tag}-report.json`);
     fs.writeFileSync(reportFile, JSON.stringify({ suite: name, pass: h.results.filter((r) => r.ok).length, fail: h.failures.length, bootErr, shotDir: h.shotDir, results: h.results }, null, 2));
     summary.suites.push({ suite: name, pass: h.results.filter((r) => r.ok).length, fail: h.failures.length, bootErr, shotDir: h.shotDir, reportFile, failures: h.failures });
     summary.totalPass += h.results.filter((r) => r.ok).length;
@@ -1413,7 +1413,7 @@ async function suiteRealModel(h) {
     console.log(`--- 套件 ${name} 结果: ${h.results.filter((r) => r.ok).length} 通过 / ${h.failures.length} 失败；截图目录: ${h.shotDir}`);
   }
   summary.finishedAt = new Date().toISOString();
-  const sumFile = path.join(os.tmpdir(), `llama-v312-e2e-summary-${Date.now()}.json`);
+  const sumFile = path.join(os.tmpdir(), `llama-v313-reg-e2e-summary-${Date.now()}.json`);
   fs.writeFileSync(sumFile, JSON.stringify(summary, null, 2));
   console.log(`\n=== 全部完成: ${summary.totalPass} 通过 / ${summary.totalFail} 失败 | 汇总: ${sumFile} ===`);
   process.exit(summary.totalFail > 0 ? 1 : 0);
