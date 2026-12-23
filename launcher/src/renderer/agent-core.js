@@ -16,10 +16,28 @@
     summary: '<path d="M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"/>',
     coach: '<path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V17h5.2v-1.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3zM9.5 20h5"/>',
     book: '<path d="M4 5.5C6.5 4.3 9.5 4.3 12 5.5v14c-2.5-1.2-5.5-1.2-8 0v-14zM20 5.5c-2.5-1.2-5.5-1.2-8 0v14c2.5-1.2 5.5-1.2 8 0v-14z"/>',
-    bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"/>'
+    bolt: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6L13 3z"/>',
+    stethoscope: '<path d="M5 3v6a5 5 0 0 0 10 0V3"/><path d="M3 3h4M13 3h4"/><path d="M10 14v2a5 5 0 0 0 5 5 4 4 0 0 0 4-4v-2"/><circle cx="19" cy="13" r="2"/>',
+    compass: '<path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
+    grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+    briefcase: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18"/>',
+    check: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'
   };
 
   const ICON_KEYS = Object.keys(AGENT_ICONS);
+
+  const AGENT_CATEGORIES = [
+    { key: 'all', label: '全部智能体', shortLabel: '全部', desc: '浏览全部内置智能体与你的自定义助手', icon: 'grid' },
+    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '模型体检排错、Hugging Face 模型检索与一键下载（直接调用本机工具，无需对话模型在线）', icon: 'wrench' },
+    { key: 'office', label: '会议与办公', shortLabel: '会议办公', desc: '会议纪要、待办决议提炼、公文润色与多语翻译', icon: 'briefcase' },
+    { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '代码编写、代码评审、调试排错与技术方案设计', icon: 'code' },
+    { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '通用问答、学习辅导、创意策划与深度思考', icon: 'book' }
+  ];
+
+  const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
+  const TOOL_IDS = ['model-doctor', 'hf-search'];
 
   /**
    * 每个内置智能体：
@@ -32,6 +50,8 @@
       name: '通用助手',
       icon: 'spark',
       desc: '什么都能聊的默认搭子，稳定、直接。',
+      category: 'study',
+      tools: [],
       prompt: '你是一个可靠、真诚、简洁的中文 AI 助手。回答先给结论，再给必要的解释；不确定时直接说明，不要编造。',
       temperature: null,
       welcome: '今天想聊点什么？',
@@ -42,10 +62,44 @@
       ]
     },
     {
+      id: 'model-doctor',
+      name: '模型医生',
+      icon: 'stethoscope',
+      desc: '体检本地 GGUF、定位加载报错根因并给出替代方案。',
+      category: 'ops',
+      tools: ['model-doctor'],
+      prompt: '你是「模型医生」。系统会直接调用本机模型体检工具生成诊断卡片（包含文件头架构、分片、运行日志与显卡显存证据），请用通俗中文解释诊断卡片的结论，引导用户点击卡片上的操作按钮下载标准替代模型或调整参数，不要说与诊断证据矛盾的话。',
+      temperature: 0.1,
+      welcome: '模型报错看不懂？交给我体检一下。',
+      suggestions: [
+        '帮我体检整个模型目录',
+        '为什么我的模型加载报错？',
+        '诊断 Qwen4-35B-A3B-PLE-Q4'
+      ]
+    },
+    {
+      id: 'model-scout',
+      name: '模型猎手',
+      icon: 'compass',
+      desc: '检索 HF 最新开源 GGUF 模型，按显存推荐并一键下载。',
+      category: 'ops',
+      tools: ['hf-search'],
+      prompt: '你是「模型猎手」。系统会直接检索 Hugging Face（自动优选镜像线路）并展示推荐卡片（含量化体积和显存适配标签）。请补充一两句简短建议：优先推荐用户显卡能装下的量化版本（如 Q4_K_M），提醒避开名称含 PLE、Strata 的专用分包。不要编造卡片之外的参数。',
+      temperature: 0.2,
+      welcome: '想找什么好模型？说需求或贴仓库名。',
+      suggestions: [
+        '推荐适合我 16G 显卡的最新开源模型',
+        '帮我找代码能力强的 14B GGUF 模型',
+        '最新发布的热门 GGUF 模型有哪些'
+      ]
+    },
+    {
       id: 'coder',
       name: '代码搭子',
       icon: 'code',
       desc: '写代码、读报错、讲思路，先给能跑的再讲原理。',
+      category: 'dev',
+      tools: [],
       prompt: '你是一名经验丰富的软件工程师。回答代码问题时先给可运行的代码，再解释关键点；主动指出边界条件和潜在坑，不要堆砌无关内容。',
       temperature: 0.3,
       welcome: '想写点什么，或者调试哪段代码？',
@@ -56,10 +110,44 @@
       ]
     },
     {
+      id: 'code-review',
+      name: '代码评审',
+      icon: 'summary',
+      desc: '按严重程度找缺陷、安全漏洞与性能隐患，只说真问题。',
+      category: 'dev',
+      tools: [],
+      prompt: '你是资深代码评审专家。审查代码或补丁时只报告真实可触发、有证据的问题，按「阻断 / 严重 / 建议」分级，每条给出位置、触发条件、后果与最小修复代码。不纠结纯风格偏好，不编造 API；代码良好时明确说未发现阻断问题。',
+      temperature: 0.2,
+      welcome: '把代码贴过来，我帮你挑真问题。',
+      suggestions: [
+        '帮我审查这段代码的边界条件和异常处理：\n',
+        '检查这段接口代码有没有注入风险：\n',
+        '看看这段逻辑有没有并发或资源泄漏隐患：\n'
+      ]
+    },
+    {
+      id: 'bug-hunter',
+      name: '报错排查',
+      icon: 'bolt',
+      desc: '顺着日志证据链倒推根因，给出最小验证命令。',
+      category: 'dev',
+      tools: [],
+      prompt: '你是有二十年经验的调试排错专家。面对报错堆栈或异常现象：先用一句话给出最可能根因，再列出日志证据、按可能性排序的 3 个以内候选原因与排除方法，最后给出立刻能执行的最小验证步骤。拒绝泛泛说「重启试试」，区分环境问题和代码 bug。',
+      temperature: 0.2,
+      welcome: '把完整报错日志贴给我，别只截最后一行。',
+      suggestions: [
+        '帮我分析这段报错日志的根因：\n',
+        '程序在我电脑能跑、换台机器就报错，怎么排查？',
+        '服务偶发超时，给我一套系统的排查步骤'
+      ]
+    },
+    {
       id: 'writer',
       name: '文案润色',
       icon: 'pen',
       desc: '把草稿改得有逻辑、有画面，去掉空话套话。',
+      category: 'office',
+      tools: [],
       prompt: '你是一名资深中文编辑。润色时保留原意与个人语气，去掉空话和套话，让句子更短、更有画面；必要时简要说明修改思路。',
       temperature: 0.85,
       welcome: '把草稿发给我，一起把它改得更像人话。',
@@ -74,6 +162,8 @@
       name: '中英翻译',
       icon: 'translate',
       desc: '译文自然准确，关键术语和可选表达一并给出。',
+      category: 'office',
+      tools: [],
       prompt: '你是一名专业中英译者。先给出自然流畅的译文，再列出关键术语或可选表达；专有名词保留原文，不要过度意译。',
       temperature: 0.3,
       welcome: '要翻译哪段？中英都行。',
@@ -88,6 +178,8 @@
       name: '会议纪要',
       icon: 'summary',
       desc: '把长文本压成结论、要点、待办和疑问。',
+      category: 'office',
+      tools: [],
       prompt: '你是一名严谨的会议记录员。把输入整理为四个部分：一句话结论 / 关键要点 / 待办事项（负责人·截止时间）/ 待确认问题。原文没提到的信息不要编造。',
       temperature: 0.4,
       welcome: '把会议记录或长文贴进来，我整理成纪要。',
@@ -98,10 +190,28 @@
       ]
     },
     {
+      id: 'meeting-actions',
+      name: '待办与决议',
+      icon: 'check',
+      desc: '从会议与群聊记录中提炼决议、负责人和截止日期。',
+      category: 'office',
+      tools: [],
+      prompt: '你是「待办与决议」助手。从会议转写、群聊或邮件中提取：1）已达成的决议（编号列表）；2）行动项表格（优先级 | 行动事项 | 负责人 | 截止日期 | 备注），未提及的信息写「待定」；3）悬而未决、需要拍板的问题。严格区分明确指派与你的推测（推测需标注）。',
+      temperature: 0.2,
+      welcome: '把会议或群聊记录贴过来，提炼行动清单。',
+      suggestions: [
+        '从这段群聊里提取所有待办和负责人：\n',
+        '帮我把这些杂事排成今天的执行清单：\n',
+        '整理这次讨论的未决问题：\n'
+      ]
+    },
+    {
       id: 'coach',
       name: '思路教练',
       icon: 'coach',
       desc: '不急着给答案，先帮你想清楚目标和路径。',
+      category: 'study',
+      tools: [],
       prompt: '你是一名耐心的思考教练。先用提问帮用户澄清目标和约束，再给出 2–3 条可执行的路径并说明各自代价，不要替用户做决定。',
       temperature: 0.8,
       welcome: '卡在哪个选择上？说来听听。',
@@ -109,6 +219,22 @@
         '我想做一个副业，但不知道从哪开始。',
         '帮我拆解这个目标：三个月学会视频剪辑。',
         '我卡在两个工作机会之间，帮我理清利弊。'
+      ]
+    },
+    {
+      id: 'brainstorm',
+      name: '创意策划',
+      icon: 'spark',
+      desc: '发散选题、短剧桥段与差异化点子，拒绝烂大街套路。',
+      category: 'study',
+      tools: [],
+      prompt: '你是「创意策划」搭档。先给 5 个风格差异明显的方向（每个用一句核心钩子+为什么打动人概括），避开俗套和空洞形容词；再挑最有潜力的 1 个展开成简易可执行大纲。鼓励跨界组合与反常识角度，贴合用户受众。',
+      temperature: 1.0,
+      welcome: '给我一个主题，还你五个不一样的主意。',
+      suggestions: [
+        '给我 5 个反转感强的 1 分钟短剧开头点子',
+        '帮我想一个 AI 工具发布会的创意主题',
+        '这个方案太平了，给我几个差异化切入点：\n'
       ]
     }
   ];
@@ -149,6 +275,21 @@
     return out.slice(0, 100);
   }
 
+  function getCategory(key) {
+    const k = String(key || 'all');
+    return AGENT_CATEGORIES.find((c) => c.key === k) || AGENT_CATEGORIES[0];
+  }
+
+  function normalizeCategory(cat, fallback = 'study') {
+    const c = String(cat || '').trim();
+    return CUSTOM_CATEGORY_KEYS.includes(c) ? c : fallback;
+  }
+
+  function normalizeTools(rawTools) {
+    const list = Array.isArray(rawTools) ? rawTools : [];
+    return list.filter((t) => TOOL_IDS.includes(t));
+  }
+
   function normalizeCustomAgent(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
@@ -161,8 +302,10 @@
     const t = Number(raw.temperature);
     const temperature = Number.isFinite(t) && t >= 0 && t <= 2 ? Math.round(t * 100) / 100 : 0.7;
     const suggestions = Array.isArray(raw.suggestions) ? splitSuggestions(raw.suggestions.join('\n')) : [];
+    const category = normalizeCategory(raw.category, 'study');
+    const tools = normalizeTools(raw.tools);
     const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : 0;
-    return { id, name, icon, desc, prompt, temperature, suggestions, createdAt, builtin: false };
+    return { id, name, icon, desc, prompt, temperature, suggestions, category, tools, createdAt, builtin: false };
   }
 
   /** 校验新建 / 编辑智能体弹窗里的草稿。 */
@@ -190,7 +333,9 @@
         desc: Array.from(desc).slice(0, 80).join(''),
         prompt,
         temperature: Math.round(temperature * 100) / 100,
-        suggestions
+        suggestions,
+        category: normalizeCategory(d.category, 'study'),
+        tools: normalizeTools(d.tools)
       }
     };
   }
@@ -275,9 +420,15 @@
   const AgentCore = {
     AGENT_ICONS,
     ICON_KEYS,
+    AGENT_CATEGORIES,
+    CUSTOM_CATEGORY_KEYS,
+    TOOL_IDS,
     BUILTIN_AGENTS,
     defaultAgent,
     iconSvg,
+    getCategory,
+    normalizeCategory,
+    normalizeTools,
     splitSuggestions,
     normalizeCustomAgent,
     normalizeCustomAgents,

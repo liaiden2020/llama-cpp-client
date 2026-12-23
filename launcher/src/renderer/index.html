@@ -34,6 +34,9 @@
           <span class="status-dot"></span>
           <span id="topStatusText">待机</span>
         </div>
+        <button class="top-btn dl-mini-btn" id="btnDlMini" type="button" title="查看正在进行的模型下载任务" hidden>
+          <span class="dl-mini-dot"></span><span id="btnDlMiniText">下载中</span>
+        </button>
         <button class="top-btn" id="btnSettings" title="设置 (Ctrl+,)" aria-haspopup="dialog" aria-controls="settingsDrawer">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
             <path d="M4 7h8M17 7h3M4 12h2M11 12h9M4 17h10M19 17h1" />
@@ -105,7 +108,7 @@
               </div>
             </section>
 
-            <!-- 智能体：全部智能体列表 -->
+            <!-- 智能体：领域类目导航（点击只切换右侧网格，绝不跳对话） -->
             <section class="side-view" id="sideAgents" hidden>
               <button class="new-chat-btn is-neutral" id="btnNewAgent" type="button">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -114,10 +117,14 @@
                 <span>新建智能体</span>
               </button>
               <div class="side-label">
-                <span>全部智能体</span>
+                <span>智能体类目</span>
                 <span class="side-count" id="agentCount">0</span>
               </div>
-              <div class="agent-list" id="agentList" role="list"></div>
+              <div class="agent-list" id="agentList" role="listbox" aria-label="智能体类目"></div>
+              <div class="side-hint cat-side-hint">
+                <div class="side-hint-title">怎么用？</div>
+                <p>点左侧类目，在右侧挑选小智能体。点卡片选中查看，点「开始对话」进入聊天。</p>
+              </div>
             </section>
           </div>
 
@@ -135,7 +142,7 @@
                 <path d="M18.5 15.5c.3 1.9 1 2.6 3 3-2 .4-2.7 1.1-3 3-.3-1.9-1-2.6-3-3 2-.4 2.7-1.1 3-3z" />
               </svg>
               <span class="sb-nav-label">智能体</span>
-              <span class="sb-count" id="navAgentCount">6</span>
+              <span class="sb-count" id="navAgentCount">12</span>
             </button>
             <button class="sb-nav-item" id="navModels" type="button" role="tab" aria-selected="false" data-view="models" title="模型">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -260,12 +267,12 @@
             </div>
           </section>
 
-          <!-- 工作区 2：模型 -->
+          <!-- 工作区 2：模型中心（本地体检 + Hugging Face 在线库） -->
           <section class="view" id="viewModels" hidden>
             <header class="page-head">
               <div class="page-head-text">
-                <h2 class="page-title">模型</h2>
-                <p class="page-desc">llama.cpp 的 router 模式会自动扫描模型目录；可以在这里手动加载或卸载 .gguf 模型。</p>
+                <h2 class="page-title">模型中心</h2>
+                <p class="page-desc">管理本地 GGUF 模型、一键体检报错原因，或从 Hugging Face 检索下载最新开源模型。</p>
               </div>
               <div class="page-actions">
                 <button class="btn btn-mini" id="btnModelsPick" type="button">选择目录…</button>
@@ -284,31 +291,85 @@
                 <div class="stat-v stat-path mono" id="statDir">未设置</div>
               </div>
               <div class="stat">
-                <div class="stat-k">已发现</div>
-                <div class="stat-v"><span class="mono stat-num" id="statTotal">0</span> 个模型</div>
+                <div class="stat-k">本地主模型</div>
+                <div class="stat-v"><span class="mono stat-num" id="statTotal">0</span> 个</div>
               </div>
               <div class="stat">
                 <div class="stat-k">已加载</div>
                 <div class="stat-v"><span class="mono stat-num" id="statLoaded">0</span> 个</div>
               </div>
               <div class="stat">
-                <div class="stat-k">推理后端</div>
-                <div class="stat-v mono stat-backend" id="statBackend">Vulkan ×64</div>
+                <div class="stat-k">显卡 / 显存</div>
+                <div class="stat-v stat-backend" id="statBackend">检测中…</div>
               </div>
             </div>
 
-            <div class="page-scroll">
-              <div class="models-grid" id="modelsGrid"></div>
-              <div class="models-empty" id="modelsEmpty" hidden>
-                <div class="empty-mark"><span class="empty-glyph" id="modelsEmptyGlyph"></span></div>
-                <h3 class="models-empty-title" id="modelsEmptyTitle">还没有发现模型</h3>
-                <p class="models-empty-desc" id="modelsEmptyDesc">把 .gguf 模型文件放进模型目录，llama.cpp 会自动识别；也可以先选一个目录。</p>
-                <div class="models-empty-steps">
-                  <span><b>01</b> 选择存放 .gguf 的文件夹</span>
-                  <span><b>02</b> 回到这里点「加载模型」</span>
-                  <span><b>03</b> 在「对话」里选模型开聊</span>
+            <div class="model-tabs" role="tablist" aria-label="模型中心分区">
+              <button class="model-tab is-active" id="tabLocalModels" data-mtab="local" type="button" role="tab" aria-selected="true">本地模型</button>
+              <button class="model-tab" id="tabOnlineModels" data-mtab="online" type="button" role="tab" aria-selected="false">在线模型库 · Hugging Face</button>
+              <div class="model-tab-spacer"></div>
+              <button class="btn btn-mini" id="btnHealthScan" type="button" data-mtab-show="local">一键体检全部模型</button>
+            </div>
+
+            <div class="model-pane" id="modelLocalPane">
+              <div class="health-banner" id="healthBanner" hidden></div>
+              <div class="page-scroll">
+                <div class="models-grid" id="modelsGrid"></div>
+                <div class="models-empty" id="modelsEmpty" hidden>
+                  <div class="empty-mark"><span class="empty-glyph" id="modelsEmptyGlyph"></span></div>
+                  <h3 class="models-empty-title" id="modelsEmptyTitle">还没有发现模型</h3>
+                  <p class="models-empty-desc" id="modelsEmptyDesc">把 .gguf 模型文件放进模型目录，llama.cpp 会自动识别；也可以去在线模型库直接下载。</p>
+                  <div class="models-empty-steps">
+                    <span><b>01</b> 选择存放 .gguf 的文件夹</span>
+                    <span><b>02</b> 或在「在线模型库」一键下载</span>
+                    <span><b>03</b> 先点「体检」确认兼容再加载</span>
+                  </div>
+                  <div class="models-empty-actions">
+                    <button class="btn btn-mini is-primary" id="btnModelsPickEmpty" type="button">选择模型目录</button>
+                    <button class="btn btn-mini" id="btnEmptyGoOnline" type="button">去在线模型库下载</button>
+                  </div>
                 </div>
-                <button class="btn btn-mini is-primary" id="btnModelsPickEmpty" type="button">选择模型目录</button>
+              </div>
+            </div>
+
+            <div class="model-pane" id="modelOnlinePane" hidden>
+              <div class="hf-netbar" id="hfNetBar">
+                <span class="hf-net-dot" id="hfNetDot" data-state="checking"></span>
+                <span class="hf-net-text" id="hfNetText">正在检测 Hugging Face 线路…</span>
+                <div class="hf-net-actions">
+                  <button class="btn btn-mini" id="btnHfTestNet" type="button">测试线路</button>
+                  <button class="btn btn-mini" id="btnOpenNetSettings" type="button">网络与代理设置</button>
+                </div>
+              </div>
+              <div class="hf-controls">
+                <div class="hf-search-row">
+                  <div class="search-box hf-search-box">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.2 4.2" /></svg>
+                    <input id="hfSearchInput" type="text" placeholder="搜索 GGUF 模型，如 Qwen4 GGUF、DeepSeek、Llama…" autocomplete="off" spellcheck="false" aria-label="搜索 Hugging Face 模型" />
+                  </div>
+                  <select class="select hf-sort-select" id="hfSortSelect" aria-label="排序方式">
+                    <option value="downloads">最多下载</option>
+                    <option value="likes">最多点赞</option>
+                    <option value="lastModified">最新更新</option>
+                  </select>
+                  <button class="btn btn-mini is-primary" id="btnHfSearch" type="button">搜索</button>
+                </div>
+                <div class="hf-recommend-row">
+                  <input class="input hf-rec-input" id="hfRecommendInput" type="text" placeholder="大白话提需求：例如「16G 显存能跑的最新代码模型」…" autocomplete="off" spellcheck="false" aria-label="自然语言模型推荐" />
+                  <button class="btn btn-mini" id="btnHfRecommend" type="button">智能推荐</button>
+                </div>
+                <div class="hf-quick-row">
+                  <span class="hf-quick-label">快捷找：</span>
+                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:最新发布的热门开源 GGUF 模型">最新热门开源</button>
+                  <button class="hf-quick-chip" type="button" data-hf-quick="search:Qwen4 GGUF">Qwen4</button>
+                  <button class="hf-quick-chip" type="button" data-hf-quick="search:DeepSeek GGUF">DeepSeek</button>
+                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:代码能力强的编程模型">代码模型</button>
+                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:16G 显存流畅运行的小参数模型">16G 显存轻松跑</button>
+                </div>
+                <div class="hf-status-line" id="hfStatusLine">提示：下载前会自动读取远端 GGUF 文件头做架构预检，不兼容的模型（如 PLE 分包）会直接拦截，不浪费你的带宽。</div>
+              </div>
+              <div class="page-scroll">
+                <div class="hf-results" id="hfResults"></div>
               </div>
             </div>
           </section>
@@ -318,7 +379,7 @@
             <header class="page-head">
               <div class="page-head-text">
                 <h2 class="page-title">智能体</h2>
-                <p class="page-desc">为不同任务预设角色、系统提示词与温度，会话会记住用的智能体。</p>
+                <p class="page-desc">左侧选领域类目，右侧挑小智能体。点卡片选中查看，点「开始对话」才进入聊天。</p>
               </div>
               <div class="page-actions">
                 <button class="btn btn-mini is-primary" id="btnNewAgent2" type="button">＋ 新建智能体</button>
@@ -330,7 +391,7 @@
                   <circle cx="11" cy="11" r="6.5" />
                   <path d="M16 16l4.2 4.2" />
                 </svg>
-                <input id="agentSearch" type="text" placeholder="搜索智能体名称或简介" autocomplete="off" spellcheck="false" aria-label="搜索智能体" />
+                <input id="agentSearch" type="text" placeholder="搜索全部智能体名称或简介" autocomplete="off" spellcheck="false" aria-label="搜索智能体" />
               </div>
               <div class="filter-chips" id="agentFilter" role="tablist" aria-label="智能体来源筛选">
                 <button class="filter-chip is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
@@ -339,11 +400,21 @@
               </div>
             </div>
             <div class="page-scroll">
+              <div class="agents-cat-bar">
+                <div class="agents-cat-info">
+                  <h3 class="agents-cat-title" id="agentsCatTitle">全部智能体</h3>
+                  <p class="agents-cat-desc" id="agentsCatDesc">浏览全部内置智能体与你的自定义助手</p>
+                </div>
+                <div class="agents-cat-side">
+                  <span class="agents-cat-count" id="agentsCatCount"></span>
+                  <button class="btn btn-mini" id="btnAgentsBackAll" type="button" hidden>查看全部类目</button>
+                </div>
+              </div>
               <div class="agents-grid" id="agentsGrid"></div>
               <div class="agents-empty" id="agentsEmpty" hidden>
-                <p class="agents-empty-title">没有找到匹配的智能体</p>
-                <p class="agents-empty-sub">试试换个关键词，或清空筛选条件。</p>
-                <button class="btn btn-mini" id="btnAgentFilterReset" type="button">清空筛选</button>
+                <p class="agents-empty-title" id="agentsEmptyTitle">该分类下还没有匹配的智能体</p>
+                <p class="agents-empty-sub" id="agentsEmptySub">可以换个类目、清空搜索词，或新建一个专属智能体。</p>
+                <button class="btn btn-mini" id="btnAgentFilterReset" type="button">查看全部智能体</button>
               </div>
             </div>
           </section>
@@ -376,6 +447,18 @@
               <span class="field-label">图标</span>
             </div>
             <div class="icon-row" id="agentIconRow" role="radiogroup" aria-label="智能体图标"></div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentCategory">所属类目</label>
+              <span class="field-side">决定它出现在左侧哪个分类下</span>
+            </div>
+            <select class="select" id="inputAgentCategory">
+              <option value="office">会议与办公</option>
+              <option value="ops">模型与工具</option>
+              <option value="dev">编程开发</option>
+              <option value="study" selected>学习与创作</option>
+            </select>
           </div>
           <div class="field">
             <div class="field-head">
@@ -434,10 +517,11 @@
           <button class="set-nav-item is-active" type="button" data-set="service" role="tab" aria-selected="true">服务与目录</button>
           <button class="set-nav-item" type="button" data-set="inference" role="tab" aria-selected="false">推理参数</button>
           <button class="set-nav-item" type="button" data-set="general" role="tab" aria-selected="false">通用</button>
+          <button class="set-nav-item" type="button" data-set="network" role="tab" aria-selected="false">下载与网络</button>
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.1.1</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.1.2</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -549,6 +633,47 @@
             </div>
           </section>
 
+          <section class="set-section" data-set="network" hidden>
+            <h3 class="set-title">Hugging Face 下载与网络</h3>
+            <p class="field-tip net-intro">默认「自动优选」会优先走国内镜像 hf-mirror.com，通常无需特殊网络即可搜索和下载模型；接口偶发 429 限流时会自动换线路重试。</p>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="selectHfRoute">下载线路</label>
+              </div>
+              <select class="select" id="selectHfRoute">
+                <option value="auto">自动优选（推荐：镜像优先，失败自动回退官方）</option>
+                <option value="mirror">国内镜像 hf-mirror.com</option>
+                <option value="official">Hugging Face 官方 huggingface.co（需可访问外网）</option>
+                <option value="custom">自定义镜像站</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputHfMirror">自定义镜像地址</label>
+              </div>
+              <input class="input input-wide mono" id="inputHfMirror" type="text" placeholder="留空则默认使用 https://hf-mirror.com" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputHfProxy">HTTP 代理（可选）</label>
+              </div>
+              <input class="input input-wide mono" id="inputHfProxy" type="text" placeholder="例如 http://127.0.0.1:7890（如果你自己有代理软件可填）" spellcheck="false" autocomplete="off" />
+              <div class="field-tip">填写后，模型检索、预检与文件下载都会通过该代理发出；留空为直连。</div>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputHfToken">Hugging Face Token（可选）</label>
+              </div>
+              <input class="input input-wide mono" id="inputHfToken" type="password" placeholder="hf_…（用于提高 API 限流额度或下载授权模型）" spellcheck="false" autocomplete="off" />
+              <div class="field-tip">仅保存在本机设置文件中，下载跳转到外部 CDN 时会自动移除该凭证。</div>
+            </div>
+            <div class="field-row net-btn-row">
+              <button class="btn btn-mini is-primary" id="btnHfNetSave" type="button">保存网络设置</button>
+              <button class="btn btn-mini" id="btnHfNetTest" type="button">保存并测试连通性</button>
+            </div>
+            <div class="hf-net-result" id="hfNetResult" hidden></div>
+          </section>
+
           <section class="set-section" data-set="logs" hidden>
             <div class="set-head-row">
               <h3 class="set-title">运行日志</h3>
@@ -563,7 +688,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.1.1</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.1.2</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
@@ -571,6 +696,65 @@
         </div>
       </div>
     </aside>
+
+    <!-- 在线仓库量化版本选择弹窗 -->
+    <div class="modal-root" id="repoModal" hidden>
+      <div class="modal-scrim" id="repoModalScrim"></div>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="repoModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="repoModalTitle">选择量化版本</h3>
+          <button class="icon-btn" id="btnRepoCloseX" type="button" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+          </button>
+        </header>
+        <div class="modal-body" id="repoModalBody"></div>
+        <footer class="modal-foot modal-foot-between">
+          <label class="preflight-check"><input type="checkbox" id="chkDownloadPreflight" checked /> 下载前预检内部架构（推荐）</label>
+          <div class="modal-foot-btns">
+            <button class="btn btn-mini" id="btnRepoCancel" type="button">取消</button>
+            <button class="btn btn-mini is-primary" id="btnRepoDownload" type="button">开始下载</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 模型体检报告弹窗 -->
+    <div class="modal-root" id="diagModal" hidden>
+      <div class="modal-scrim" id="diagModalScrim"></div>
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="diagModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="diagModalTitle">模型体检报告</h3>
+          <button class="icon-btn" id="btnDiagCloseX" type="button" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+          </button>
+        </header>
+        <div class="modal-body" id="diagModalBody"></div>
+        <footer class="modal-foot">
+          <!-- 打开目录与复制报告已在诊断卡片正文按钮组中提供，底部只保留干净的确认按钮，避免重复操作 -->
+          <button class="link-btn" id="btnDiagOpenDir" type="button" hidden>打开模型目录</button>
+          <div class="modal-foot-btns" style="margin-left: auto">
+            <button class="btn btn-mini" id="btnDiagCopy" type="button" hidden>复制报告</button>
+            <button class="btn btn-mini is-primary" id="btnDiagClose" type="button">知道了</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 跨工作区悬浮下载面板 -->
+    <div class="dl-dock" id="dlDock" hidden>
+      <div class="dl-dock-head">
+        <div class="dl-dock-title"><span class="dl-dot"></span>模型下载 <b id="dlDockSummary">0</b></div>
+        <div class="dl-dock-head-btns">
+          <button class="icon-btn" id="btnDlDockToggle" type="button" title="折叠 / 展开" aria-label="折叠或展开下载面板">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 14l6-6 6 6" /></svg>
+          </button>
+          <button class="icon-btn" id="btnDlDockHide" type="button" title="暂时收起面板（下载继续在后台进行）" aria-label="收起下载面板">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="dl-dock-body" id="dlDockBody"></div>
+    </div>
 
     <div class="toast" id="toast" role="status"></div>
 

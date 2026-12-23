@@ -19,6 +19,26 @@ contextBridge.exposeInMainWorld('launcher', {
   revealExe: () => ipcRenderer.invoke('llama:revealExe'),
   scanModels: () => ipcRenderer.invoke('llama:scanModels'),
   clearLogs: () => ipcRenderer.invoke('llama:clearLogs'),
+  openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
+  diagnoseModel: (payload) => ipcRenderer.invoke('models:diagnose', payload),
+  scanModelHealth: () => ipcRenderer.invoke('models:scanHealth'),
+  getHardware: () => ipcRenderer.invoke('models:hardware'),
+  revealModelFile: (filePath) => ipcRenderer.invoke('models:revealFile', filePath),
+  hf: {
+    testNetwork: () => ipcRenderer.invoke('hf:testNetwork'),
+    search: (payload) => ipcRenderer.invoke('hf:search', payload),
+    detail: (repoId) => ipcRenderer.invoke('hf:detail', repoId),
+    preflight: (payload) => ipcRenderer.invoke('hf:preflight', payload),
+    startDownload: (payload) => ipcRenderer.invoke('hf:startDownload', payload),
+    cancelDownload: (taskId) => ipcRenderer.invoke('hf:cancelDownload', taskId),
+    listDownloads: () => ipcRenderer.invoke('hf:listDownloads'),
+    recommend: (payload) => ipcRenderer.invoke('hf:recommend', payload),
+    onProgress: (cb) => {
+      const listener = (_e, task) => cb(task);
+      ipcRenderer.on('hf:progress', listener);
+      return () => ipcRenderer.removeListener('hf:progress', listener);
+    }
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

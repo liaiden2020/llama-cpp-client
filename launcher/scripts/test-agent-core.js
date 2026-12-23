@@ -22,11 +22,11 @@ function test(name, fn) {
 
 console.log('agent-core unit tests');
 
-test('图标集：8 个图标且路径均为 24 网格 SVG', () => {
-  assert.equal(AgentCore.ICON_KEYS.length, 8);
+test('图标集：15 个图标且路径均为 24 网格 SVG', () => {
+  assert.equal(AgentCore.ICON_KEYS.length, 15);
   for (const key of AgentCore.ICON_KEYS) {
     const path = AgentCore.AGENT_ICONS[key];
-    assert.ok(typeof path === 'string' && path.startsWith('<path') && path.includes('d="'), `图标 ${key} 非法`);
+    assert.ok(typeof path === 'string' && /<(path|rect|circle)/.test(path), `图标 ${key} 非法`);
   }
 });
 
@@ -38,17 +38,42 @@ test('iconSvg 输出带尺寸的 svg，未知 key 回退到 spark', () => {
   assert.ok(fallback.includes(AgentCore.AGENT_ICONS.spark));
 });
 
-test('内置智能体：6 个且 id 唯一、名称非空、图标合法', () => {
+test('内置智能体：12 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
   const list = AgentCore.BUILTIN_AGENTS;
-  assert.equal(list.length, 6);
-  assert.equal(new Set(list.map((a) => a.id)).size, 6);
+  assert.equal(list.length, 12);
+  assert.equal(new Set(list.map((a) => a.id)).size, 12);
+  assert.deepEqual(AgentCore.CUSTOM_CATEGORY_KEYS, ['ops', 'office', 'dev', 'study']);
+  for (const key of AgentCore.CUSTOM_CATEGORY_KEYS) {
+    const inCat = list.filter((a) => a.category === key);
+    assert.ok(inCat.length >= 2, `类目 ${key} 至少需要 2 个内置智能体`);
+  }
+  assert.equal(list.filter((a) => a.category === 'office').length, 4);
   for (const a of list) {
     assert.ok(a.name && a.name.length <= 24, `${a.id} 名称非法`);
     assert.ok(a.prompt && a.prompt.length > 10, `${a.id} 提示词过短`);
     assert.ok(AgentCore.ICON_KEYS.includes(a.icon), `${a.id} 图标非法`);
     assert.ok(a.desc && a.desc.length <= 80, `${a.id} 简介非法`);
     assert.ok(Array.isArray(a.suggestions) && a.suggestions.length === 3, `${a.id} 建议开场应为 3 条`);
+    assert.ok(AgentCore.CUSTOM_CATEGORY_KEYS.includes(a.category), `${a.id} 类目非法`);
   }
+  assert.deepEqual(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'model-doctor').tools, ['model-doctor']);
+  assert.deepEqual(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'model-scout').tools, ['hf-search']);
+});
+
+test('category 与 tools 白名单归一化：自定义智能体保留合法类目，非法值回退 study 且剥离未知工具', () => {
+  const a = AgentCore.normalizeCustomAgent({
+    id: 'u_cat001',
+    name: '会议专员',
+    prompt: '整理会议',
+    category: 'office',
+    tools: ['hf-search', 'rm-rf']
+  });
+  assert.equal(a.category, 'office');
+  assert.deepEqual(a.tools, ['hf-search']);
+  const badCat = AgentCore.normalizeCustomAgent({ id: 'u_cat002', name: '测试', prompt: 'x', category: 'unknown' });
+  assert.equal(badCat.category, 'study');
+  const draft = AgentCore.validateAgentDraft({ name: '测试', prompt: 'x', temperature: 0.7, category: 'ops' });
+  assert.equal(draft.value.category, 'ops');
 });
 
 test('通用助手温度跟随设置（null），其余内置智能体有明确温度', () => {

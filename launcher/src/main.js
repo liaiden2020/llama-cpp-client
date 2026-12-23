@@ -9,8 +9,11 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const http = require('node:http');
 const { spawn, execFile, execFileSync } = require('node:child_process');
+const Doc = require('./shared/model-doctor');
+const { createHfService } = require('./main/hf-service');
 
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
@@ -39,7 +42,11 @@ const DEFAULT_SETTINGS = {
   gpuLayers: 'auto', // auto | all | 数字
   temperature: 0.8, // 每次请求的采样温度
   systemPrompt: '',
-  autoStart: true // 客户端启动时自动拉起 llama 服务
+  autoStart: true, // 客户端启动时自动拉起 llama 服务
+  hfRoute: 'auto', // auto | mirror | official | custom
+  hfCustomMirror: '', // 自定义镜像站地址
+  hfProxy: '', // 可选 HTTP 代理，如 http://127.0.0.1:7890
+  hfToken: '' // 可选 HF Access Token，提升接口限流额度
 };
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -62,6 +69,21 @@ function sanitizeSettings(raw) {
   if (Number.isFinite(temp) && temp >= 0 && temp <= 2) out.temperature = Math.round(temp * 100) / 100;
   if (typeof src.systemPrompt === 'string') out.systemPrompt = src.systemPrompt.slice(0, 8000);
   if (typeof src.autoStart === 'boolean') out.autoStart = src.autoStart;
+  if (['auto', 'mirror', 'official', 'custom'].includes(src.hfRoute)) out.hfRoute = src.hfRoute;
+  if (typeof src.hfCustomMirror === 'string') {
+    const cm = src.hfCustomMirror.trim().replace(/\/+$/, '');
+    if (!cm || /^https?:\/\/[^\s]+$/i.test(cm)) out.hfCustomMirror = cm.slice(0, 300);
+  }
+  if (typeof src.hfProxy === 'string') {
+    const px = src.hfProxy.trim();
+    if (!px || /^https?:\/\/[^\s]+$/i.test(px) || /^[^\s/:]+\d*:[0-9]{2,5}$/.test(px) || /^127\.0\.0\.1:[0-9]{2,5}$/.test(px)) {
+      out.hfProxy = px.slice(0, 300);
+    }
+  }
+  if (typeof src.hfToken === 'string') {
+    const tk = src.hfToken.trim();
+    if (!/\s/.test(tk)) out.hfToken = tk.slice(0, 200);
+  }
   return out;
 }
 
@@ -232,29 +254,367 @@ function buildTag(versionText) {
 // 模型目录
 // ---------------------------------------------------------------------------
 
-function scanModels() {
-  const dir = (settings.modelsDir || '').trim();
-  if (!dir) return { dir: '', exists: false, files: [] };
-  if (!fs.existsSync(dir)) return { dir, exists: false, files: [] };
-  let files = [];
+function listGgufFilesInDir(dirPath) {
   try {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    files = entries
+    return fs
+      .readdirSync(dirPath, { withFileTypes: true })
       .filter((e) => e.isFile() && /\.gguf$/i.test(e.name))
       .map((e) => {
         let size = 0;
         try {
-          size = fs.statSync(path.join(dir, e.name)).size;
+          size = fs.statSync(path.join(dirPath, e.name)).size;
         } catch {
           /* 忽略 */
         }
         return { name: e.name, size };
-      })
-      .sort((a, b) => b.size - a.size);
+      });
   } catch {
-    /* 目录不可读 */
+    return [];
   }
-  return { dir, exists: true, files };
+}
+
+function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
+  const groups = [];
+  for (const f of files) {
+    if (Doc.isNonStandaloneFileName(f.name)) continue;
+    const s = Doc.parseShardName(f.name);
+    const prefix = s.isShard ? f.name.replace(/-\d{5}-of-\d{5}\.gguf$/i, '') : '';
+    const shardRe = s.isShard ? new RegExp(`^${escapeRegExp(prefix)}-(\\d{5})-of-${String(s.total).padStart(5, '0')}\\.gguf$`, 'i') : null;
+    const groupFiles = (shardRe ? files.filter((x) => shardRe.test(x.name)) : [f]).slice();
+    groupFiles.sort((a, b) => a.name.localeCompare(b.name));
+    const firstShard = groupFiles.find((x) => { const p = Doc.parseShardName(x.name); return !p.isShard || p.index === 1; }) || groupFiles[0] || f;
+    const totalBytes = groupFiles.reduce((acc, x) => acc + (x.size || 0), 0);
+    const stem = firstShard.name.replace(/\.gguf$/i, '');
+    groups.push({
+      id: stem,
+      name: firstShard.name,
+      baseId: stem,
+      size: totalBytes,
+      firstShardSize: firstShard.size,
+      shardCount: s.isShard ? s.total : 1,
+      isShard: s.isShard,
+      presentShards: groupFiles.length,
+      dir: containerDir,
+      relDir: relDir || '',
+      filePath: path.join(containerDir, firstShard.name),
+      inSubdir: !!relDir
+    });
+  }
+  // 按整套体积从大到小排序后，去重（同组只保留一次）
+  const uniq = [];
+  const seen = new Set();
+  for (const g of groups.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name))) {
+    if (seen.has(g.baseId)) continue;
+    seen.add(g.baseId);
+    uniq.push(g);
+  }
+  // llama.cpp router 规则：子目录下的模型以「子目录名」作为模型 id（取目录内体积最大的主模型组）
+  if (subDirName && uniq.length) {
+    uniq[0].routerId = subDirName;
+    uniq[0].id = subDirName;
+  }
+  return uniq;
+}
+
+function scanModels() {
+  const emptyShape = (exists, extra = {}) => ({ dir: (settings.modelsDir || '').trim(), exists, files: [], groups: [], mmprojCount: 0, hiddenShardCount: 0, ...extra });
+  const dir = (settings.modelsDir || '').trim();
+  if (!dir) return emptyShape(false);
+  if (!fs.existsSync(dir)) return emptyShape(false);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return emptyShape(true, { unreadable: true });
+  }
+
+  let mmprojCount = 0;
+  let hiddenShardCount = 0;
+  const countAccessory = (name) => {
+    if (!Doc.isNonStandaloneFileName(name)) return;
+    if (/^mmproj[-_.]/i.test(name) || /[-_.]mmproj[-_.]/i.test(name)) mmprojCount += 1;
+    else hiddenShardCount += 1;
+  };
+
+  const rootFiles = entries
+    .filter((e) => e.isFile() && /\.gguf$/i.test(e.name))
+    .map((e) => {
+      let size = 0;
+      try { size = fs.statSync(path.join(dir, e.name)).size; } catch { /* 忽略 */ }
+      return { name: e.name, size };
+    });
+  rootFiles.forEach((f) => countAccessory(f.name));
+  const groups = buildStandaloneGroups(rootFiles, dir, '', '');
+
+  // 与 llama.cpp router --models-dir 一致：一级子目录内的 GGUF 也会被收录，模型 id 为子目录名
+  for (const e of entries) {
+    if (!e.isDirectory()) continue;
+    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+    const subPath = path.join(dir, e.name);
+    const subFiles = listGgufFilesInDir(subPath);
+    if (!subFiles.length) continue;
+    subFiles.forEach((f) => countAccessory(f.name));
+    groups.push(...buildStandaloneGroups(subFiles, subPath, e.name, e.name));
+  }
+  groups.sort((a, b) => b.size - a.size);
+
+  const files = rootFiles.map((f) => ({ name: f.name, size: f.size })).sort((a, b) => b.size - a.size);
+  return { dir, exists: true, files, groups, mmprojCount, hiddenShardCount };
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// ---------------------------------------------------------------------------
+// 硬件探测 / llama.dll 支持架构白名单 / 模型体检
+// ---------------------------------------------------------------------------
+
+let hwCache = null;
+let hwCacheAt = 0;
+let archCache = { key: '', set: null };
+
+async function probeHardware(force = false) {
+  if (!force && hwCache && Date.now() - hwCacheAt < 60000) return hwCache;
+  const ramTotalBytes = os.totalmem();
+  const cpus = os.cpus() || [];
+  const cpuName = cpus.length && cpus[0] ? cpus[0].model.trim() : '';
+  let gpuName = '';
+  let gpuBackend = '';
+  let vramTotalMiB = 0;
+  let vramFreeMiB = 0;
+  const devices = [];
+
+  const r = resolveLlama();
+  const serverExe = r ? path.join(path.dirname(r.exe), 'llama-server.exe') : '';
+  if (serverExe && fs.existsSync(serverExe)) {
+    const out = await new Promise((resolve) => {
+      execFile(serverExe, ['--list-devices'], { cwd: path.dirname(serverExe), windowsHide: true, timeout: 8000 }, (err, stdout, stderr) => {
+        resolve(`${stdout || ''}\n${stderr || ''}`);
+      });
+    });
+    const re = /([A-Za-z]+)(\d+):\s*(.+?)\s*\((\d+)\s*MiB,\s*(\d+)\s*MiB\s*free\)/g;
+    let m;
+    while ((m = re.exec(out)) !== null) {
+      devices.push({
+        backend: m[1],
+        index: Number(m[2]),
+        name: m[3].trim(),
+        totalMiB: Number(m[4]),
+        freeMiB: Number(m[5])
+      });
+    }
+    // 优先选显存最大的设备（如独显 A770 优先于核显）
+    const best = devices.slice().sort((a, b) => b.totalMiB - a.totalMiB)[0];
+    if (best) {
+      gpuName = best.name;
+      gpuBackend = best.backend;
+      vramTotalMiB = best.totalMiB;
+      vramFreeMiB = best.freeMiB;
+    }
+  }
+
+  hwCache = { gpuName, gpuBackend, vramTotalMiB, vramFreeMiB, ramTotalBytes, cpuName, devices };
+  hwCacheAt = Date.now();
+  return hwCache;
+}
+
+function getSupportedArchs() {
+  const r = resolveLlama();
+  const dllPath = r ? path.join(path.dirname(r.exe), 'llama.dll') : '';
+  let key = 'fallback';
+  try {
+    if (dllPath && fs.existsSync(dllPath)) {
+      const st = fs.statSync(dllPath);
+      key = `${dllPath}:${st.size}:${Math.round(st.mtimeMs)}`;
+    }
+  } catch {
+    key = 'fallback';
+  }
+  if (archCache.set && archCache.key === key) return archCache.set;
+
+  const set = new Set();
+  if (key !== 'fallback') {
+    try {
+      const buf = fs.readFileSync(dllPath);
+      for (const archRaw of Doc.KNOWN_ARCHITECTURES) {
+        const arch = String(archRaw).toLowerCase();
+        if (arch === 'qwen4exp_ple') continue; // 仅出现在 C++ 内部符号中，非注册架构
+        const needle = Buffer.from(`${arch}\0`, 'ascii');
+        let pos = buf.indexOf(needle, 0);
+        let found = false;
+        while (pos !== -1) {
+          const prev = pos > 0 ? buf[pos - 1] : 0;
+          const isIdentChar =
+            (prev >= 48 && prev <= 57) || (prev >= 65 && prev <= 90) || (prev >= 97 && prev <= 122) || prev === 95;
+          if (!isIdentChar) {
+            found = true;
+            break;
+          }
+          pos = buf.indexOf(needle, pos + 1);
+        }
+        if (found) set.add(arch);
+      }
+    } catch (err) {
+      pushLog(`读取 llama.dll 架构列表失败，使用内置白名单：${err.message}`, 'warn');
+    }
+  }
+  if (set.size < 10) {
+    for (const a of Doc.KNOWN_ARCHITECTURES) if (a !== 'qwen4exp_ple') set.add(a);
+  }
+  archCache = { key, set };
+  return set;
+}
+
+function getCombinedLogsText() {
+  let fileTail = '';
+  try {
+    if (logFile && fs.existsSync(logFile)) {
+      const st = fs.statSync(logFile);
+      const readLen = Math.min(st.size, 384 * 1024);
+      const fd = fs.openSync(logFile, 'r');
+      try {
+        const buf = Buffer.alloc(readLen);
+        fs.readSync(fd, buf, 0, readLen, st.size - readLen);
+        fileTail = buf.toString('utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+  } catch {
+    /* 忽略日志读取失败 */
+  }
+  const memLogs = logBuffer.slice(-500).map((l) => l.line).join('\n');
+  return `${fileTail}\n${memLogs}`;
+}
+
+async function diagnoseModelReport(opts = {}) {
+  const hw = await probeHardware();
+  const supportedArchs = getSupportedArchs();
+  const dir = (settings.modelsDir || '').trim();
+  const modelId = String(opts.modelId || '').trim();
+  let fp = typeof opts.filePath === 'string' ? opts.filePath.trim() : '';
+  if (fp && !path.isAbsolute(fp) && dir) fp = path.join(dir, fp);
+  if (fp && !/\.gguf$/i.test(fp)) fp = `${fp}.gguf`;
+
+  // 若显式路径不存在或未给路径，按 router 一致的规则在磁盘分组里精确匹配（支持子目录名如 Q4_K_M）
+  const needFallback = !fp || !fs.existsSync(fp);
+  if (needFallback && dir) {
+    const sc = scanModels();
+    const midLower = modelId.toLowerCase();
+    const fnameLower = String(opts.fileName || '').toLowerCase();
+    const found = (sc.groups || []).find(
+      (g) =>
+        (midLower && (g.id.toLowerCase() === midLower || g.baseId.toLowerCase() === midLower)) ||
+        (midLower && (g.name.toLowerCase() === midLower || g.name.toLowerCase() === `${midLower}.gguf`)) ||
+        (fnameLower && g.name.toLowerCase() === fnameLower)
+    );
+    if (found && found.filePath) {
+      fp = found.filePath;
+    } else if (!fp && midLower) {
+      const exact = path.join(dir, modelId.toLowerCase().endsWith('.gguf') ? modelId : `${modelId}.gguf`);
+      fp = exact;
+    }
+  } else if (!fp && modelId) {
+    if (/\.gguf$/i.test(modelId) && path.isAbsolute(modelId)) fp = modelId;
+    else if (dir) fp = path.join(dir, /\.gguf$/i.test(modelId) ? modelId : `${modelId}.gguf`);
+  }
+
+  let header = null;
+  let fileSize = 0;
+  let fileName = fp ? path.basename(fp) : `${modelId || '未知模型'}.gguf`;
+  if (fp && fs.existsSync(fp)) {
+    try {
+      fileSize = fs.statSync(fp).size;
+      header = Doc.readGgufHeaderFile(fp);
+    } catch {
+      header = { ok: false, kind: 'unreadable', error: '文件无法读取（可能被占用或权限不足）' };
+    }
+  } else if (fp) {
+    fileName = path.basename(fp);
+  }
+
+  // 分片完整性必须对照「模型文件所在的那个目录」，而不是固定看 modelsDir 根目录
+  const containerDir = fp ? path.dirname(fp) : dir;
+  const dirFiles = containerDir && fs.existsSync(containerDir) ? listGgufFilesInDir(containerDir) : [];
+  const shardCheck = Doc.checkShards(fileName, dirFiles.map((x) => x.name));
+  // 多分片模型的显存评估按整套权重总和计算（而不只是首分片大小）
+  if (shardCheck.isShard && containerDir) {
+    const prefix = fileName.replace(/-\d{5}-of-\d{5}\.gguf$/i, '');
+    const shardRe = new RegExp(`^${escapeRegExp(prefix)}-\\d{5}-of-${String(shardCheck.total).padStart(5, '0')}\\.gguf$`, 'i');
+    const sum = dirFiles.filter((x) => shardRe.test(x.name)).reduce((acc, x) => acc + (x.size || 0), 0);
+    if (sum > 0) fileSize = sum;
+  }
+  const rep = Doc.buildDiagnosis({
+    modelId: modelId || fileName.replace(/\.gguf$/i, ''),
+    fileName,
+    fileSize,
+    header,
+    shardCheck,
+    logsText: getCombinedLogsText(),
+    supportedArchs,
+    hardware: hw,
+    modelStatus: opts.modelStatus || 'unloaded'
+  });
+  return { ...rep, filePath: fp && fs.existsSync(fp) ? fp : '' };
+}
+
+async function scanAllModelsHealth() {
+  const sc = scanModels();
+  const hw = await probeHardware();
+  const supportedArchs = getSupportedArchs();
+  const dir = sc.dir;
+  const exists = !!sc.exists;
+  const dirCache = new Map();
+  const namesInDir = (d) => {
+    if (!d || !fs.existsSync(d)) return [];
+    if (!dirCache.has(d)) dirCache.set(d, listGgufFilesInDir(d).map((x) => x.name));
+    return dirCache.get(d);
+  };
+  const items = [];
+  for (const g of (sc.groups || []).slice(0, 100)) {
+    const fp = g.filePath || path.join(g.dir || dir, g.name);
+    if (!fs.existsSync(fp)) continue;
+    const header = Doc.readGgufHeaderFile(fp);
+    const shardCheck = Doc.checkShards(g.name, namesInDir(path.dirname(fp)));
+    const rep = Doc.buildDiagnosis({
+      modelId: g.id || g.baseId,
+      fileName: g.name,
+      fileSize: g.size,
+      header,
+      shardCheck,
+      logsText: '', // 批量静态体检只看文件自身状态，不把别的模型报错日志串扰过来
+      supportedArchs,
+      hardware: hw,
+      modelStatus: 'unloaded'
+    });
+    items.push({
+      ...rep,
+      baseId: g.baseId,
+      inSubdir: !!g.inSubdir,
+      relDir: g.relDir || '',
+      filePath: fp,
+      shardCount: g.shardCount,
+      presentShards: g.presentShards
+    });
+  }
+  const okCount = items.filter((x) => x.severity === 'ok').length;
+  const warnCount = items.filter((x) => x.severity === 'warning').length;
+  const errorCount = items.filter((x) => x.severity === 'error').length;
+  return {
+    ok: true,
+    dir,
+    exists,
+    total: items.length,
+    okCount,
+    warnCount,
+    errorCount,
+    mmprojCount: sc.mmprojCount || 0,
+    hiddenShardCount: sc.hiddenShardCount || 0,
+    items,
+    hardware: hw,
+    supportedArchsCount: supportedArchs.size
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -775,8 +1135,33 @@ function registerIpc() {
       next.autoStart = !!patch.autoStart;
       message = next.autoStart ? '已开启：启动客户端时自动启动服务' : '已关闭：启动客户端时不自动启动服务';
     }
+    if ('hfRoute' in patch) {
+      if (!['auto', 'mirror', 'official', 'custom'].includes(patch.hfRoute)) return { ok: false, message: '下载线路选项无效', info: buildInfo() };
+      next.hfRoute = patch.hfRoute;
+      message = 'Hugging Face 线路设置已保存';
+    }
+    if ('hfCustomMirror' in patch) {
+      const cm = String(patch.hfCustomMirror || '').trim().replace(/\/+$/, '');
+      if (cm && !/^https?:\/\/[^\s]+$/i.test(cm)) return { ok: false, message: '自定义镜像地址需以 http:// 或 https:// 开头', info: buildInfo() };
+      next.hfCustomMirror = cm.slice(0, 300);
+      message = '自定义镜像地址已保存';
+    }
+    if ('hfProxy' in patch) {
+      const px = String(patch.hfProxy || '').trim();
+      if (px && !/^https?:\/\/[^\s]+$/i.test(px) && !/^[a-zA-Z0-9.-]+:[0-9]{2,5}$/.test(px)) {
+        return { ok: false, message: '代理地址格式示例：http://127.0.0.1:7890', info: buildInfo() };
+      }
+      next.hfProxy = px.slice(0, 300);
+      message = next.hfProxy ? '下载代理已保存（下载与线路测试将经由此代理）' : '已清除代理设置';
+    }
+    if ('hfToken' in patch) {
+      const tk = String(patch.hfToken || '').trim();
+      if (/\s/.test(tk)) return { ok: false, message: 'HF Token 内不应包含空格或换行', info: buildInfo() };
+      next.hfToken = tk.slice(0, 200);
+      message = tk ? 'HF Token 已保存' : '已清除 HF Token';
+    }
 
-    const changed = ['ctxSize', 'gpuLayers', 'temperature', 'systemPrompt', 'autoStart'].filter((k) => next[k] !== prev[k]);
+    const changed = ['ctxSize', 'gpuLayers', 'temperature', 'systemPrompt', 'autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].filter((k) => next[k] !== prev[k]);
     if (!changed.length) return { ok: true, message: '', info: buildInfo() };
 
     const serverChanged = next.ctxSize !== prev.ctxSize || next.gpuLayers !== prev.gpuLayers;
@@ -792,6 +1177,135 @@ function registerIpc() {
     return { ok: true, message, info: buildInfo() };
   });
 
+  // 模型智能体检（无需启动 llama 服务也可运行）
+  ipcMain.handle('models:diagnose', async (_e, payload) => {
+    try {
+      const report = await diagnoseModelReport(payload || {});
+      pushLog(`模型诊断：${report.fileName} → ${report.verdict}`, report.severity === 'error' ? 'warn' : 'info');
+      return { ok: true, report };
+    } catch (err) {
+      return { ok: false, message: (err && err.message) || String(err) };
+    }
+  });
+
+  ipcMain.handle('models:scanHealth', async () => {
+    try {
+      const data = await scanAllModelsHealth();
+      pushLog(`模型目录体检完成：共 ${data.total} 个主模型（正常 ${data.okCount} / 注意 ${data.warnCount} / 异常 ${data.errorCount}）`, data.errorCount ? 'warn' : 'sys');
+      return data;
+    } catch (err) {
+      return { ok: false, message: (err && err.message) || String(err) };
+    }
+  });
+
+  ipcMain.handle('models:hardware', async () => {
+    try {
+      const hw = await probeHardware(true);
+      return { ok: true, hardware: hw };
+    } catch (err) {
+      return { ok: false, message: (err && err.message) || String(err) };
+    }
+  });
+
+  ipcMain.handle('models:revealFile', (_e, filePath) => {
+    const dir = (settings.modelsDir || '').trim();
+    const fp = String(filePath || '');
+    try {
+      if (!dir || !fp || !fp.toLowerCase().startsWith(dir.toLowerCase())) return { ok: false, message: '只允许打开模型目录内的文件' };
+      if (!fs.existsSync(fp)) return { ok: false, message: '文件不存在' };
+      shell.showItemInFolder(fp);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  });
+
+  // 只允许打开可信来源的 HTTPS 页面（HF 官方/镜像、GitHub），杜绝任意协议执行
+  const ALLOWED_EXTERNAL_HOSTS = new Set(['huggingface.co', 'www.huggingface.co', 'hf-mirror.com', 'github.com', 'www.github.com']);
+  ipcMain.handle('app:openExternal', async (_e, rawUrl) => {
+    try {
+      const u = new URL(String(rawUrl || ''));
+      if (!['https:', 'http:'].includes(u.protocol) || !ALLOWED_EXTERNAL_HOSTS.has(u.hostname.toLowerCase())) {
+        return { ok: false, message: '出于安全考虑，只允许打开 Hugging Face 或 GitHub 页面' };
+      }
+      await shell.openExternal(u.toString());
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: (err && err.message) || '链接无效' };
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Hugging Face 在线检索 / 下载 / 预检 / 线路设置
+  // -------------------------------------------------------------------------
+
+  function safeHfCall(fn, fallbackMsg = '操作失败') {
+    return Promise.resolve()
+      .then(fn)
+      .catch((err) => ({ ok: false, error: (err && err.message) || fallbackMsg, code: (err && err.code) || '' }));
+  }
+
+  ipcMain.handle('hf:testNetwork', () =>
+    safeHfCall(async () => {
+      await probeHardware().catch(() => null);
+      const r = await getHfService().testNetwork();
+      return { ok: true, ...r };
+    })
+  );
+
+  ipcMain.handle('hf:search', (_e, payload) =>
+    safeHfCall(async () => {
+      const r = await getHfService().searchModels(payload || {});
+      return { ok: true, ...r };
+    })
+  );
+
+  ipcMain.handle('hf:detail', (_e, repoId) =>
+    safeHfCall(async () => {
+      await probeHardware(false);
+      const r = await getHfService().getRepoDetail(String(repoId || ''));
+      return { ok: true, ...r };
+    })
+  );
+
+  ipcMain.handle('hf:preflight', (_e, payload) =>
+    safeHfCall(async () => {
+      const r = await getHfService().preflightRemoteFile(payload || {});
+      return { ok: true, ...r };
+    })
+  );
+
+  ipcMain.handle('hf:startDownload', (_e, payload) =>
+    safeHfCall(async () => {
+      await probeHardware(false);
+      return getHfService().startDownload(payload || {});
+    })
+  );
+
+  ipcMain.handle('hf:cancelDownload', (_e, taskId) => {
+    try {
+      return getHfService().cancelDownload(String(taskId || ''));
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  });
+
+  ipcMain.handle('hf:listDownloads', () => {
+    try {
+      return { ok: true, tasks: getHfService().getActiveDownloads(), base: getHfService().getLastUsedBase() };
+    } catch {
+      return { ok: true, tasks: [] };
+    }
+  });
+
+  ipcMain.handle('hf:recommend', (_e, payload) =>
+    safeHfCall(async () => {
+      await probeHardware(false);
+      const r = await getHfService().recommendModels(payload || {});
+      return { ok: true, ...r };
+    })
+  );
+
   // 窗口控制
   ipcMain.handle('win:minimize', () => win && win.minimize());
   ipcMain.handle('win:maximize', () => {
@@ -801,6 +1315,27 @@ function registerIpc() {
     return win.isMaximized();
   });
   ipcMain.handle('win:close', () => win && win.close());
+}
+
+// ---------------------------------------------------------------------------
+// Hugging Face 服务单例
+// ---------------------------------------------------------------------------
+
+let hfService = null;
+function getHfService() {
+  if (hfService) return hfService;
+  hfService = createHfService({
+    getSettings: () => settings,
+    getModelsDir: () => settings.modelsDir || '',
+    getHardware: () => hwCache,
+    isArchSupported: (arch) => getSupportedArchs().has(String(arch || '').toLowerCase()),
+    log: (msg, level) => pushLog(msg, level),
+    onProgress: (task) => {
+      if (win && !win.isDestroyed()) win.webContents.send('hf:progress', task);
+    },
+    onFileDownloaded: () => {}
+  });
+  return hfService;
 }
 
 // ---------------------------------------------------------------------------
@@ -919,19 +1454,42 @@ async function runSmokeTest() {
     }
     await shoot('-models');
 
-    // v3 工作区：智能体（6 个内置 + 新建弹窗开合）
+    // v3.1.2 工作区：智能体（左侧为类目，右侧为该类目下的小智能体）
     await js(`document.getElementById('navAgents').click()`);
     await sleep(320);
     const agentsView = await js(`({
       view: document.body.dataset.view,
       shown: !document.getElementById('viewAgents').hidden,
       cards: document.querySelectorAll('.agent-card').length,
-      sidebarItems: document.querySelectorAll('.agent-list-item').length
+      sidebarItems: document.querySelectorAll('.agent-list-item[data-cat]').length,
+      catTitle: (document.getElementById('agentsCatTitle') || {}).textContent || ''
     })`);
     log(`agentsView=${JSON.stringify(agentsView)}`);
-    if (agentsView.view !== 'agents' || !agentsView.shown || agentsView.cards < 6 || agentsView.sidebarItems < 6) {
+    if (agentsView.view !== 'agents' || !agentsView.shown || agentsView.cards < 6 || agentsView.sidebarItems < 5) {
       throw new Error('agents workspace failed to render');
     }
+
+    // 类目点击验证：点击「模型与工具」类目 → 留在智能体页，右侧只显示该类目的工具智能体
+    const catClick = await js(`(() => {
+      const catBtn = document.querySelector('.agent-list-item[data-cat="ops"]');
+      if (!catBtn) return { found: false };
+      catBtn.click();
+      const activeCats = document.querySelectorAll('.agent-list-item[data-cat].is-active');
+      const ids = Array.from(document.querySelectorAll('#agentsGrid .agent-card')).map((c) => c.dataset.id);
+      return {
+        found: true,
+        view: document.body.dataset.view,
+        activeCatCount: activeCats.length,
+        activeCatId: activeCats[0] && activeCats[0].dataset.cat,
+        ids
+      };
+    })()`);
+    log(`categoryClick=${JSON.stringify(catClick)}`);
+    if (!catClick.found || catClick.view !== 'agents' || catClick.activeCatCount !== 1 || catClick.activeCatId !== 'ops' || catClick.ids.length < 2 || !catClick.ids.includes('model-doctor')) {
+      throw new Error('agent category filtering or stay-in-place behavior failed');
+    }
+    await js(`(() => { const b = document.querySelector('.agent-list-item[data-cat="all"]'); if (b) b.click(); })()`);
+    await sleep(150);
     await shoot('-agents');
 
     await js(`document.getElementById('btnNewAgent2').click()`);
@@ -1009,6 +1567,8 @@ async function runSmokeTest() {
     if (!fetchInfo.ok) throw new Error(`renderer fetch blocked: ${fetchInfo.error}`);
     await shoot('-running');
 
+    const stoppedRouterPid = state.pid;
+    const stoppedPort = state.port;
     stopServer();
     const t1 = Date.now();
     while (Date.now() - t1 < 12000 && state.status !== 'stopped') await sleep(150);
@@ -1017,10 +1577,19 @@ async function runSmokeTest() {
     await sleep(400);
     await shoot('-stopped');
 
-    const leftover = execFileSync('tasklist', ['/FI', 'IMAGENAME eq llama.exe', '/NH'], { encoding: 'utf8', windowsHide: true });
-    const hasLeftover = /llama\.exe/i.test(leftover);
-    log(`leftover llama.exe=${hasLeftover}`);
-    if (hasLeftover) throw new Error('llama.exe still alive after stop');
+    // 只校验本次测试拉起的 router 端口与子进程确实退出，不误伤用户或其它实例正在运行的 llama.exe
+    const portStillOpen = await checkHealth(stoppedPort, 1000);
+    let ownPidAlive = false;
+    if (stoppedRouterPid) {
+      try {
+        process.kill(stoppedRouterPid, 0);
+        ownPidAlive = true;
+      } catch {
+        ownPidAlive = false;
+      }
+    }
+    log(`after stop: port ${stoppedPort} responding=${portStillOpen.ok}, ownRouterPid ${stoppedRouterPid} alive=${ownPidAlive}`);
+    if (portStillOpen.ok || ownPidAlive) throw new Error('own llama server still alive after stop');
 
     // 再启动一次，然后「服务运行中直接退出」：before-quit 必须清理子进程
     await startServer();
@@ -1068,6 +1637,8 @@ if (!gotLock) {
     state.port = settings.port;
     const r = resolveLlama();
     if (r) llamaVersion = await probeLlamaVersion(r.exe);
+    getHfService();
+    probeHardware(false).catch(() => {});
     registerIpc();
     createWindow();
 
@@ -1080,5 +1651,12 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => killChildSync());
+  app.on('before-quit', () => {
+    try {
+      if (hfService) hfService.cancelAllDownloads();
+    } catch {
+      /* 忽略 */
+    }
+    killChildSync();
+  });
 }
