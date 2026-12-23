@@ -188,6 +188,7 @@
   let activeId = '';
   let customAgents = [];
   let activeAgentId = 'general';
+  let focusedAgentId = '';
   let pendingDeleteAgent = '';
   let pendingDeleteTimer = 0;
   let currentView = 'chat';
@@ -357,10 +358,13 @@
       requestAnimationFrame(updateScrollButton);
     }
 
+    if (view !== 'agents') focusedAgentId = '';
+
     if (view === 'models') {
       renderModelsView();
       if (changed && service.status === 'running') refreshModels(true);
     } else if (view === 'agents') {
+      renderAgentLists();
       renderAgentsView();
     } else if (view === 'chat') {
       renderAgentChrome();
@@ -792,7 +796,10 @@
     for (const agent of list) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'agent-list-item' + (agent.id === activeAgentId ? ' is-active' : '');
+      btn.className =
+        'agent-list-item' +
+        (agent.id === activeAgentId ? ' is-active' : '') +
+        (agent.id === focusedAgentId ? ' is-focused' : '');
       btn.dataset.id = agent.id;
       btn.title = agent.desc || agent.name;
 
@@ -841,8 +848,9 @@
 
     for (const agent of list) {
       const isActive = agent.id === activeAgentId;
+      const isFocused = agent.id === focusedAgentId;
       const card = document.createElement('article');
-      card.className = 'agent-card' + (isActive ? ' is-active' : '');
+      card.className = 'agent-card' + (isActive ? ' is-active' : '') + (isFocused ? ' is-focused' : '');
       card.dataset.id = agent.id;
 
       const top = document.createElement('div');
@@ -929,6 +937,25 @@
     els.agentsGrid.append(frag);
   }
 
+  /** v3.1.1：在智能体工作区内定位某个智能体——只高亮右侧卡片并滚动，不跳转对话。 */
+  function focusAgentInWorkspace(id) {
+    const agent = allAgents().find((a) => a.id === id);
+    if (!agent) return;
+    focusedAgentId = agent.id;
+    const q = agentQuery.trim().toLowerCase();
+    const filterOk = agentFilter === 'all' || (agentFilter === 'builtin' ? agent.builtin : !agent.builtin);
+    const queryOk = !q || `${agent.name || ''}\n${agent.desc || ''}`.toLowerCase().includes(q);
+    if (!filterOk || !queryOk) {
+      agentFilter = 'all';
+      agentQuery = '';
+      if (els.agentSearch) els.agentSearch.value = '';
+    }
+    renderAgentLists();
+    renderAgentsView();
+    const card = els.agentsGrid.querySelector(`.agent-card[data-id="${CSS.escape(agent.id)}"]`);
+    if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
   function startWithAgent(id) {
     if (stream) {
       toast('正在生成回复，请先停止生成再切换智能体');
@@ -936,6 +963,7 @@
     }
     const agent = agentById(id);
     activeAgentId = agent.id;
+    focusedAgentId = '';
     storageSet(STORAGE_AGENT, activeAgentId);
     activeId = '';
     pendingDeleteAgent = '';
@@ -963,6 +991,7 @@
     customAgents = customAgents.filter((a) => a.id !== id);
     saveCustomAgents();
     pendingDeleteAgent = '';
+    if (focusedAgentId === id) focusedAgentId = '';
     if (activeAgentId === id) {
       activeAgentId = 'general';
       storageSet(STORAGE_AGENT, activeAgentId);
@@ -2678,7 +2707,12 @@
     }
     els.agentList.addEventListener('click', (e) => {
       const item = e.target.closest('.agent-list-item');
-      if (item && item.dataset.id) startWithAgent(item.dataset.id);
+      if (!item || !item.dataset.id) return;
+      if (currentView === 'agents') {
+        focusAgentInWorkspace(item.dataset.id);
+        return;
+      }
+      startWithAgent(item.dataset.id);
     });
     els.agentsGrid.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act]');

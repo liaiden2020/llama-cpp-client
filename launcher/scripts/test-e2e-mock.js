@@ -424,6 +424,11 @@ async function main() {
     }, 25000, 400, 'CDP endpoint');
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    // 测试隔离：先清空本应用 localStorage 并重载渲染层，避免上一次会话/智能体状态让断言失真
+    await waitFor(async () => cdp.evaluate(`document.readyState === 'complete' && !!window.launcher`), 15000, 200, 'renderer ready');
+    await cdp.evaluate(`localStorage.clear(); true`);
+    await cdp.send('Page.reload');
+    await sleep(700);
 
     // ---------------------------------------------------------------- 1. 接管 mock 服务
     const boot = await waitFor(async () => {
@@ -542,6 +547,60 @@ async function main() {
     assert(av.generalActive === true, '默认当前智能体应为通用助手');
     assert(/0\.30/.test(av.coderTemp), '代码搭子温度应为 0.30');
     assert(av.sidebarTags.filter((t) => t === '内置').length === 5 && av.sidebarTags.filter((t) => t === '当前').length === 1, '侧栏标签应为 5 内置 + 1 当前');
+
+    // 3.0 v3.1.1 智能体页左侧点击：只定位右侧卡片，不跳进对话；点右侧「开始对话」才进入
+    await cdp.evaluate(`(() => {
+      const s = document.getElementById('agentSearch');
+      s.value = '不存在的关键词';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(160);
+    const beforeFocus = await cdp.evaluate(`({ cards: document.querySelectorAll('.agent-card').length, emptyHidden: document.getElementById('agentsEmpty').hidden })`);
+    assert(beforeFocus.cards === 0 && beforeFocus.emptyHidden === false, '搜索无结果时应显示空态');
+    await cdp.evaluate(`document.querySelector('.agent-list-item[data-id="summarizer"]').click(); true`);
+    await sleep(320);
+    const focusUi = await cdp.evaluate(`(() => {
+      const card = document.querySelector('.agent-card[data-id="summarizer"]');
+      const item = document.querySelector('.agent-list-item[data-id="summarizer"]');
+      const rect = card ? card.getBoundingClientRect() : null;
+      return {
+        view: document.body.dataset.view,
+        chatHidden: document.getElementById('viewChat').hidden,
+        cards: document.querySelectorAll('.agent-card').length,
+        search: document.getElementById('agentSearch').value,
+        focusedCard: !!card && card.classList.contains('is-focused'),
+        focusedItem: !!item && item.classList.contains('is-focused'),
+        activeItem: (document.querySelector('.agent-list-item.is-active') || { dataset: {} }).dataset.id || '',
+        inView: !!rect && rect.top >= 0 && rect.bottom <= window.innerHeight,
+        chip: document.getElementById('agentChipName').textContent
+      };
+    })()`);
+    note(`agents left-click focus (v3.1.1): ${JSON.stringify(focusUi)}`);
+    assert(focusUi.view === 'agents' && focusUi.chatHidden === true, '智能体页点左侧不应跳到对话页');
+    assert(focusUi.cards === 6 && focusUi.search === '', '定位被筛掉的智能体时应自动清空搜索并保留全部候选');
+    assert(focusUi.focusedCard === true && focusUi.focusedItem === true && focusUi.inView === true, '左侧点击应高亮并定位右侧对应卡片');
+    assert(focusUi.activeItem === 'general' && focusUi.chip === '通用助手', '预览定位不应立即改写当前对话智能体');
+    await cdp.screenshot(SHOT.replace(/\.png$/, '-v311-agents-focus.png'));
+    await cdp.evaluate(`document.querySelector('.agent-card[data-id="summarizer"] [data-act="start"]').click(); true`);
+    await sleep(320);
+    const startFromCard = await cdp.evaluate(`({ view: document.body.dataset.view, chip: document.getElementById('agentChipName').textContent })`);
+    note(`agents card start after focus: ${JSON.stringify(startFromCard)}`);
+    assert(startFromCard.view === 'chat' && startFromCard.chip === '会议纪要', '点右侧卡片「开始对话」才进入对话并切换智能体');
+    await cdp.evaluate(`document.getElementById('navAgents').click(); true`);
+    await sleep(260);
+    await cdp.evaluate(`document.querySelector('.agent-card[data-id="general"] [data-act="start"]').click(); true`);
+    await sleep(260);
+    await cdp.evaluate(`document.getElementById('navAgents').click(); true`);
+    await sleep(260);
+    const backAgents = await cdp.evaluate(`({
+      view: document.body.dataset.view,
+      cards: document.querySelectorAll('.agent-card').length,
+      focused: document.querySelectorAll('.agent-card.is-focused').length,
+      active: (document.querySelector('.agent-card.is-active') || { dataset: {} }).dataset.id || ''
+    })`);
+    note(`back to agents after start: ${JSON.stringify(backAgents)}`);
+    assert(backAgents.view === 'agents' && backAgents.cards === 6 && backAgents.focused === 0 && backAgents.active === 'general', '返回智能体页应清空预览焦点并恢复当前智能体');
 
     // 3.1 新建校验：空名称报错
     await cdp.evaluate(`document.getElementById('btnNewAgent2').click(); true`);
@@ -1195,7 +1254,7 @@ async function main() {
     })()`);
     note(`settings nav: ${JSON.stringify({ first: st1.first, about: st1.about, logs: st1.logs, inference: st1.inference, logCount: st1.logCount, logHasAttach: /附件/.test(st1.logText) })}`);
     assert(st1.first.sections === 5 && st1.first.visible.length === 1 && st1.first.visible[0] === 'service', '设置弹窗应包含 5 个分区，默认只显示「服务与目录」');
-    assert(st1.about.visible[0] === 'about' && st1.about.active === 'about' && /v?3\.1\.0/.test(st1.about.about) && /v?3\.1\.0/.test(st1.about.about2), '关于分区应显示 v3.1.0 版本号');
+    assert(st1.about.visible[0] === 'about' && st1.about.active === 'about' && /v?3\.1\.1/.test(st1.about.about) && /v?3\.1\.1/.test(st1.about.about2), '关于分区应显示 v3.1.1 版本号');
     assert(st1.logs.visible[0] === 'logs' && st1.logs.active === 'logs', '运行日志分区应可切换');
     assert(/附件/.test(st1.logText), '运行日志应记录附件读取');
     assert(st1.inference.visible[0] === 'inference' && st1.inference.active === 'inference', '推理参数分区应可切换');
