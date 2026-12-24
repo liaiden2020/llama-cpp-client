@@ -7375,6 +7375,9 @@ body.modal-resizing * {
   line-height: 1.55;
   color: #7d8692;
 }
+.rp-tip.is-warn {
+  color: var(--gold);
+}
 .rp-grid-2 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -8091,6 +8094,8 @@ body.modal-resizing * {
   animation: streamLoadHintIn 0.45s ease 6s forwards;
 }
 @keyframes streamLoadHintIn { to { opacity: 1; } }
+/* v3.6：加载/预热阶段说明立即显示，不等待 6 秒延迟 */
+.msg-stream-wait.is-stage .stream-load-hint { opacity: 1; animation: none; }
 
 /* ------------------------------------------------------------------ */
 /* v3.3 聊天框下方 dock：模型·思考合一 + 技能入口 + 图片消息 */

@@ -1,7 +1,7 @@
 {
   "name": "llama-launcher",
   "productName": "Llama 启动台",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "description": "Llama 启动台：基于 llama.cpp b13605 的 Windows 本地智能体与模型管理客户端（对话 + 运行参数 + 智能体调优 + 提示词工坊 + 模型医生 + 在线模型库）",
   "main": "src/main.js",
   "private": true,

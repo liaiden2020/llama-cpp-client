@@ -249,7 +249,7 @@ class RealHarness {
           const url = typeof input === 'string' ? input : (input && input.url) || '';
           const b = init && typeof init.body === 'string' ? init.body : null;
           let bodyObj = null;
-          if (/\\/v1\\/chat\\/completions/.test(url) && b) {
+          if (/\\/v1\\/chat\\/completions/.test(url) && b && !(init && init.headers && (init.headers['X-Launcher-Warmup'] === '1' || init.headers['x-launcher-warmup'] === '1'))) {
             try { bodyObj = JSON.parse(b); window.__reqBodies.push(bodyObj); } catch {}
           }
           const res = await window.__origFetchForSpeedReal(input, init);

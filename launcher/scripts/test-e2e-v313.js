@@ -118,6 +118,7 @@ function startMockChatServer(port, state) {
       return;
     }
     if (req.method === 'POST' && u.pathname === '/v1/chat/completions') {
+    if (req.headers && req.headers['x-launcher-warmup'] === '1') { req.resume(); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }] })); return; }
       let raw = '';
       req.on('data', (c) => { raw += c; });
       req.on('end', async () => {

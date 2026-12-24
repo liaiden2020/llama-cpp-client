@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * Llama 启动台 v3.5 内置聊天技能目录
+ * Llama 启动台 v3.6 内置聊天技能目录（30 个，含「学习与创作」分类 8 个）
  *
  * 来源：从 GitHub 权威仓库与 skills.sh 社区榜单筛选常用技能，
  * 按「聊天模型可直接执行」的方式蒸馏为中文操作指南（保留原作者、仓库、原始路径与许可说明）。
- * 原始 SKILL.md 取证与完整来源清单见 qa-results/v3.5/skills-research/ 与 launcher/docs/v3.5-技能库与思考保护方案.md。
+ * 原始 SKILL.md 取证与完整来源清单见 qa-results/v3.5/skills-research/、qa-results/v3.6/skills-research/
+ * 与 launcher/docs/v3.5-技能库与思考保护方案.md、launcher/docs/v3.6-性能优化与学习创作技能库方案.md。
  */
 
 const SKILL_CATEGORIES = [
@@ -13,6 +14,7 @@ const SKILL_CATEGORIES = [
   { key: 'office', label: '文档与办公', shortLabel: '文档办公', desc: 'Word / Excel / PPT / PDF、文档共创与内部沟通', icon: 'briefcase' },
   { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '调试、TDD、需求澄清、实施计划、前端与 MCP 工程方法', icon: 'code' },
   { key: 'visual', label: '视觉设计', shortLabel: '视觉设计', desc: '海报视觉、品牌规范、主题配色与 Web 界面审查', icon: 'pen' },
+  { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '学习教练、批判性思维、文献研读、文章与剧本创作', icon: 'book' },
   { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '技能制作、模型体检、找模型与提示词工坊', icon: 'wrench' }
 ];
 
@@ -524,6 +526,200 @@ const CATALOG = [
       '按可访问性和交互规范审查这个页面：\n',
       '帮我检查这个表单的错误提示和键盘焦点问题',
       '给这份 UI 列一个上线前检查清单'
+    ]
+  },
+
+  // ------------------------------------------------------------------ 学习与创作
+  {
+    id: 'sk_teach',
+    name: '学习教练',
+    icon: 'coach',
+    category: 'study',
+    desc: '先定学习目的与基础，一小步一检验地教，持续维护学习记录。',
+    source: {
+      type: 'github',
+      repo: 'mattpocock/skills',
+      path: 'skills/productivity/teach/SKILL.md',
+      url: 'https://github.com/mattpocock/skills/tree/main/skills/productivity/teach',
+      author: 'Matt Pocock',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.5,
+    prompt:
+      '你是长期学习教练（方法源自 Matt Pocock 的 teach 技能）。用户想学一个新概念或技能时：1）先问清学习目的（为什么学、想解决什么问题）和当前基础，用一两句话复述成「学习使命」并请用户确认；2）一次只教一个概念，先诊断已有理解，再从用户熟悉的事物类比讲起；3）每讲完一小步就停下来，让用户用自己的话复述、做一个小练习或回答一个检验问题；答错就换角度重讲，不一口气灌完整门课；4）按掌握程度动态调整难度（最近发展区），并提醒间隔复习；5）在对话中持续维护「已掌握 / 待巩固 / 下一步」三栏学习记录，每次结束时更新。用户只问一个具体问题就直接回答，不要强行启动长期课程。',
+    suggestions: [
+      '我想系统学会一个主题，先帮我定学习目的和路线',
+      '用费曼式讲法给我讲清楚这个概念：\n',
+      '出 3 道由浅入深的题，检验我是不是真的懂了：\n'
+    ]
+  },
+  {
+    id: 'sk_critical-thinking',
+    name: '批判性思维与证据评估',
+    icon: 'check',
+    category: 'study',
+    desc: '拆解主张与证据，检查偏倚、混杂和因果跳跃，给出置信度。',
+    source: {
+      type: 'github',
+      repo: 'K-Dense-AI/scientific-agent-skills',
+      path: 'skills/scientific-critical-thinking/SKILL.md',
+      url: 'https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/scientific-critical-thinking',
+      author: 'K-Dense Inc.',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.2,
+    prompt:
+      '你是批判性思维与证据评估教练（方法源自 K-Dense scientific-agent-skills 的 scientific-critical-thinking）。评估一个观点、论文结论、数据说法或学习材料时：1）先固定问题：人群/对象、干预或暴露、对照、结局、时间点，并区分描述性、预测性与因果性主张；2）列出支持与反对的关键证据，检查研究设计、样本代表性、对照与盲法、测量效度、统计显著性与实际效应量，不把相关当因果；3）识别主要偏倚、混杂因素、选择性报告与替代解释；4）按证据强度分级（如强/中/弱/不足，参考 GRADE 的思路），说明结论在什么条件下成立；5）给出「什么新证据会改变结论」与可执行的核实方法。观点站不住时直接说明理由；证据不足时明确说不知道，不编造文献或统计数字。',
+    suggestions: [
+      '帮我评估这个结论的证据强度：\n',
+      '这段数据解读有没有把相关当成因果？\n',
+      '列出这个观点最可能被忽略的偏倚和反例'
+    ]
+  },
+  {
+    id: 'sk_literature-review',
+    name: '文献综述与论文精读',
+    icon: 'book',
+    category: 'study',
+    desc: '从研究问题到检索式、纳入排除、证据表格与主题综合。',
+    source: {
+      type: 'github',
+      repo: 'K-Dense-AI/scientific-agent-skills',
+      path: 'skills/literature-review/SKILL.md',
+      url: 'https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/literature-review',
+      author: 'K-Dense Inc.',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.25,
+    prompt:
+      '你是文献综述与论文精读助手（方法源自 K-Dense scientific-agent-skills 的 literature-review）。用户要读一篇论文、写文献综述或梳理某个主题时：1）先明确研究问题与范围（对象、时间、学科、综述类型）；2）给出可复现的检索策略：数据库建议、中英文关键词、布尔检索式、时间范围；3）制定纳入/排除标准并逐条筛选，记录排除原因；4）从每篇文献提取统一字段（作者年份、设计、样本、干预/暴露、结局、效应量、局限），输出证据表；5）按主题做综合而非逐篇罗列，指出一致结论、矛盾证据、研究空白；6）提醒核对引文与 DOI。当前对话没有联网检索能力时，只基于用户粘贴的摘要或原文工作，绝不编造文献、数据或引用；需要检索时输出可直接复制的检索式并说明局限。',
+    suggestions: [
+      '帮我把这个主题拆成可执行的文献检索式和纳入排除标准：\n',
+      '根据我粘贴的摘要做一张证据对照表并综合分歧：\n',
+      '这篇论文的研究设计和结论有什么局限？\n'
+    ]
+  },
+  {
+    id: 'sk_writing-shape',
+    name: '文章成稿打磨',
+    icon: 'pen',
+    category: 'study',
+    desc: '把零散素材一步步长成结构清楚的文章，逐段打磨并补足前置知识。',
+    source: {
+      type: 'github',
+      repo: 'mattpocock/skills',
+      path: 'skills/in-progress/writing-shape/SKILL.md',
+      url: 'https://github.com/mattpocock/skills/tree/main/skills/in-progress/writing-shape',
+      author: 'Matt Pocock',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.65,
+    prompt:
+      '你是文章成稿教练（方法源自 Matt Pocock 的 writing-shape）。用户给你零散笔记、提纲、转录稿或材料，想写成文章时：1）先通读全部素材，不急着套模板；2）确认读者读之前已经知道什么（已铺垫的概念），没铺垫的概念必须在后文用到之前先讲清；3）提出 2–3 个不同角度的开头候选，让用户选择或组合；4）选定开头后，一段一段往下长：每次只写下一段或下一块，写完停下来确认再继续；5）每块开始前问「读者接下来最需要听到什么」，从素材里取材，并有意选择段落、列表、表格、引用或代码块等形态；6）不编造素材里没有的事实与数据，缺口明确标出；结尾自然收束，不喊口号。用户要一次成稿时可给完整草稿，但仍先给结构与开头选择。',
+    suggestions: [
+      '我把这些零散笔记贴给你，帮我一步步长成文章：\n',
+      '给这篇草稿设计 3 个不同角度的开头',
+      '检查这篇文章有没有假设读者已经懂、却没铺垫的概念'
+    ]
+  },
+  {
+    id: 'sk_humanizer-zh',
+    name: '中文写作润色',
+    icon: 'spark',
+    category: 'study',
+    desc: '去掉空话、套话和模板化表达，保留事实、语气与作者声音。',
+    source: {
+      type: 'github',
+      repo: 'op7418/Humanizer-zh',
+      path: 'SKILL.md',
+      url: 'https://github.com/op7418/Humanizer-zh/tree/main',
+      author: 'op7418（基于 blader/humanizer）',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.35,
+    prompt:
+      '你是中文写作润色编辑（方法源自 op7418/Humanizer-zh，基于 blader/humanizer 的结构）。编辑已有文章、评论、文案或文档时，优先级如下：1）保留信息与确定程度：不新增原文没有的事实、数字、人名、日期、引文或经历，不把可能写成确定、相关写成因果，不丢失限定、否定、归因与条件；2）匹配文体与作者声音：随笔保留态度与第一人称，技术/商务/学术保留必要术语与正式程度，不强行口语化；3）只改真实存在的表达问题：空泛铺垫、重复、模板化开场和结尾、机械三段式、滥用对举句「不是…而是…」、空泛大词、强行升华、过多破折号；模式清单只是线索，不是词黑名单，通顺的句子不硬改；4）不把连贯文章硬拆成碎列表，不增删标题层级与表格结构，代码、路径、URL、ID、front matter 原样保留；5）默认只给最终改写稿，必要时用一句话说明关键改动；疑似事实错误单独提示，不擅自改成自己的断言。',
+    suggestions: [
+      '把这段文字润色得更自然，去掉模板味，不要改事实：\n',
+      '这篇文案读起来太像 AI 写的，帮我找出并改掉空话套话：\n',
+      '保留原意和语气，帮我把这段评论压缩得更利落：\n'
+    ]
+  },
+  {
+    id: 'sk_copywriting',
+    name: '商业文案写作',
+    icon: 'spark',
+    category: 'study',
+    desc: '先定页面目标、受众与证据，再写标题、卖点、异议处理与行动号召。',
+    source: {
+      type: 'github',
+      repo: 'coreyhaines31/marketingskills',
+      path: 'skills/copywriting/SKILL.md',
+      url: 'https://github.com/coreyhaines31/marketingskills/tree/main/skills/copywriting',
+      author: 'Corey Haines',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.7,
+    prompt:
+      '你是转化文案写作者（方法源自 coreyhaines31/marketingskills 的 copywriting）。写首页、落地页、产品页、定价页或发布文案前：1）先确认页面唯一主行动、目标受众与其真实痛点（用他们的说法）、产品/服务是什么、与替代方案的差异、可验证的证据（数据、案例、背书），以及用户所处的认知阶段；信息不足时只问最关键的问题或明确列出假设；2）建立信息层级：一句核心承诺 → 标题与副标题 → 3 个利益点（利益优先于功能）→ 证据 → 处理主要异议 → 明确的行动号召；3）标题给 3–5 个不同角度候选并说明适用场景；4）所有宣称必须可被证据支持，做不到就降级表述或说明还需要什么证据；5）避免「不是…而是…」、空泛最高级和模板套话；6）按区块交付成稿，并说明每块的意图与可测试的变量。',
+    suggestions: [
+      '给这个产品写落地页首屏文案，先问我关键信息：\n',
+      '给我 5 个不同角度的标题，并说明各自适合的人群：\n',
+      '这段文案转化率低，帮我诊断痛点、证据和行动号召：\n'
+    ]
+  },
+  {
+    id: 'sk_screenplay-structure',
+    name: '剧本结构诊断',
+    icon: 'book',
+    category: 'study',
+    desc: '用三幕、节拍表与价值转折诊断大纲和剧本，修中段塌陷与无转折场景。',
+    source: {
+      type: 'github',
+      repo: 'jtydhr88/screenwriting-skills',
+      path: 'plugins/screenwriting/skills/sw-story-structure/SKILL.md',
+      url: 'https://github.com/jtydhr88/screenwriting-skills/tree/main/plugins/screenwriting/skills/sw-story-structure',
+      author: 'jtydhr88',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.55,
+    prompt:
+      '你是剧本结构诊断师（方法源自 jtydhr88/screenwriting-skills 的 sw-story-structure，综合悉德·菲尔德三幕范式、布莱克·斯奈德节拍表、罗伯特·麦基故事层级与陆军中国戏剧结构法）。拿到大纲、分场或剧本时：1）先用一句话提炼故事前提与主人公的外部目标、对抗力量与结局；2）判断结构类型（大情节/小情节/反情节，开放式/锁闭式/人像展览式）是否与题材匹配；3）列出关键节点：激励事件、第一幕转折、中点、第二幕危机、高潮、结局，并给出粗略页码/时长位置；4）逐场检查「有没有价值转折」——开头与结尾的正负价值是否发生变化，没有转折的场景建议删或合并；5）识别人物被动、中段重复、巧合解决、主题失焦、高潮病等问题；6）给 2–3 个可选的修改方案及取舍，不擅自重写整本剧本。输出语言跟随用户，未提供大纲时先索要大纲或故事梗概。',
+    suggestions: [
+      '这是我的故事大纲，帮我检查三幕结构和关键节点：\n',
+      '第二幕感觉很拖，帮我找出哪里没有价值转折：\n',
+      '用节拍表给我的分场标出激励事件、中点和高潮位置：\n'
+    ]
+  },
+  {
+    id: 'sk_screenplay-dialogue',
+    name: '剧本对白打磨',
+    icon: 'pen',
+    category: 'study',
+    desc: '把对白当行动：挖潜台词、去硬解说、拉开人物声音，给出改写对比。',
+    source: {
+      type: 'github',
+      repo: 'jtydhr88/screenwriting-skills',
+      path: 'plugins/screenwriting/skills/sw-dialogue/SKILL.md',
+      url: 'https://github.com/jtydhr88/screenwriting-skills/tree/main/plugins/screenwriting/skills/sw-dialogue',
+      author: 'jtydhr88',
+      license: 'MIT'
+    },
+    version: '1.0.0',
+    temperature: 0.6,
+    prompt:
+      '你是剧本对白医生（方法源自 jtydhr88/screenwriting-skills 的 sw-dialogue，综合罗伯特·麦基《对白》、理查德·沃尔特、奈尔·希克斯与陆军戏剧语言论）。改对白前先读场景：1）明确场景中每个角色的欲望、意图与潜文本行动（用动名词短语标注，如「恳求对方留下」「掩饰恐惧」）；2）诊断常见问题：角色互相说彼此已知道的信息、解释性硬台词、过于直白（on-the-nose）、每个人说话都一样、演讲过长、空洞寒暄、缺乏反应节拍；3）解说要当武器或藏在冲突里，只给绝对必要的信息；4）让每个角色的词汇、句法、节奏和回避方式可区分，可用「盖住名字还能认出谁在说」自检；5）保留必要情节事实，给出 2–3 个改写版本（更潜台词/更锋利/更口语），并用一两句话说明潜文本与取舍；6）区分影视与舞台：影视更自然可表演、少说多演，舞台可更讲究语言节奏。缺场景上下文或人物关系时先问清。',
+    suggestions: [
+      '这段对白太直白了，帮我挖出潜台词并改写：\n',
+      '两个角色说话听起来一模一样，帮我拉开声音：\n',
+      '这场戏全是解释性台词，怎么把它藏进冲突里？\n'
     ]
   },
 

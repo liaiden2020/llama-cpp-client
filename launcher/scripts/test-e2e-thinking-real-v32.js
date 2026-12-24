@@ -245,7 +245,7 @@ class RealHarness {
           try {
             const url = typeof input === 'string' ? input : (input && input.url) || '';
             const b = init && typeof init.body === 'string' ? init.body : null;
-            if (/\\/v1\\/chat\\/completions/.test(url) && b) window.__reqBodies.push(JSON.parse(b));
+            if (/\\/v1\\/chat\\/completions/.test(url) && b && !(init && init.headers && (init.headers['X-Launcher-Warmup'] === '1' || init.headers['x-launcher-warmup'] === '1'))) window.__reqBodies.push(JSON.parse(b));
           } catch {}
           return window.__origFetchForThinking(input, init);
         };

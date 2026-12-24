@@ -22,10 +22,17 @@ function test(name, fn) {
 
 console.log('v3.5 skills unit tests');
 
-test('内置技能目录：22 个、5 个分类、字段与来源合法', () => {
-  assert.equal(CATALOG.length, 22);
-  assert.equal(new Set(CATALOG.map((s) => s.id)).size, 22);
-  assert.deepEqual(SKILL_CATEGORIES.map((c) => c.key), ['all', 'office', 'dev', 'visual', 'ops']);
+test('内置技能目录：30 个、6 个分类（含学习与创作 8 个）、字段与来源合法', () => {
+  assert.equal(CATALOG.length, 30);
+  assert.equal(new Set(CATALOG.map((s) => s.id)).size, 30);
+  assert.deepEqual(SKILL_CATEGORIES.map((c) => c.key), ['all', 'office', 'dev', 'visual', 'study', 'ops']);
+  assert.deepEqual(SKILL_CATEGORIES.find((c) => c.key === 'study'), {
+    key: 'study',
+    label: '学习与创作',
+    shortLabel: '学习创作',
+    desc: '学习教练、批判性思维、文献研读、文章与剧本创作',
+    icon: 'book'
+  });
   const catCount = {};
   for (const s of CATALOG) {
     catCount[s.category] = (catCount[s.category] || 0) + 1;
@@ -37,13 +44,38 @@ test('内置技能目录：22 个、5 个分类、字段与来源合法', () => 
     assert.ok(s.source && /^https:\/\/github\.com\//.test(s.source.url), `${s.id} 缺少 GitHub 来源`);
     assert.ok(s.source.repo && s.source.path && s.source.author && s.source.license, `${s.id} 来源元数据不完整`);
   }
-  assert.deepEqual(catCount, { office: 6, dev: 11, visual: 4, ops: 1 });
+  assert.deepEqual(catCount, { office: 6, dev: 11, visual: 4, study: 8, ops: 1 });
+  assert.deepEqual(
+    CATALOG.filter((s) => s.category === 'study').map((s) => s.id).sort(),
+    [
+      'sk_copywriting', 'sk_critical-thinking', 'sk_humanizer-zh', 'sk_literature-review',
+      'sk_screenplay-dialogue', 'sk_screenplay-structure', 'sk_teach', 'sk_writing-shape'
+    ]
+  );
+});
+
+test('学习与创作技能：学习/创作两类均有权威来源且覆盖 5 个仓库', () => {
+  const study = CATALOG.filter((s) => s.category === 'study');
+  const repos = new Set(study.map((s) => s.source.repo));
+  assert.deepEqual([...repos].sort(), [
+    'K-Dense-AI/scientific-agent-skills',
+    'coreyhaines31/marketingskills',
+    'jtydhr88/screenwriting-skills',
+    'mattpocock/skills',
+    'op7418/Humanizer-zh'
+  ]);
+  for (const s of study) {
+    assert.equal(s.source.type, 'github');
+    assert.ok(s.source.url.startsWith(`https://github.com/${s.source.repo}/`), `${s.id} 来源 URL 与 repo 不一致`);
+    assert.ok(s.prompt.length >= 200 && s.prompt.length <= 5000, `${s.id} prompt 长度 ${s.prompt.length}`);
+    assert.ok(s.temperature >= 0 && s.temperature <= 1.2, `${s.id} temperature 非法`);
+  }
 });
 
 test('normalizeSkillAgents：接受内置技能，过滤非法 id 并补齐字段', () => {
   const raw = CATALOG.map((s) => normalizeSkill(s, { imported: false, categoryFallback: 'study' }));
   const list = AgentCore.normalizeSkillAgents(raw);
-  assert.equal(list.length, 22);
+  assert.equal(list.length, 30);
   assert(list.every((s) => s.isSkill && !s.builtin && Array.isArray(s.tools) && s.tools.length === 0));
   assert(list.every((s) => s.suggestions.length === 3));
   const bad = AgentCore.normalizeSkillAgents([
@@ -111,8 +143,8 @@ test('skill-store：内置列表 + UI 导入去重 + 持久化 + 移除 + 拒绝
   });
   const listed = store.listSkills();
   assert.equal(listed.ok, true);
-  assert.equal(listed.skills.length, 22);
-  assert.equal(listed.bundledCount, 22);
+  assert.equal(listed.skills.length, 30);
+  assert.equal(listed.bundledCount, 30);
   assert.equal(listed.importedCount, 0);
 
   const r1 = await store.installFromUrl('https://github.com/acme/skills/blob/main/skills/custom/SKILL.md', { category: 'dev' });

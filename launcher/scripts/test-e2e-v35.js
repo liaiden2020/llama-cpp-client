@@ -100,6 +100,7 @@ function startMockServer(port, state) {
       return;
     }
     if (req.method === 'POST' && u.pathname === '/v1/chat/completions') {
+    if (req.headers && req.headers['x-launcher-warmup'] === '1') { req.resume(); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }] })); return; }
       let raw = '';
       req.on('data', (c) => { raw += c; });
       req.on('end', async () => {
@@ -356,7 +357,7 @@ class Harness {
           try {
             const url = typeof input === 'string' ? input : (input && input.url) || '';
             const b = init && typeof init.body === 'string' ? init.body : null;
-            if (/\\/v1\\/chat\\/completions/.test(url) && b) window.__reqBodies.push(JSON.parse(b));
+            if (/\\/v1\\/chat\\/completions/.test(url) && b && !(init && init.headers && (init.headers['X-Launcher-Warmup'] === '1' || init.headers['x-launcher-warmup'] === '1'))) window.__reqBodies.push(JSON.parse(b));
           } catch {}
           return window.__origFetchForV34(input, init);
         };
@@ -695,7 +696,7 @@ async function run() {
       assert(!m2.recovery && !m2.error, '停止后新消息不应带恢复提示或错误');
     });
 
-    await h.check('S1 聊天技能菜单分组：通用助手置顶 + 6 个分类分组共 35 项 + 22 个技能徽标 + 技能库入口', async () => {
+    await h.check('S1 聊天技能菜单分组：通用助手置顶 + 6 个分类分组共 43 项 + 30 个技能徽标 + 技能库入口', async () => {
       await h.click('#btnNewChat');
       await sleep(300);
       await openSkillMenu(h);
@@ -725,10 +726,10 @@ async function run() {
       const gkeys = info.groups.map((g) => g.key);
       assert.deepEqual(gkeys, ['common', 'office', 'dev', 'visual', 'study', 'ops'], `分组顺序不符: ${JSON.stringify(info.groups)}`);
       assert.equal(info.groups[0].count, 1, '常用组应只有通用助手');
-      assert.deepEqual(info.groups.map((g) => g.count), [1, 10, 14, 4, 2, 4], `各分类数量不符: ${JSON.stringify(info.groups)}`);
-      assert.equal(info.total, 35, `聊天技能菜单应含 13 内置 + 22 技能 = 35 项，实际 ${info.total}`);
-      assert.equal(info.skillBadges, 22, `应有 22 个「技能」徽标，实际 ${info.skillBadges}`);
-      assert(info.library.includes('已安装 22 个聊天技能'), `技能库入口应显示已安装 22 个，实际: ${info.library}`);
+      assert.deepEqual(info.groups.map((g) => g.count), [1, 10, 14, 4, 10, 4], `各分类数量不符: ${JSON.stringify(info.groups)}`);
+      assert.equal(info.total, 43, `聊天技能菜单应含 13 内置 + 30 技能 = 43 项，实际 ${info.total}`);
+      assert.equal(info.skillBadges, 30, `应有 30 个「技能」徽标，实际 ${info.skillBadges}`);
+      assert(info.library.includes('已安装 30 个聊天技能'), `技能库入口应显示已安装 30 个，实际: ${info.library}`);
       assert.equal(info.manage, '管理全部智能体（新建 / 编辑 / 删除）…', '智能体管理入口文案应保留');
       assert(info.rect.bottom <= info.rect.h + 1 && info.rect.top >= 0, `菜单应完整位于视口内: ${JSON.stringify(info.rect)}`);
       assert(info.items.some((x) => x.name.includes('Word') && x.badge === '技能'), '应能找到 Word 文档技能');
@@ -766,9 +767,9 @@ async function run() {
         const r = modal.querySelector('.skill-modal-dialog').getBoundingClientRect();
         return { cats, cards, summary, rect: { top: r.top, left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight } };
       })()`);
-      assert(info.summary.includes('已安装 22 个聊天技能'), `摘要应显示 22 个: ${info.summary}`);
-      assert.equal(info.cards, 22, `全部页应显示 22 张技能卡，实际 ${info.cards}`);
-      const expectCats = [['all', '22'], ['office', '6'], ['dev', '11'], ['visual', '4'], ['ops', '1']];
+      assert(info.summary.includes('已安装 30 个聊天技能'), `摘要应显示 30 个: ${info.summary}`);
+      assert.equal(info.cards, 30, `全部页应显示 30 张技能卡，实际 ${info.cards}`);
+      const expectCats = [['all', '30'], ['office', '6'], ['dev', '11'], ['visual', '4'], ['study', '8'], ['ops', '1']];
       for (const [k, n] of expectCats) {
         const c = info.cats.find((x) => x.key === k);
         assert(c && c.text.includes(n), `分类 ${k} 计数应含 ${n}，实际: ${JSON.stringify(info.cats)}`);
@@ -809,7 +810,7 @@ async function run() {
       await sleep(300);
       assert.equal(skillSrv.getHits(), 1, '应通过主进程 HTTP 拉取一次 SKILL.md');
       const stored = await h.cdp.eval('window.launcher.skills.list()');
-      assert.equal(stored.bundledCount, 22, '内置技能数仍为 22');
+      assert.equal(stored.bundledCount, 30, '内置技能数仍为 30');
       assert.equal(stored.importedCount, 1, `导入后 importedCount 应为 1，实际 ${stored.importedCount}`);
       const imp = stored.skills.find((s) => s.imported);
       assert(imp && imp.name.includes('imported-visual-skill') && imp.category === 'visual', `导入技能分类/名称不符: ${JSON.stringify(imp)}`);
@@ -845,7 +846,7 @@ async function run() {
       })()`);
       assert(menuInfo.exists, '聊天技能菜单应出现导入的技能');
       assert.equal(menuInfo.badge, '导入');
-      assert(menuInfo.lib.includes('已安装 23 个'), `技能库入口应更新为 23 个，实际: ${menuInfo.lib}`);
+      assert(menuInfo.lib.includes('已安装 31 个'), `技能库入口应更新为 31 个，实际: ${menuInfo.lib}`);
       await h.cdp.shot(path.join(SHOTS, '07-skill-menu-imported.png'));
       await h.click(`.am-item[data-agent=${JSON.stringify(imp.id)}]`);
       await sleep(250);

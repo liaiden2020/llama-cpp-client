@@ -94,7 +94,7 @@ function createSkillStore(options = {}) {
       res = await fetchImpl(rawUrl, {
         signal: ac.signal,
         redirect: 'follow',
-        headers: { 'User-Agent': 'LlamaLauncher-SkillImporter/3.5', Accept: 'text/plain, text/markdown, */*' }
+        headers: { 'User-Agent': 'LlamaLauncher-SkillImporter/3.6', Accept: 'text/plain, text/markdown, */*' }
       });
     } catch (err) {
       clearTimeout(timer);

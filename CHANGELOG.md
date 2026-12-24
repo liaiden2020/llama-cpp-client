@@ -3,6 +3,31 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.6.0] — 2026-12-25
+
+**「学习与创作」技能库补齐、模型加载/预热体验与质量中性性能优化**
+
+### 新增：学习与创作 8 个权威技能
+
+- `catalog.js` 新增 `study` 分类（学习与创作）与 8 个技能：学习教练（mattpocock/skills）、批判性思维与证据评估 / 文献综述与论文精读（K-Dense-AI/scientific-agent-skills）、文章成稿打磨（mattpocock/skills）、中文写作润色（op7418/Humanizer-zh）、商业文案写作（coreyhaines31/marketingskills）、剧本结构诊断 / 剧本对白打磨（jtydhr88/screenwriting-skills）；均为 MIT，原始 SKILL.md 留档 `qa-results/v3.6/skills-research/`。
+- 内置技能 22 → 30，聊天技能菜单 35 → 43 项（通用助手 + 6 分类分组），技能徽标 30；技能库分类计数 `study=8`。
+
+### 新增：加载/预热体验与性能防护（不降质）
+
+- **根因**：Q4_K_M 主权重 32.76 GiB + mmproj 0.84 GB 在 SATA SSD（500–560 MB/s）冷读、加载后系统空闲内存仅 1.2–2 GB，隔离实测加载 67s（历史 45–100s 正常）；tok/s 波动来自首轮冷 prefill、思考/正文速度差、上下文长度、后台内存压力与线程超核心假高。
+- **分阶段等待**：聊天发送前若模型未加载先 `POST /models/load` 并轮询，气泡显示「正在加载模型…」（已等待秒数、45–100 秒估计、后台大内存程序提醒）→「正在预热模型…」（约 3–10 秒、说明不改变模型/采样/上下文），可点停止立即中断且不发对话请求。
+- **一次性聊天式预热**：同 system prompt + 283 字普通中文材料，`POST /v1/chat/completions`（`max_tokens=1`、`temperature=0`、`top_k=1`、`cache_prompt=true`、`stream:false`、header `X-Launcher-Warmup: 1`），每模型每会话一次，多入口共享请求，失败不阻塞聊天。真实隔离 19931 复验：预热 `prompt_n=247` / 43.91 prompt tok/s；紧随首条对话 `prompt_n=34`、`cache_n=57`、`prompt_ms=939`、`predicted_tps=22.29`，中文正文正常。
+- **性能元信息**：新增「加载 Xs」「预热 Xs」；首字与 tok/s 只统计真实推理阶段。
+- **线程防护**：主进程探测物理核心数（本机 8 核）；运行参数中线程数超过物理核心时警示并拦截保存；运行参数抽屉显示模型体积/显存/内存/物理核心参考，模型体积 > 0.9× 内存时提示冷加载耗时与后台程序影响。
+- **拒绝的降质方案**：`--load-mode none`（斜杠退化）、`--threads 12/16`（退化假高）、`--fit-target 512`、`--mmproj-device none`、`--lazy-mode off`、降量化/缩上下文/降采样。
+
+### 验证与打包
+
+- 单测：`test-v35-skills.js` 9/9、`test-chat-core.js` 33、`test-thinking-v32.js` 16、`test-v35-recovery.js` 8、`test-agent-core.js` 通过。
+- E2E：`test-e2e-v36.js` 7/7；既有回归 `test-e2e-v35.js` 10/10、`test-e2e-v33-chat.js` 10/10、`test-e2e-v34-agents.js` 14/14。
+- 安装包：`LlamaLauncher-Setup-3.6.0.exe`，145,290,384 字节，SHA256 `B0608DAA31B71077F02D9199A63B035FB6BB9489A2E960AEAC3D9690E75C672E`；源码隔离冒烟与独立目录安装版隔离冒烟均 PASS（`version=3.6.0`、`isPackaged=true`、真实 settings 与模型零污染）。
+- 详见 `launcher/docs/v3.6-性能优化与学习创作技能库方案.md` 与 `launcher/docs/v3.6-验收记录.md`。
+
 ## [v3.5.0] — 2026-12-25
 
 **思考退化 / 耗尽输出上限自动保护重试、停止生成强化与聊天技能库（22 个权威技能 + 分类 + 导入）**

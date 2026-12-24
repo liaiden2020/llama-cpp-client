@@ -121,6 +121,7 @@
     btnRpClose: $('btnRpClose'),
     btnRpCancel: $('btnRpCancel'),
     rpModelHint: $('rpModelHint'),
+    rpPerfNote: $('rpPerfNote'),
     btnRpPresetFast: $('btnRpPresetFast'),
     btnRpPresetDeep: $('btnRpPresetDeep'),
     rpCtx: $('rpCtx'),
@@ -130,6 +131,7 @@
     rpFlashAttn: $('rpFlashAttn'),
     rpKvCacheType: $('rpKvCacheType'),
     rpThreads: $('rpThreads'),
+    rpThreadsTip: $('rpThreadsTip'),
     rpTemp: $('rpTemp'),
     rpTempVal: $('rpTempVal'),
     rpTopP: $('rpTopP'),
@@ -356,6 +358,11 @@
   let currentView = 'chat';
   let selectedModel = '';
   let stream = null; // { convId, msg, controller, meter, startedAt, appendPrefixTokens }
+  // v3.6：质量中性性能优化——模型加载后一次性长 prefill 预热（不污染对话与 KV 缓存）
+  const warmedModels = new Set();
+  const warmupInFlight = new Map(); // modelId -> Promise<void>
+  const modelLoadTrackers = new Map(); // modelId -> token（避免重复后台等待）
+  let streamWaitTicker = 0;
   // v3.2 T1-3：上下文上限缓存（服务就绪 / 模型切换 / 保存运行参数后刷新）与草稿 debounce 定时器
   let ctxLimitInfo = null; // { key, limit, nativeCtx, source, modelId, at }
   let ctxLimitSeq = 0;
@@ -2758,6 +2765,256 @@
     startModelPollingIfNeeded();
   }
 
+  // ------------------------------------------------------------------
+  // v3.6：模型加载等待提示 + 一次性长 prefill 预热（质量中性，不改模型/采样/上下文）
+  // 依据：qa-results/v3.5/perf/warmup-test.result.json —— 冷首请求 prefill 8.1s/生成 15.1 tps；
+  // 同 system prompt 预热后首请求 prefill 0.68s/生成 21.2 tps；v3.6 真实复验见 qa-results/v3.6/perf/real-chatwarmup-test.json。
+  // ------------------------------------------------------------------
+
+  const WARMUP_TEXT =
+    '这是一个只用于预热的普通文本片段，不构成任何问题或指令。清晨的城市还没有完全醒来，街道两旁的树影被微风轻轻摇动，远处的公交车沿着固定路线缓慢驶过。' +
+    '早餐店的蒸汽从门缝里升起来，早起的行人拿着热饮匆匆走过路口。图书馆的窗户在阳光下变得明亮，管理员把新到的书按编号放回书架，读者在阅览室里翻阅笔记。' +
+    '午后的公园里有人散步，有人坐在长椅上休息，孩子们在草地上追逐。傍晚时分，天空从浅蓝变成灰紫，路灯依次亮起，窗内的灯光连成一片。' +
+    '夜里下起小雨，雨滴打在屋檐和树叶上发出细碎的声音，屋檐下的水洼映出远处的灯光。第二天早晨，空气变得清新，路面微微发亮，人们又开始了一天的生活与工作。';
+
+  function stopStreamWaitTicker() {
+    if (streamWaitTicker) {
+      clearInterval(streamWaitTicker);
+      streamWaitTicker = 0;
+    }
+  }
+
+  function startStreamWaitTicker() {
+    if (streamWaitTicker) return;
+    streamWaitTicker = setInterval(() => {
+      if (!stream || !stream.msg || !stream.msg.stage) {
+        stopStreamWaitTicker();
+        return;
+      }
+      if (!document.hidden) updateStreamingMessageDom();
+    }, 900);
+  }
+
+  function sleepWithSignal(ms, signal) {
+    return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        const e = new Error('已停止等待');
+        e.name = 'AbortError';
+        reject(e);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        const e = new Error('已停止等待');
+        e.name = 'AbortError';
+        reject(e);
+      };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  async function fetchSingleModelStatus(base, modelId, signal) {
+    try {
+      const res = await fetch(base + '/v1/models', { signal, cache: 'no-store' });
+      if (!res.ok) return '';
+      const data = await res.json();
+      const m = (data.data || []).find((x) => x && x.id === modelId);
+      if (!m) return '';
+      const st = m.status && typeof m.status === 'object' ? m.status : {};
+      return st.value || 'unloaded';
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      return '';
+    }
+  }
+
+  async function requestModelLoad(base, modelId, signal) {
+    const res = await fetch(base + '/models/load', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelId }),
+      signal
+    });
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* 非 JSON 响应 */
+    }
+    const errText = data && data.error ? (data.error.message || String(data.error)) : '';
+    if (/already\s*(loaded|loading)/i.test(errText)) return { unsupported: false };
+    // 404/405/501：旧引擎或精简兼容服务没有显式加载端点，退回原有「聊天请求触发加载」路径
+    if (res.status === 404 || res.status === 405 || res.status === 501) return { unsupported: true };
+    if (!res.ok || (data && data.success === false)) {
+      throw new Error(`模型加载请求失败：${errText || `HTTP ${res.status}`}`);
+    }
+    return { unsupported: false };
+  }
+
+  async function pollModelLoaded(base, modelId, signal, timeoutMs = 240000) {
+    const t0 = performance.now();
+    for (;;) {
+      if (signal && signal.aborted) {
+        const e = new Error('已停止等待');
+        e.name = 'AbortError';
+        throw e;
+      }
+      const st = await fetchSingleModelStatus(base, modelId, signal);
+      if (st === 'loaded') return;
+      if (st === 'failed') {
+        throw new Error('模型加载失败：请到「模型」工作区查看日志，或点下方「诊断模型为什么报错」');
+      }
+      if (performance.now() - t0 > timeoutMs) {
+        throw new Error('模型加载等待超时（超过 4 分钟）：请到「模型」工作区查看运行日志，或关闭后台大内存程序后重试');
+      }
+      await sleepWithSignal(700, signal);
+    }
+  }
+
+  /**
+   * 质量中性预热：用同一 system prompt + 约 250 tokens 普通文本走一次 /v1/chat/completions（max_tokens=1 后丢弃）。
+   * cache_prompt=true 让引擎复用系统提示的 KV 前缀（后续真实请求命中前缀缓存，首字更快）；
+   * 不修改权重、采样、上下文或思考设置。同一模型本次会话只预热一次；多个入口共享同一个 in-flight Promise。
+   */
+  function warmModel(base, modelId, signal, warmOpts) {
+    if (warmedModels.has(modelId)) return Promise.resolve();
+    let p = warmupInFlight.get(modelId);
+    if (!p) {
+      const opts = warmOpts || {};
+      const messages = [];
+      if (opts.systemPrompt) messages.push({ role: 'system', content: String(opts.systemPrompt) });
+      messages.push({ role: 'user', content: WARMUP_TEXT });
+      const wb = {
+        model: modelId,
+        messages,
+        stream: false,
+        max_tokens: 1,
+        temperature: 0,
+        top_k: 1,
+        cache_prompt: true
+      };
+      if (opts.chatTemplateKwargs) wb.chat_template_kwargs = { ...opts.chatTemplateKwargs };
+      if (opts.reasoningEffort) wb.reasoning_effort = opts.reasoningEffort;
+      const wc = new AbortController();
+      const timer = setTimeout(() => {
+        try {
+          wc.abort();
+        } catch {
+          /* 忽略 */
+        }
+      }, 20000);
+      p = fetch(base + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Launcher-Warmup': '1' },
+        body: JSON.stringify(wb),
+        signal: wc.signal
+      })
+        .then((res) => res.text().catch(() => ''))
+        .catch(() => '')
+        .finally(() => {
+          clearTimeout(timer);
+          warmedModels.add(modelId);
+          warmupInFlight.delete(modelId);
+        });
+      warmupInFlight.set(modelId, p);
+    }
+    if (!signal) return p;
+    if (signal.aborted) {
+      const e = new Error('已停止等待');
+      e.name = 'AbortError';
+      return Promise.reject(e);
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        const e = new Error('已停止等待');
+        e.name = 'AbortError';
+        reject(e);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      p.then(resolve, resolve).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  }
+
+  /** 首轮发送前确保模型已加载并完成一次预热；显式呈现加载/预热阶段，支持停止按钮中断等待 */
+  async function ensureModelReadyForChat(base, modelId, msg, controller, warmOpts) {
+    const signal = controller.signal;
+    if (warmedModels.has(modelId)) return;
+    let st = '';
+    try {
+      st = await fetchSingleModelStatus(base, modelId, signal);
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+    }
+    if (st !== 'loaded') {
+      const t0 = performance.now();
+      msg.stage = 'loading';
+      msg.stageStartedAt = Date.now();
+      msg.loadMs = 0;
+      msg.warmMs = 0;
+      startStreamWaitTicker();
+      scheduleStreamRender();
+      if (st !== 'loading') {
+        const loadRes = await requestModelLoad(base, modelId, signal);
+        if (loadRes && loadRes.unsupported) {
+          // 旧引擎/兼容服务：没有 /models/load，沿用聊天请求自身触发加载的行为
+          msg.stage = '';
+          msg.stageStartedAt = 0;
+          stopStreamWaitTicker();
+          return;
+        }
+      }
+      await pollModelLoaded(base, modelId, signal, 240000);
+      msg.loadMs = Math.max(0, Math.round(performance.now() - t0));
+    }
+    if (warmedModels.has(modelId)) {
+      msg.stage = '';
+      msg.stageStartedAt = 0;
+      stopStreamWaitTicker();
+      return;
+    }
+    msg.stage = 'warming';
+    msg.stageStartedAt = Date.now();
+    const warmT0 = performance.now();
+    startStreamWaitTicker();
+    scheduleStreamRender();
+    await warmModel(base, modelId, signal, warmOpts);
+    msg.warmMs = Math.max(0, Math.round(performance.now() - warmT0));
+    msg.stage = '';
+    msg.stageStartedAt = 0;
+    stopStreamWaitTicker();
+  }
+
+  /** 在「模型」工作区显式加载后，后台等待加载完成并自动预热一次（不阻塞 UI） */
+  function trackModelLoadAndWarm(base, modelId) {
+    if (modelLoadTrackers.has(modelId)) return;
+    const token = {};
+    modelLoadTrackers.set(modelId, token);
+    (async () => {
+      try {
+        for (let i = 0; i < 200; i++) {
+          if (modelLoadTrackers.get(modelId) !== token) return;
+          const st = await fetchSingleModelStatus(base, modelId, null);
+          if (st === 'loaded') {
+            if (!warmedModels.has(modelId) && !warmupInFlight.has(modelId)) {
+              await warmModel(base, modelId, null);
+            }
+            return;
+          }
+          if (st === 'failed' || st === 'unloaded') return;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      } catch {
+        /* 后台预热失败不影响模型状态与正常对话 */
+      } finally {
+        if (modelLoadTrackers.get(modelId) === token) modelLoadTrackers.delete(modelId);
+      }
+    })();
+  }
+
   async function modelAction(id, kind) {
     if (modelBusy[id]) return;
     if (service.status !== 'running') {
@@ -2784,7 +3041,15 @@
         const emsg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
         throw new Error(emsg);
       }
-      toast(kind === 'load' ? `已开始加载 ${id}` : `已卸载 ${id}`);
+      if (kind === 'load') {
+        toast(`已开始加载 ${id}`);
+        // v3.6：加载完成后后台预热一次（与首轮对话共享同一 Promise；不改变权重与采样）
+        trackModelLoadAndWarm(base, id);
+      } else {
+        warmedModels.delete(id);
+        modelLoadTrackers.delete(id);
+        toast(`已卸载 ${id}`);
+      }
     } catch (err) {
       toast(`${kind === 'load' ? '加载' : '卸载'}失败：${(err && err.message) || err}`, true);
     } finally {
@@ -3605,7 +3870,7 @@
   // 消息渲染
   // ------------------------------------------------------------------
 
-  const PERF_TITLE = '思考速度 / 正文速度（tok/s） · 首字耗时（正文首个 token；≥15 秒通常含大模型首次冷加载权重耗时） · 思考首字耗时（首个思考 token） · 本轮总耗时';
+  const PERF_TITLE = '思考速度 / 正文速度（tok/s） · 模型加载与一次预热耗时 · 首字耗时（正文首个 token，从加载/预热完成后开始计；≥15 秒通常因首轮长上下文冷 prefill） · 思考首字耗时（首个思考 token） · 本轮耗时';
 
   function round1(v) {
     const n = Number(v);
@@ -3651,9 +3916,11 @@
     const hasContent = !!msg.content || msg.contentTokens > 0;
     const bodyTps = msg.contentTps > 0 ? msg.contentTps : (hasContent && msg.tps > 0 ? msg.tps : null);
     if (bodyTps > 0) segs.push(`正文 ${core.formatTps(bodyTps, msg.contentApprox && msg.contentTps > 0)} tok/s`);
+    if (msg.loadMs >= 1000) segs.push(`加载 ${(Number(msg.loadMs) / 1000).toFixed(1)}s`);
+    if (msg.warmMs >= 500) segs.push(`预热 ${(Number(msg.warmMs) / 1000).toFixed(1)}s`);
     if (msg.ttftMs > 0) {
       const firstAnyMs = Number(msg.thinkingFirstMs) > 0 ? Number(msg.thinkingFirstMs) : Number(msg.ttftMs);
-      segs.push(`首字 ${(Number(msg.ttftMs) / 1000).toFixed(1)}s${firstAnyMs >= 15000 ? '（含模型冷加载）' : ''}`);
+      segs.push(`首字 ${(Number(msg.ttftMs) / 1000).toFixed(1)}s${firstAnyMs >= 15000 ? '（首轮冷 prefill）' : ''}`);
     }
     if (msg.thinkingFirstMs > 0) segs.push(`思考首字 ${(Number(msg.thinkingFirstMs) / 1000).toFixed(1)}s`);
     if (!isStreaming && msg.totalMs > 0) segs.push(`用时 ${(Number(msg.totalMs) / 1000).toFixed(1)}s`);
@@ -3906,7 +4173,7 @@
       }
       main.append(content);
       if (isStreaming && !msg.content && !msg.reasoning) {
-        main.append(buildStreamWaitEl());
+        main.append(buildStreamWaitEl(msg));
       }
     }
 
@@ -4021,13 +4288,41 @@
     updateScrollButton();
   }
 
-  function buildStreamWaitEl() {
+  function streamWaitStageParts(msg) {
+    const stage = msg && msg.stage;
+    if (stage !== 'loading' && stage !== 'warming') return null;
+    const sec = msg.stageStartedAt ? Math.max(0, Math.round((Date.now() - msg.stageStartedAt) / 1000)) : 0;
+    if (stage === 'loading') {
+      return {
+        title: '正在加载模型…',
+        detail: `已等待 ${sec}s · 首次冷加载约 45–100 秒（SSD 冷读），系统缓存较热时约 15–45 秒；加载完成后会自动预热一次再开始回答。加载期间运行游戏或大内存程序会明显拖慢速度。`
+      };
+    }
+    return {
+      title: '正在预热模型…',
+      detail: `模型已就绪，正在预热一次（约 3–10 秒，已等待 ${sec}s）… 预热只发送一次 max_tokens=1 的长文本请求并复用系统提示前缀，不改变模型、采样或上下文，可让首轮回复更快、tok/s 更稳定。`
+    };
+  }
+
+  function applyStreamWaitDynamic(wrap, msg) {
+    if (!wrap) return;
+    const parts = streamWaitStageParts(msg);
+    if (!parts) return;
+    wrap.classList.add('is-stage');
+    const hint = wrap.querySelector('.stream-wait-hint');
+    const detail = wrap.querySelector('.stream-load-hint');
+    if (hint && hint.textContent !== parts.title) hint.textContent = parts.title;
+    if (detail && detail.textContent !== parts.detail) detail.textContent = parts.detail;
+  }
+
+  function buildStreamWaitEl(msg) {
     const wrap = document.createElement('div');
     wrap.className = 'msg-stream-wait';
     wrap.innerHTML = '<span class="stream-wait-hint">正在等待模型响应…</span><span class="stream-load-hint"></span>';
     const hintEl = wrap.querySelector('.stream-load-hint');
     const defaultText = '若大模型尚未载入显存/内存，首次冷加载约需 1–2 分钟；加载完成后后续对话会明显加快。';
     const applyHint = (infoObj) => {
+      if (msg && msg.stage) return;
       let text = defaultText;
       try {
         const mfi = modelFileInfo(selectedModel);
@@ -4040,10 +4335,14 @@
       } catch (_) {}
       if (hintEl && hintEl.isConnected) hintEl.textContent = text;
     };
-    if (hintEl) hintEl.textContent = defaultText;
-    applyHint(info);
-    if (window.launcher && typeof window.launcher.info === 'function') {
-      window.launcher.info().then((fresh) => applyHint(fresh)).catch(() => {});
+    if (streamWaitStageParts(msg)) {
+      applyStreamWaitDynamic(wrap, msg);
+    } else {
+      if (hintEl) hintEl.textContent = defaultText;
+      applyHint(info);
+      if (window.launcher && typeof window.launcher.info === 'function') {
+        window.launcher.info().then((fresh) => applyHint(fresh)).catch(() => {});
+      }
     }
     return wrap;
   }
@@ -4096,7 +4395,9 @@
     if (msg.content || msg.reasoning) {
       if (existingWait) existingWait.remove();
     } else if (!existingWait && content && content.parentNode) {
-      content.parentNode.insertBefore(buildStreamWaitEl(), content.nextSibling);
+      content.parentNode.insertBefore(buildStreamWaitEl(msg), content.nextSibling);
+    } else if (existingWait) {
+      applyStreamWaitDynamic(existingWait, msg);
     }
     if (stick) scrollMessagesToBottom();
   }
@@ -4443,6 +4744,10 @@
     msg.ttftMs = 0;
     msg.totalMs = 0;
     msg.timingsDegraded = false;
+    msg.stage = '';
+    msg.stageStartedAt = 0;
+    msg.loadMs = 0;
+    msg.warmMs = 0;
     if (!isAppend) {
       msg.content = '';
       msg.reasoning = '';
@@ -4548,7 +4853,37 @@
     const baseBody = body;
     let finalTimings = null;
     let autoRecoverReason = '';
+    // v3.6：首轮发送前显式等待模型加载并做一次性预热；阶段在消息气泡内实时展示，可点「停止」中断
+    let prepOk = true;
     try {
+      const warmSys = (baseBody.messages || []).find((m) => m && m.role === 'system');
+      await ensureModelReadyForChat(base, baseBody.model, msg, controller, {
+        systemPrompt: warmSys ? String(warmSys.content || '') : '',
+        chatTemplateKwargs: baseBody.chat_template_kwargs || null,
+        reasoningEffort: baseBody.reasoning_effort || ''
+      });
+      if (msg.stopped) prepOk = false;
+      else if ((msg.loadMs || 0) > 0 || (msg.warmMs || 0) > 0) {
+        // 加载/预热不计入生成速度与首字延迟，统计只反映真实推理阶段
+        meter = core.createSpeedMeter();
+        startedAt = performance.now();
+        stream.meter = meter;
+        stream.startedAt = startedAt;
+      }
+    } catch (err) {
+      prepOk = false;
+      if (err && err.name === 'AbortError') msg.stopped = true;
+      else msg.error = (err && err.message) || String(err);
+    }
+    if (!prepOk) {
+      msg.stage = '';
+      msg.stageStartedAt = 0;
+      stopStreamWaitTicker();
+    }
+    try {
+      if (!prepOk) {
+        // 加载/预热阶段失败或被用户停止：跳过生成，直接进入收尾
+      } else
       // v3.5：最多尝试 2 次。第 1 次按用户/智能体档位请求；
       // 若检测到思考退化重复或思考耗尽输出上限且没有正文，则自动关闭思考重试一次。
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -4718,6 +5053,9 @@
         }
       }
     } finally {
+      stopStreamWaitTicker();
+      msg.stage = '';
+      msg.stageStartedAt = 0;
       cancelStreamRenderTimer();
       const endPhase = meter.snapshot().phase;
       const interrupted = !!(msg.stopped || msg.error) && endPhase === 'reasoning';
@@ -8403,6 +8741,48 @@
     if (els.rpRepeatPenaltyVal) els.rpRepeatPenaltyVal.textContent = fmt(els.rpRepeatPenalty, 1.05).toFixed(2);
   }
 
+  function updateRpThreadsTip() {
+    const el = els.rpThreadsTip;
+    if (!el) return;
+    const cores = hardwareInfo && Number(hardwareInfo.physicalCores);
+    const raw = els.rpThreads ? String(els.rpThreads.value).trim() : '';
+    const n = Number(raw);
+    if (raw !== '' && raw !== '-1' && Number.isFinite(n) && cores > 0 && n > cores) {
+      el.textContent = `⚠ ${n} 线程超过本机物理核心 ${cores} 核：A/B 实测会抢占资源并导致输出异常/降质，请改回 -1（自动）或不超过 ${cores}。`;
+      el.classList.add('is-warn');
+      return;
+    }
+    el.textContent = `推荐保持 -1（自动${cores > 0 ? `按物理核心 ${cores} 核` : '按物理核心'}分配）。实测线程数超过物理核心数会抢占资源并引发输出异常/降质，不建议手动调高。`;
+    el.classList.remove('is-warn');
+  }
+
+  function updateRpPerfNote() {
+    const el = els.rpPerfNote;
+    if (!el) return;
+    const mi = getRpModelInfo();
+    const mfi = modelFileInfo(mi.id || selectedModel || '');
+    const gb = (n) => (Number(n) / 1073741824).toFixed(1);
+    const parts = [];
+    if (mfi && Number(mfi.size) > 0) parts.push(`参考模型体积 ${gb(mfi.size)}GB`);
+    const hw = hardwareInfo;
+    if (hw) {
+      if (Number(hw.vramTotalMiB) > 0) parts.push(`显存 ${(Number(hw.vramTotalMiB) / 1024).toFixed(0)}GB（空闲 ${(Number(hw.vramFreeMiB || 0) / 1024).toFixed(1)}GB）`);
+      if (Number(hw.ramTotalBytes) > 0) parts.push(`内存 ${gb(hw.ramTotalBytes)}GB`);
+      if (Number(hw.physicalCores) > 0) parts.push(`CPU 物理核心 ${Number(hw.physicalCores)} 核`);
+    }
+    if (!parts.length) {
+      el.hidden = true;
+      return;
+    }
+    let body = '模型加载耗时主要取决于模型体积与硬盘读取速度；生成速度会受显存容量、内存余量与后台程序影响。';
+    if (mfi && Number(mfi.size) > 0 && hw && Number(hw.ramTotalBytes) > 0 && Number(mfi.size) > Number(hw.ramTotalBytes) * 0.9) {
+      body =
+        '模型体积接近或超过物理内存：无法整块常驻显存/内存，部分权重会按需从硬盘读取，因此首次加载约 45–100 秒、生成 tok/s 会随磁盘缓存与后台程序波动，这是硬件容量限制而不是 CPU/GPU 算力不足。建议保持默认 mmap / lazy auto / Flash Attention on / 8 线程；聊天时关闭游戏或大内存程序。';
+    }
+    el.hidden = false;
+    el.textContent = `本机参考：${parts.join(' · ')}。${body}`;
+  }
+
   function fillRpForm(s) {
     const src = s || {};
     if (els.rpCtx) els.rpCtx.value = String(src.ctxSize != null ? src.ctxSize : 16384);
@@ -8420,6 +8800,7 @@
     runParamsDraft = { ...src };
     syncRpLiveLabels();
     syncCtxChips();
+    updateRpThreadsTip();
     updateRpSaveLabel();
   }
 
@@ -8479,6 +8860,10 @@
     if (!['f16', 'q8_0', 'q4_0'].includes(kvCacheType)) return fail('KV 缓存精度仅支持 f16 / q8_0 / q4_0');
     const threads = intIn(val(els.rpThreads) || '-1', 1, 128, true);
     if (threads === null) return fail('CPU 线程数需为 -1（自动）或 1–128');
+    const hwCores = hardwareInfo && Number(hardwareInfo.physicalCores);
+    if (threads > 0 && hwCores > 0 && threads > hwCores) {
+      return fail(`CPU 线程数 ${threads} 超过本机物理核心数 ${hwCores}：A/B 实测会导致输出异常/降质，请改为 -1（自动）或不超过 ${hwCores}`);
+    }
     const temperature = floatIn(val(els.rpTemp), 0, 2);
     if (temperature === null) return fail('温度需在 0–2 之间');
     const topP = floatIn(val(els.rpTopP), 0.01, 1);
@@ -8551,6 +8936,11 @@
       els.rpThinkingHint.textContent = `参考模型：${prof.note || '按模板默认'}；只影响新会话，保存后无需重启。`;
     }
     fillRpForm(info.settings || {});
+    updateRpPerfNote();
+    ensureHardwareLoaded().then(() => {
+      updateRpPerfNote();
+      updateRpThreadsTip();
+    }).catch(() => {});
     setRpStatus('', false);
     els.runParamsScrim.hidden = false;
     els.runParamsDrawer.hidden = false;
@@ -9251,9 +9641,13 @@
       }
       els.runParamsDrawer.addEventListener('input', (e) => {
         if ([els.rpTemp, els.rpTopP, els.rpRepeatPenalty].includes(e.target)) syncRpLiveLabels();
+        if (e.target === els.rpThreads) updateRpThreadsTip();
         updateRpSaveLabel();
       });
-      els.runParamsDrawer.addEventListener('change', () => updateRpSaveLabel());
+      els.runParamsDrawer.addEventListener('change', (e) => {
+        if (e.target === els.rpThreads) updateRpThreadsTip();
+        updateRpSaveLabel();
+      });
     }
 
     // 设置抽屉新增字段（采样保存即时生效不重启；GPU 自定义层数精确控制）

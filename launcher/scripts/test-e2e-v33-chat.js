@@ -99,6 +99,7 @@ function startMockServer(port, state) {
       return;
     }
     if (req.method === 'POST' && u.pathname === '/v1/chat/completions') {
+    if (req.headers && req.headers['x-launcher-warmup'] === '1') { req.resume(); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }] })); return; }
       let raw = '';
       req.on('data', (c) => { raw += c; });
       req.on('end', async () => {
@@ -360,7 +361,7 @@ class Harness {
           try {
             const url = typeof input === 'string' ? input : (input && input.url) || '';
             const b = init && typeof init.body === 'string' ? init.body : null;
-            if (/\\/v1\\/chat\\/completions/.test(url) && b) window.__reqBodies.push(JSON.parse(b));
+            if (/\\/v1\\/chat\\/completions/.test(url) && b && !(init && init.headers && (init.headers['X-Launcher-Warmup'] === '1' || init.headers['x-launcher-warmup'] === '1'))) window.__reqBodies.push(JSON.parse(b));
           } catch {}
           return window.__origFetchForThinking(input, init);
         };

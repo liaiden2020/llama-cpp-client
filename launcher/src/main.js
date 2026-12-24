@@ -573,11 +573,30 @@ let hwCache = null;
 let hwCacheAt = 0;
 let archCache = { key: '', set: null };
 
+/** 查询 CPU 物理核心数（Windows 用 CIM；失败时回退到逻辑核数的一半）。仅用于性能提示与线程数校验。 */
+function detectPhysicalCores(cpus) {
+  const logical = Math.max(1, (cpus && cpus.length) || 1);
+  if (process.platform !== 'win32') return Promise.resolve(logical);
+  return new Promise((resolve) => {
+    try {
+      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const cmd = '(Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfCores -Sum).Sum';
+      execFile(ps, ['-NoProfile', '-NonInteractive', '-Command', cmd], { windowsHide: true, timeout: 4000 }, (err, stdout) => {
+        const n = parseInt(String(stdout || '').trim(), 10);
+        resolve(!err && Number.isInteger(n) && n >= 1 && n <= logical ? n : Math.max(1, Math.ceil(logical / 2)));
+      });
+    } catch {
+      resolve(Math.max(1, Math.ceil(logical / 2)));
+    }
+  });
+}
+
 async function probeHardware(force = false) {
   if (!force && hwCache && Date.now() - hwCacheAt < 60000) return hwCache;
   const ramTotalBytes = os.totalmem();
   const cpus = os.cpus() || [];
   const cpuName = cpus.length && cpus[0] ? cpus[0].model.trim() : '';
+  const physicalCores = await detectPhysicalCores(cpus);
   let gpuName = '';
   let gpuBackend = '';
   let vramTotalMiB = 0;
@@ -613,7 +632,10 @@ async function probeHardware(force = false) {
     }
   }
 
-  hwCache = { gpuName, gpuBackend, vramTotalMiB, vramFreeMiB, ramTotalBytes, cpuName, devices };
+  hwCache = {
+    gpuName, gpuBackend, vramTotalMiB, vramFreeMiB, ramTotalBytes, cpuName,
+    physicalCores, logicalCores: cpus.length, devices
+  };
   hwCacheAt = Date.now();
   return hwCache;
 }

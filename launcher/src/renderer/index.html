@@ -657,7 +657,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.5.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.6.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -838,7 +838,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.5.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.6.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
@@ -945,6 +945,7 @@
           </button>
         </div>
         <div class="rp-preset-tip">预设只会填入下方表单，确认无误后点击底部「保存」才生效。</div>
+        <div class="rp-budget-note" id="rpPerfNote" hidden></div>
 
         <section class="rp-section">
           <div class="rp-sec-head"><h3>上下文与显存</h3><span class="rp-sec-badge">改动需重启服务</span></div>
@@ -1017,6 +1018,7 @@
             <div class="rp-field rp-adv-inner">
               <label class="rp-label" for="rpThreads">生成线程数（-t，-1 为自动）</label>
               <input class="input mono" id="rpThreads" type="number" min="-1" max="128" step="1" />
+              <div class="rp-tip" id="rpThreadsTip">推荐保持 -1（自动按物理核心数分配）。实测线程数超过物理核心数会抢占资源并引发输出异常/降质，不建议手动调高。</div>
             </div>
           </details>
         </section>
