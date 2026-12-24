@@ -20,6 +20,7 @@ const net = require('net');
 const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const APP_VERSION = require(path.join(ROOT, 'package.json')).version;
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
 const REAL_MODELS_DIR = 'D:\\AISHEN\\Model';
 
@@ -710,9 +711,9 @@ async function suiteAgents(h) {
     return `空态提示正常（${emptyTitle}），切类目自动清搜索词，搜索「审查」精确命中 ${filtered.join(',')}`;
   });
 
-  await h.test('A7-版本号显示为 v3.1.3', async () => {
+  await h.test(`A7-版本号显示为 v${APP_VERSION}`, async () => {
     const v = await c.eval(`document.getElementById('aboutVersion').textContent.trim()`);
-    assert(v.includes('3.1.3'), `版本号不是 v3.1.3: ${v}`);
+    assert(v.includes(APP_VERSION), `版本号不是 v${APP_VERSION}: ${v}`);
     // 页面副标题不折出孤字（智能体页 + 模型页）
     for (const [viewSel, navId] of [['#viewAgents', '#navAgents'], ['#viewModels', '#navModels']]) {
       await h.clickSelector(navId);
@@ -1376,7 +1377,7 @@ async function suiteRealModel(h) {
   const allSuites = ['agents', 'ime', 'doctor', 'hf', 'realmodel'];
   const targets = suiteArg === 'all' ? allSuites : suiteArg.split(',').map((s) => s.trim()).filter(Boolean);
 
-  const summary = { version: '3.1.3-reg', startedAt: new Date().toISOString(), suites: [], totalPass: 0, totalFail: 0 };
+  const summary = { version: `${APP_VERSION}-reg`, startedAt: new Date().toISOString(), suites: [], totalPass: 0, totalFail: 0 };
   for (const name of targets) {
     const runnerMap = { agents: suiteAgents, ime: suiteIme, doctor: suiteDoctor, hf: suiteHf, realmodel: suiteRealModel };
     const fn = runnerMap[name];

@@ -4,14 +4,14 @@
 
 本地优先 · 数据不出本机 · 一键启动 · 对话 / 智能体 / 提示词工坊 / 模型体检 / 在线模型库
 
-[![Release](https://img.shields.io/badge/release-v3.1.3-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3)
+[![Release](https://img.shields.io/badge/release-v3.2.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4b5563?style=flat-square)](#安装与快速开始)
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新版本 v3.1.3 已发布**：推理提速参数、上下文解锁（4K–64K / 跟随模型原生）、运行参数抽屉、内置智能体调优与 AI 提示词优化、提示词工坊（先问 3 题再出专业提示词）。  
-> 安装包下载：[Releases · v3.1.3](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3)  
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.1.3 测试报告：[QA测试报告-v3.1.3.md](launcher/docs/QA测试报告-v3.1.3.md)
+> **最新版本 v3.2.0 已发布**：思考强度四档 + 跟随（GGUF 模板能力画像）、思考/正文实时分段速度、上下文用量条与 80%/95% 预警、HF 预览弹窗放大/拖拽/尺寸持久化、底栏与消息元信息统一布局。  
+> 安装包下载：[Releases · v3.2.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)  
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.2.0 测试报告：[QA测试报告-v3.2.0.md](launcher/docs/QA测试报告-v3.2.0.md) ｜ v3.1.3 测试报告：[QA测试报告-v3.1.3.md](launcher/docs/QA测试报告-v3.1.3.md)
 
 ---
 
@@ -115,19 +115,21 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 打开 [Releases · v3.1.3](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3)，下载 **`LlamaLauncher-Setup-3.1.3.exe`**。
+1. 打开 [Releases · v3.2.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)，下载 **`LlamaLauncher-Setup-3.2.0.exe`**。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线模型库**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载到 GPU」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，顶部选择模型和智能体，发送消息即可。
 
-**v3.1.3 安装包校验**
+**v3.2.0 安装包校验**
 
-- 文件名：`LlamaLauncher-Setup-3.1.3.exe`
-- 大小：138.5 MB（`145,239,332` 字节）
-- SHA256：`33923C25E4AC7F985C6B94B496C3D147F06F0E4056905CD2B53E4C004915C7F8`
-- 静默安装：`LlamaLauncher-Setup-3.1.3.exe /S`（当前为 oneClick 模式，不支持 `/D` 自定义目录）
+- 文件名：`LlamaLauncher-Setup-3.2.0.exe`
+- 大小：138.5 MB（`145,258,783` 字节）
+- SHA256：`4E7DDC1EA7BFC91BC6DA864D01772008A371E6595F35EFF1E3E887B74FBC4243`（与 Release 附件 `SHA256SUMS.txt` 一致）
+- 静默安装：`LlamaLauncher-Setup-3.2.0.exe /S`（当前为 oneClick 模式，不支持 `/D` 自定义目录）
 - 覆盖升级：直接运行新版安装包即可，**不需要卸载**，保留你的设置、会话和模型目录配置（卸载默认也不删除用户数据）。
+- 安装与验证：`/S` 静默覆盖安装 exit 0；安装后版本 `3.2.0.0`，内置 `llama.exe` 与仓库根哈希一致；安装版隔离冒烟 PASS（临时 userData、随机端口、`isPackaged=true`、关于面板 `v3.2.0`、用户配置与模型零污染）。
+- 历史版本校验：v3.1.3 安装包（`145,239,332` 字节，SHA256 `33923C25E4AC7F985C6B94B496C3D147F06F0E4056905CD2B53E4C004915C7F8`）可在其 GitHub Release 页面下载核对。
 
 ### 系统要求
 
@@ -215,6 +217,7 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
+| **v3.2.0**（已发布） | 2026-12-24 | 思考强度四档 + 跟随（`thinkingLevel`、GGUF 模板能力画像、400 降级标注）；思考/正文分段实时 tok/s 与 `timings_per_token`；上下文用量条（`ctxBaseline`、usage 校准、80%/95% 预警、四段 tooltip）；HF 预览弹窗放大/拖拽/最大化/尺寸持久化；底栏与消息元信息统一布局（宽屏单行、窄屏两行、警告条不隐藏不截断）；18/18 回归套件通过；安装包已完成静默覆盖安装与安装版冒烟 |
 | **v3.1.3** | 2026-12-24 | 推理提速（单槽 16K、Flash Attention、透传采样与思考开关）；上下文解锁（4K–64K / 模型原生 / 0=原生）；运行参数抽屉 + 极速秒回/深度思考预设；内置智能体调优与恢复默认；AI 优化提示词（离线五段 + 在线润色 + 预览采用/放弃）；提示词工坊（6 领域、先问 3 题再出专业提示词，画面/笑话等）；模型医生架构识别修复；冷加载与内存换页提示；截断提示与续写；11 个缺陷闭环 |
 | v3.1.2 | 2026-12-23 | 模型医生（免服务体检 + 架构/日志诊断）、模型猎手、Hugging Face 在线模型库与下载（镜像/代理/Token、预检、断点续传）；智能体类目重构；输入法 Enter 守卫；模型中心与下载面板修复 |
 | v3.1.1 | 2026-12-23 | 界面配色与降噪（石墨 / 冷雾白 / 青瓷 / 月白）；智能体页左侧点击定位不跳对话 |
@@ -222,6 +225,8 @@
 | v3.0.0 | 2026-12-23 | 三工作区（对话 / 模型 / 智能体）；模型加载卸载；内置 + 自定义智能体系统；导出 Markdown |
 | v2.0.0 | 2026-12-23 | 内嵌聊天客户端 + 设置抽屉 |
 | v1.0.0 | 2026-12-23 | 首个可用版本：llama.cpp b13605 Vulkan x64 一键启动桌面客户端 |
+
+**v3.2.0 测试与质量摘要**：T1-6 全量回归 18/18 套件通过（0 失败）；隔离冒烟 PASS；模块单测 105 项断言通过 + 正式契约单测 7/7；专项 E2E 95/95（T1 系列 46 + v3.1.2 兼容 26 + v3.1.3 兼容 23）；真实 Qwen4 隔离 19931 同日留档（思考五档 8/8、分段速度 2/2、上下文 6/6）；`LlamaLauncher-Setup-3.2.0.exe` 已构建并通过 `/S` 静默覆盖安装与安装版隔离冒烟（版本 3.2.0、`isPackaged=true`、内置 llama 哈希一致）；用户真实配置与模型零污染。详见 [QA 测试报告 v3.2.0](launcher/docs/QA测试报告-v3.2.0.md)。
 
 **v3.1.3 测试与质量摘要**：正式用例 28/28 通过；纯函数与模块单测 71 项断言全部通过；界面回归 9/9、聊天与提示词 11/11、智能体持久化 3/3、真实进程参数 3/3、真实 32.8GB 模型 3/3；旧版兼容回归 18/18、在线下载回归 8/8；终版安装包静默覆盖安装与用户数据零污染验证 10/10 通过。详见 [QA 测试报告 v3.1.3](launcher/docs/QA测试报告-v3.1.3.md)。
 
@@ -275,7 +280,7 @@ $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 npm run dist
 
 # 4. 静默安装（默认装到当前用户目录，不卸载旧版即可覆盖；oneClick 模式不支持 /D）
-dist\LlamaLauncher-Setup-3.1.3.exe /S
+dist\LlamaLauncher-Setup-<version>.exe /S
 ```
 
 > `npm run dist` 等价于 `node scripts/build.js`：同步 `vendor/llama` → `electron-builder --dir` 解包 → NSIS 安装包 → 生成 `SHA256SUMS.txt`。  
@@ -288,11 +293,21 @@ cd launcher
 
 # 纯函数与模块单测
 node scripts\test-unit-formal-v313.js   # v3.1.3 正式契约单测（7 组）
-node scripts\test-prompt-studio.js      # 提示词工坊
-node scripts\test-chat-core.js          # SSE 解析 / Markdown 渲染
-node scripts\test-agent-core.js         # 智能体核心 / 附件 / 导出
-node scripts\test-hf-service.js         # HF 下载 / 预检 / 续传
-node scripts\test-model-doctor.js       # 模型医生
+node scripts\test-thinking-v32.js       # v3.2 思考模板画像 / 档位 / 请求字段（16 项）
+node scripts\test-prompt-studio.js      # 提示词工坊（12 项）
+node scripts\test-chat-core.js          # SSE 解析 / Markdown / 分段速度 / 上下文估算（33 项）
+node scripts\test-agent-core.js         # 智能体核心 / 附件 / 导出（19 项）
+node scripts\test-hf-service.js         # HF 下载 / 预检 / 续传（13 项）
+node scripts\test-model-doctor.js       # 模型医生（12 项）
+
+# v3.2 隔离冒烟与全量回归（临时 userData + 随机端口，不触碰真实配置 / 9931）
+node scripts\test-smoke-isolated-v32.js
+node scripts\run-v32-regression.js      # 18 套件，产物 qa-results\v3.2\t1-6\
+node scripts\test-e2e-thinking-v32.js   # T1-1 思考四档 Mock E2E（10 项）
+node scripts\test-e2e-speed-v32.js      # T1-2 分段速度 Mock E2E（7 项）
+node scripts\test-e2e-context-v32.js    # T1-3 上下文用量条 Mock E2E（9 项）
+node scripts\test-e2e-repo-modal-v32.js # T1-4 预览弹窗 Mock E2E（11 项）
+node scripts\test-e2e-layout-v32.js     # T1-5 底栏布局 Mock E2E（9 项）
 
 # Electron 真实界面端到端（CDP + Mock OpenAI / 真实 llama.exe）
 node scripts\test-e2e-v313.js ui               # 界面、抽屉、工坊、像素回归
@@ -311,6 +326,8 @@ node scripts\bench-perf-v313.js
 ### 进一步文档
 
 - 开发与架构说明：[launcher/README.md](launcher/README.md)
+- v3.2 功能完善任务清单与验收记录：[launcher/docs/v3.2-功能完善任务清单.md](launcher/docs/v3.2-功能完善任务清单.md)
+- v3.2 QA 测试报告：[launcher/docs/QA测试报告-v3.2.0.md](launcher/docs/QA测试报告-v3.2.0.md)
 - v3.1.3 四方协同与提示词共创方案：[launcher/docs/v3.1.3-推理提速与参数调节及提示词工坊方案.md](launcher/docs/v3.1.3-推理提速与参数调节及提示词工坊方案.md)
 - v3.1.3 QA 测试报告：[launcher/docs/QA测试报告-v3.1.3.md](launcher/docs/QA测试报告-v3.1.3.md)
 - 历史方案与测试报告：[launcher/docs/](launcher/docs/)

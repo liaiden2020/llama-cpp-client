@@ -286,7 +286,27 @@
                     </div>
                   </div>
                   <div class="composer-foot">
-                    <span id="composerHint">本地推理 · 对话仅保存在本机</span>
+                    <span id="composerHint" class="composer-hint">本地推理 · 对话仅保存在本机</span>
+                    <div class="composer-foot-tools">
+                      <div class="thinking-switch" id="thinkingSwitch">
+                        <span class="thinking-label">思考</span>
+                        <div class="thinking-seg" id="thinkingSeg" role="group" aria-label="思考强度">
+                          <button type="button" class="thinking-opt is-active" data-level="auto" aria-pressed="true" title="跟随全局默认（默认跟随模型模板）">跟随</button>
+                          <button type="button" class="thinking-opt" data-level="off" aria-pressed="false" title="不思考：关闭思考，直接输出正文">不思考</button>
+                          <button type="button" class="thinking-opt" data-level="low" aria-pressed="false" title="低：较短的思考">低</button>
+                          <button type="button" class="thinking-opt" data-level="medium" aria-pressed="false" title="中：适中的思考">中</button>
+                          <button type="button" class="thinking-opt" data-level="high" aria-pressed="false" title="高：更充分的思考">高</button>
+                        </div>
+                        <button type="button" class="thinking-more" id="btnThinkingMore" aria-label="更多思考设置" aria-haspopup="menu" aria-expanded="false" title="设为全局默认 / 查看模型映射">⋯</button>
+                        <div class="thinking-menu" id="thinkingMenu" role="menu" hidden></div>
+                      </div>
+                      <div class="ctx-meter is-empty" id="ctxMeter" tabindex="0" role="group" aria-label="上下文用量">
+                        <span class="ctx-meter-text mono" id="ctxText">上下文 —</span>
+                        <span class="ctx-meter-bar" aria-hidden="true"><i class="ctx-meter-fill" id="ctxFill"></i></span>
+                      </div>
+                    </div>
+                    <span class="thinking-warn" id="thinkingWarn" tabindex="0" hidden>思考可能占满输出上限</span>
+                    <span class="ctx-warn" id="ctxWarn" hidden></span>
                     <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
                   </div>
                   <div class="suggest-grid" id="suggestGrid"></div>
@@ -532,10 +552,12 @@
               <label class="mini-field"><span>Top K</span><input class="input mono" id="inputAgentTopK" type="number" min="0" max="200" step="1" placeholder="跟随全局" /></label>
               <label class="mini-field"><span>重复惩罚</span><input class="input mono" id="inputAgentRepeatPenalty" type="number" min="0.5" max="2" step="0.05" placeholder="跟随全局" /></label>
               <label class="mini-field"><span>最大回复 tokens</span><input class="input mono" id="inputAgentMaxTokens" type="number" min="0" max="32768" step="1" placeholder="0 或留空" /></label>
-              <label class="mini-field mini-field-wide"><span>思考模式偏好</span><select class="select" id="inputAgentThinking">
+              <label class="mini-field mini-field-wide"><span>思考强度偏好</span><select class="select" id="inputAgentThinking">
                 <option value="">跟随全局</option>
-                <option value="off">关闭思考（直接出正文，最快）</option>
-                <option value="default">启用思考（推理模型深度思考）</option>
+                <option value="off">不思考（直接出正文，最快）</option>
+                <option value="low">低（思考较短）</option>
+                <option value="medium">中（适中的思考）</option>
+                <option value="high">高（更充分的思考）</option>
               </select></label>
             </div>
           </div>
@@ -581,7 +603,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.1.3</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.2.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -762,7 +784,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.1.3</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.2.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
@@ -774,12 +796,18 @@
     <!-- 在线仓库量化版本选择弹窗 -->
     <div class="modal-root" id="repoModal" hidden>
       <div class="modal-scrim" id="repoModalScrim"></div>
-      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="repoModalTitle">
-        <header class="modal-head">
+      <div class="modal modal-lg repo-modal-dialog" id="repoModalDialog" role="dialog" aria-modal="true" aria-labelledby="repoModalTitle">
+        <header class="modal-head repo-modal-head" id="repoModalHead" title="双击标题栏放大 / 还原">
           <h3 class="modal-title" id="repoModalTitle">选择量化版本</h3>
-          <button class="icon-btn" id="btnRepoCloseX" type="button" aria-label="关闭" title="关闭">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
-          </button>
+          <div class="modal-head-actions">
+            <button class="icon-btn modal-max-btn" id="btnRepoMax" type="button" aria-label="放大到近全屏" title="放大到近全屏（双击标题栏切换）" aria-pressed="false">
+              <svg class="ico-expand" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /></svg>
+              <svg class="ico-restore" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /></svg>
+            </button>
+            <button class="icon-btn" id="btnRepoCloseX" type="button" aria-label="关闭" title="关闭">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+            </button>
+          </div>
         </header>
         <div class="modal-body" id="repoModalBody"></div>
         <footer class="modal-foot modal-foot-between">
@@ -789,6 +817,9 @@
             <button class="btn btn-mini is-primary" id="btnRepoDownload" type="button">开始下载</button>
           </div>
         </footer>
+        <button class="modal-resize-handle" id="repoModalResize" type="button" aria-label="拖拽调整弹窗大小（方向键微调，Shift 加速，Home 恢复默认，Enter 放大或还原）" title="拖拽调整大小 · 方向键微调 · Shift 加速 · Home 恢复默认 · Enter 放大/还原">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M6 14L14 6M9.5 14L14 9.5M13 14l1-1" /></svg>
+        </button>
       </div>
     </div>
 
@@ -961,20 +992,21 @@
               <div class="rp-tip">0 = 不限长度；写不完可点「继续生成」</div>
             </div>
           </div>
-          <div class="rp-grid-2">
-            <div class="rp-field">
-              <label class="rp-label" for="rpThinkingMode">思考模式</label>
-              <select class="select" id="rpThinkingMode">
-                <option value="default">default · 跟随模型模板</option>
-                <option value="off">off · 关闭思考（直出正文）</option>
-              </select>
+          <div class="rp-field">
+            <div class="rp-label-row">
+              <label class="rp-label" for="rpThinkingLevel">全局默认思考强度</label>
+              <span class="rp-tip rp-tip-inline">新会话默认 · 当前会话可在输入框下方单独覆盖</span>
             </div>
-            <div class="rp-field">
-              <label class="rp-label" for="rpReasoningBudget">思考预算 tokens</label>
-              <input class="input mono" id="rpReasoningBudget" type="number" min="-1" max="32768" step="64" />
-              <div class="rp-tip">-1 不限，或填 64–32768 限制思考长度</div>
-            </div>
+            <select class="select" id="rpThinkingLevel">
+              <option value="auto">跟随模型模板（auto · 推荐）</option>
+              <option value="off">不思考（off · 直出正文）</option>
+              <option value="low">低（low · 思考较短）</option>
+              <option value="medium">中（medium · 适中）</option>
+              <option value="high">高（high · 思考更充分）</option>
+            </select>
+            <div class="rp-tip" id="rpThinkingHint">按当前模型模板自动映射档位，无需重启服务；智能体弹窗可使用同一套偏好。</div>
           </div>
+          <div class="rp-budget-note" id="rpBudgetNote">思考预算 tokens 已收口：T0-1 实测当前引擎会忽略 reasoning_budget，不再提供数字预算输入，统一用思考强度档位控制。</div>
         </section>
 
         <div class="rp-status" id="rpStatusMsg" role="status" aria-live="polite"></div>

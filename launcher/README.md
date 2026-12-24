@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v3.1.3`（Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v3.2.0`（Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -83,8 +83,7 @@ launcher/
 | `topK` | `20` | top-k 采样（0–200，0 = 不限） |
 | `repeatPenalty` | `1.05` | 重复惩罚（0.5–2） |
 | `maxTokens` | `2048` | 单次最大回复 tokens（0 = 不限 → 请求传 `-1`） |
-| `thinkingMode` | `'default'` | `default` / `off`（`off` 传 `chat_template_kwargs.enable_thinking=false`） |
-| `reasoningBudget` | `-1` | 思考 token 预算（-1 不限，或 64–32768） |
+| `thinkingLevel` | `'auto'` | 思考强度：`auto`（跟随模板）/ `off` / `low` / `medium` / `high`；读 GGUF `tokenizer.chat_template` 生成能力画像并映射到顶层 `reasoning_effort` 或 `chat_template_kwargs.enable_thinking:false`，不发送 `reasoning_budget`。旧 `thinkingMode` / `reasoningBudget` 仅兼容加载（分别映射/忽略），不再写盘或发送 |
 | `systemPrompt` | `''` | 全局系统提示词（与智能体系统提示词合并） |
 | `autoStart` | `true` | 启动客户端时自动拉起 llama 服务 |
 | `hfRoute` / `hfCustomMirror` / `hfProxy` / `hfToken` | `auto` / `''` | Hugging Face 下载线路、自定义镜像、HTTP 代理、访问 Token |
@@ -92,7 +91,7 @@ launcher/
 ### 2. 服务端参数与采样参数分离
 
 - `SERVER_SETTING_KEYS = ['ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType', 'threads', 'threadsBatch', 'batchSize', 'ubatchSize', 'reasoningPreserve']`
-- 只有以上键变化且子进程正在运行时才重启 llama 服务；采样类参数（`temperature` / `topP` / `topK` / `repeatPenalty` / `maxTokens` / `thinkingMode` / `reasoningBudget`）随每次 `/v1/chat/completions` 请求透传，保存后立即生效，**不重启模型**。
+- 只有以上键变化且子进程正在运行时才重启 llama 服务；采样与思考类参数（`temperature` / `topP` / `topK` / `repeatPenalty` / `maxTokens` / `thinkingLevel`）随每次 `/v1/chat/completions` 请求透传，保存后立即生效，**不重启模型**。
 - 保存设置前经 `validateSettingsPatch` 原子校验：任一键非法整包拒绝，不写 `settings.json`、不改运行中进程。
 
 ### 3. llama 启动参数拼装要点
@@ -110,8 +109,8 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 
 ### 4. 请求与流式
 
-- `/v1/chat/completions` 请求体透传：`temperature / top_p / top_k / repeat_penalty / max_tokens / cache_prompt / chat_template_kwargs.enable_thinking / reasoning_budget`。
-- 旧对话模板不支持 `chat_template_kwargs` 或 `reasoning_budget` 并返回 HTTP 400 时，去掉对应字段降级重试一次。
+- `/v1/chat/completions` 请求体透传：`temperature / top_p / top_k / repeat_penalty / max_tokens / cache_prompt`，并按档位发送思考字段（`reasoning_effort` 或 `chat_template_kwargs.enable_thinking`，二者不混发、不发 `reasoning_budget`），另带 `timings_per_token: true` 与 `stream_options: {include_usage: true}`。
+- 三类新字段（思考字段 / `timings_per_token` / `stream_options`）互不干扰：旧对话模板返回 HTTP 400 时各自去掉对应字段重试恰好一次并写降级标记（`thinkingDegraded` / `timingsDegraded` / `usageDegraded`）。
 - 渲染层 80ms 节流刷新流式预览，最终完整渲染 Markdown；等待提示位于独立兄弟容器 `.msg-stream-wait`，`.msg-content` 只放真实正文。
 - `finish_reason = length` 时显示截断提示条，支持在同一 assistant 气泡追加续写。
 
@@ -123,6 +122,8 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **AI 优化提示词**：离线五段式（角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式）与在线润色共用预览态；「采用此版本」只回填不自动保存；每次异步请求递增 `seq`，并结合弹窗生命周期丢弃迟到响应。
 - **提示词工坊**：`prompt-studio.js` 纯函数识别 6 个领域并生成恰好 3 组 × 5 选项；画面 / 视频类输出中文分镜描述、60-30-10 配色、英文 Prompt 与负面词；笑话类输出受众 / 三段反转 / 禁忌清单，并可由用户点击「让模型生成」调用本地模型输出正文。
+- **v3.2 对话底栏与元信息**：思考强度四档 + 跟随常驻底栏/抽屉/智能体弹窗；思考/正文分段实时 tok/s（服务端 `timings_per_token` 优先，2s 无值切 `≈` 滑窗，结束校准）；上下文用量条（`conv.ctxBaseline`、80% 黄 / 95% 或预留超限红、四段 tooltip）；宽屏单行、`<1100px` 两行，警告条独立换行不隐藏；`#genParams` 为 sr-only 保留更新与读屏。
+- **HF 预览弹窗**：`#repoModal` 默认放大、手柄拖拽、双击/按钮最大化还原、按视口夹紧持久化（`llamaLauncher.modalSize.repoModal`）与键盘调整；`#diagModal` 保持原尺寸边界。
 
 ---
 
@@ -154,22 +155,29 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | --- | --- | --- |
 | `test-unit-formal-v313.js` | 单测 | v3.1.3 正式契约 7 组（启动参数、原子校验、采样合并、工坊、覆盖层、五段模板等） |
 | `test-prompt-studio.js` | 单测 | 提示词工坊领域识别、3×5 提问、合成结构 |
-| `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染（15 项） |
+| `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
+| `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
 | `test-hf-service.js` | 单测 | HF 镜像 / 代理 / 预检 / 断点续传（13 项） |
 | `test-model-doctor.js` | 单测 | GGUF 头解析、架构识别、PLE / mmproj / 分片（12 项） |
+| `test-e2e-thinking-v32.js` / `speed` / `context` / `repo-modal` / `layout` | Mock E2E | v3.2 T1-1～T1-5 隔离 Mock E2E（临时 userData + 随机 Mock 端口，不触碰 9931 / 真实配置） |
+| `test-smoke-isolated-v32.js` | 隔离冒烟 | 等价 `--smoke-test` 全生命周期：临时 userData、空模型目录、随机端口、真实 bundled llama router，结束校验端口释放与真实 settings 未变 |
+| `test-smoke-installed-v32.js` | 安装版冒烟 | 启动已安装的 `Llama 启动台.exe --smoke-test`（临时 userData、空模型目录、随机 llama/CDP 端口），经 CDP 读取 `appVersion` / `isPackaged` / 关于面板并验证完整生命周期与真实数据零污染 |
+| `run-v32-regression.js` | 回归批跑 | 顺序运行 18 个 v3.2 回归套件，输出 `qa-results/v3.2/t1-6/regression-summary.json` 与 `logs/` |
 | `test-e2e-v313.js <suite>` | E2E | 真实 Electron + CDP 专项回归：`ui` / `chat` / `agentsPersist` / `realSpawn` / `realmodel` / `all` |
-| `test-e2e-v312.js` | E2E | v3.1.2 智能体类目、输入法、模型医生兼容回归 |
-| `test-e2e-mock.js` | E2E | 早期对话 / 附件 / 会话可靠性回归 |
-| `test-e2e-chat.js` / `test-e2e-real-models.js` | E2E | 真实 `llama-server` 流式对话 / 模型加载卸载（需本机模型目录） |
+| `test-e2e-v312.js` | E2E | v3.1.2 智能体类目、输入法、模型医生、HF 兼容回归（A7 版本断言动态读取 `package.json`） |
+| `test-e2e-mock.js` | E2E | 旧版对话 / 附件 / 会话可靠性回归（**注意：会读写真实 APPDATA 并使用 9931，非隔离，勿在用户环境直接运行**） |
+| `test-e2e-chat.js` / `test-e2e-real-models.js` | E2E | 真实 `llama-server` 流式对话 / 模型加载卸载（同样面向真实配置与 9931，需本机模型目录，运行前先确认隔离与 GPU 占用） |
 | `bench-perf-v313.js` | 基准 | 旧默认参数 vs v3.1.3 提速参数的 A/B 推理耗时对比 |
 
-> 测试均使用临时 `--user-data-dir` 与随机空闲端口，不会写入用户的 `%APPDATA%\Llama 启动台`；`test-e2e-v313.js` 中 `REAL_MODELS_DIR` 默认指向作者本机模型路径，运行真实模型套件前请改为你的本地路径。
+> 测试脚本使用临时 `--user-data-dir` 与随机空闲端口，不会写入用户的 `%APPDATA%\Llama 启动台`（`test-e2e-mock.js` / `test-e2e-chat.js` / `test-e2e-real-models.js` 为早期非隔离脚本，见上表提醒）；`test-e2e-v313.js` 中 `REAL_MODELS_DIR` 默认指向作者本机模型路径，运行真实模型套件前请改为你的本地路径。T1-6 的隔离冒烟已通过 `test-smoke-isolated-v32.js` 等价完成，直接 `npm run smoke` 会使用真实 userData 与默认端口。
 
 ---
 
 ## 六、相关文档
 
+- [QA 测试报告 v3.2.0](docs/QA测试报告-v3.2.0.md)
+- [v3.2 功能完善任务清单](docs/v3.2-功能完善任务清单.md)（含 T1-1～T1-5 验收记录、T0 PoC 记录）
 - [v3.1.3 推理提速与参数调节及提示词工坊方案](docs/v3.1.3-推理提速与参数调节及提示词工坊方案.md)
 - [QA 测试报告 v3.1.3](docs/QA测试报告-v3.1.3.md)
 - [v3.1.2 智能体工具平台方案与四方协同流程](docs/v3.1.2-智能体工具平台方案与四方协同流程.md)

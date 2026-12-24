@@ -95,6 +95,15 @@
     btnSend: $('btnSend'),
     composerHint: $('composerHint'),
     genParams: $('genParams'),
+    ctxMeter: $('ctxMeter'),
+    ctxText: $('ctxText'),
+    ctxFill: $('ctxFill'),
+    ctxWarn: $('ctxWarn'),
+    thinkingSwitch: $('thinkingSwitch'),
+    thinkingSeg: $('thinkingSeg'),
+    btnThinkingMore: $('btnThinkingMore'),
+    thinkingMenu: $('thinkingMenu'),
+    thinkingWarn: $('thinkingWarn'),
     btnOptimizeDraft: $('btnOptimizeDraft'),
     draftOptPopover: $('draftOptPopover'),
     draftOptMeta: $('draftOptMeta'),
@@ -126,8 +135,8 @@
     rpRepeatPenalty: $('rpRepeatPenalty'),
     rpRepeatPenaltyVal: $('rpRepeatPenaltyVal'),
     rpMaxTokens: $('rpMaxTokens'),
-    rpThinkingMode: $('rpThinkingMode'),
-    rpReasoningBudget: $('rpReasoningBudget'),
+    rpThinkingLevel: $('rpThinkingLevel'),
+    rpThinkingHint: $('rpThinkingHint'),
     rpStatusMsg: $('rpStatusMsg'),
     btnRpResetDefault: $('btnRpResetDefault'),
     btnRpSave: $('btnRpSave'),
@@ -220,6 +229,10 @@
     btnHfNetTest: $('btnHfNetTest'),
     hfNetResult: $('hfNetResult'),
     repoModal: $('repoModal'),
+    repoModalDialog: $('repoModalDialog'),
+    repoModalHead: $('repoModalHead'),
+    repoModalResize: $('repoModalResize'),
+    btnRepoMax: $('btnRepoMax'),
     repoModalTitle: $('repoModalTitle'),
     repoModalBody: $('repoModalBody'),
     repoModalScrim: $('repoModalScrim'),
@@ -317,7 +330,12 @@
   let pendingDeleteTimer = 0;
   let currentView = 'chat';
   let selectedModel = '';
-  let stream = null; // { convId, msg, controller }
+  let stream = null; // { convId, msg, controller, meter, startedAt, appendPrefixTokens }
+  // v3.2 T1-3：上下文上限缓存（服务就绪 / 模型切换 / 保存运行参数后刷新）与草稿 debounce 定时器
+  let ctxLimitInfo = null; // { key, limit, nativeCtx, source, modelId, at }
+  let ctxLimitSeq = 0;
+  let ctxMeterTimer = 0;
+  const ctxMsgTokenCache = new WeakMap();
   let streamRenderQueued = false;
   let streamRenderTimer = 0;
   let lastStreamRenderAt = 0;
@@ -330,6 +348,12 @@
   let toastTimer = 0;
   let modelsTimer = null;
   let fastPollTimer = null;
+  // v3.2 T1-1：新会话尚未落盘时的思考档位草稿（空串=尚未覆盖，沿用智能体/全局默认；创建会话时写入 conv.thinkingLevel）
+  let draftThinkingLevel = '';
+  let thinkingMenuOpen = false;
+  let thinkingMenuLevel = 'auto';
+  let thinkingLongPressTimer = 0;
+  let suppressThinkingClick = false;
 
   // v3.1：布局 / 搜索 / 菜单 / 附件
   let sidebarCollapsed = false;
@@ -366,6 +390,15 @@
     totalBytes: 0,
     lastFocus: null
   };
+  const REPO_MODAL_GEO_KEY = 'llamaLauncher.modalSize.repoModal';
+  const REPO_MODAL_MIN_W = 640;
+  const REPO_MODAL_MIN_H = 420;
+  const REPO_MODAL_VIEWPORT_MARGIN = 24;
+  const REPO_MODAL_MAX_GAP = 48;
+  let repoModalGeo = null;
+  let repoModalDrag = null;
+  let repoModalClampTimer = 0;
+  let repoModalSaveTimer = 0;
   let currentDiagReport = null;
   const dlTasks = new Map();
   const dlRequests = new Map(); // taskId -> { repoId, files, preflight, force }
@@ -810,6 +843,8 @@
     }
     if (id === activeId) return;
     activeId = id;
+    draftThinkingLevel = '';
+    closeThinkingMenu();
     const conv = activeConv();
     if (conv) {
       if (conv.agentId) {
@@ -820,9 +855,15 @@
         }
       }
       if (conv.modelId && models.some((m) => m.id === conv.modelId)) {
+        const changedModel = selectedModel !== conv.modelId;
         selectedModel = conv.modelId;
         storageSet(STORAGE_MODEL, selectedModel);
         renderModelUI();
+        if (changedModel) {
+          ctxLimitSeq += 1;
+          ctxLimitInfo = null;
+          if (service.status === 'running') refreshContextLimit(true);
+        }
       }
     }
     renderConversations();
@@ -840,7 +881,11 @@
       return;
     }
     conversations = conversations.filter((c) => c.id !== id);
-    if (activeId === id) activeId = '';
+    if (activeId === id) {
+      activeId = '';
+      draftThinkingLevel = '';
+      closeThinkingMenu();
+    }
     saveConversations();
     renderConversations();
     renderMessages();
@@ -857,6 +902,8 @@
     renamingConvId = '';
     clearAttachments();
     activeId = '';
+    draftThinkingLevel = '';
+    closeThinkingMenu();
     renderConversations();
     renderMessages();
     renderAgentChrome();
@@ -876,6 +923,8 @@
     }
     conversations = conversations.filter((c) => c.id !== conv.id);
     activeId = '';
+    draftThinkingLevel = '';
+    closeThinkingMenu();
     saveConversations();
     renderConversations();
     renderMessages();
@@ -1409,7 +1458,7 @@
       els.inputAgentTopK.value = source.topK != null ? String(source.topK) : '';
       els.inputAgentRepeatPenalty.value = source.repeatPenalty != null ? String(source.repeatPenalty) : '';
       els.inputAgentMaxTokens.value = source.maxTokens != null ? String(source.maxTokens) : '';
-      els.inputAgentThinking.value = source.thinkingMode || '';
+      els.inputAgentThinking.value = source.thinkingLevel || '';
       agentModalState.selectedIcon = AgentCore.ICON_KEYS.includes(source.icon) ? source.icon : 'spark';
     } else {
       els.inputAgentName.value = '';
@@ -1611,7 +1660,7 @@
       topK: els.inputAgentTopK ? els.inputAgentTopK.value : '',
       repeatPenalty: els.inputAgentRepeatPenalty ? els.inputAgentRepeatPenalty.value : '',
       maxTokens: els.inputAgentMaxTokens ? els.inputAgentMaxTokens.value : '',
-      thinkingMode: els.inputAgentThinking ? els.inputAgentThinking.value : ''
+      thinkingLevel: els.inputAgentThinking ? els.inputAgentThinking.value : ''
     };
     const res = AgentCore.validateAgentDraft(draft);
     if (!res.ok) {
@@ -1634,7 +1683,7 @@
           topK: els.inputAgentTopK,
           repeatPenalty: els.inputAgentRepeatPenalty,
           maxTokens: els.inputAgentMaxTokens,
-          thinkingMode: els.inputAgentThinking
+          thinkingLevel: els.inputAgentThinking
         };
         showFormError(res.errors[firstKey] || '请检查填写内容');
         if (inputMap[firstKey]) inputMap[firstKey].focus();
@@ -1658,7 +1707,7 @@
           const optEq = (k) => {
             const av = ovEntry[k];
             const bv = fb[k];
-            if (k === 'thinkingMode') return String(av || '') === String(bv || '');
+            if (k === 'thinkingLevel') return String(av || '') === String(bv || '');
             if (av == null || av === '') return bv == null || bv === '';
             return bv != null && bv !== '' && Math.abs(Number(av) - Number(bv)) < 1e-6;
           };
@@ -1669,7 +1718,7 @@
             Math.abs(Number(ovEntry.temperature) - Number(fb.temperature)) < 1e-6 &&
             JSON.stringify(ovEntry.suggestions || []) === JSON.stringify(fb.suggestions || []) &&
             sameStr(ovEntry.icon, fb.icon) &&
-            ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode'].every(optEq);
+            ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingLevel'].every(optEq);
         }
         if (equalsFactory) {
           if (agentOverrides && Object.prototype.hasOwnProperty.call(agentOverrides, existing.id)) {
@@ -1746,10 +1795,259 @@
       groups.find((x) => String(x.baseId || '').toLowerCase() === idLower) ||
       groups.find((x) => x.name === id || x.name === `${id}.gguf`) ||
       null;
-    if (g) return { name: g.name, size: g.size, shardCount: g.shardCount, nativeCtx: Number(g.nativeCtx) || 0 };
+    if (g) return { name: g.name, size: g.size, shardCount: g.shardCount, nativeCtx: Number(g.nativeCtx) || 0, thinkingProfile: g.thinkingProfile || null };
     const files = (info && info.models && info.models.files) || [];
     const f = files.find((x) => x && (x.name === id || x.name === `${id}.gguf` || x.name.replace(/\.gguf$/i, '') === id));
-    return f ? { ...f, nativeCtx: Number(f.nativeCtx) || 0 } : null;
+    return f ? { ...f, nativeCtx: Number(f.nativeCtx) || 0, thinkingProfile: f.thinkingProfile || null } : null;
+  }
+
+  // ------------------------------------------------------------------
+  // v3.2 T1-1：思考强度（跟随 / 不思考 / 低 / 中 / 高）与模型模板能力
+  // ------------------------------------------------------------------
+
+  function thinkingProfileForModel(modelId) {
+    const mfi = modelId ? modelFileInfo(modelId) : null;
+    return AgentCore.normalizeThinkingProfile((mfi && mfi.thinkingProfile) || null);
+  }
+
+  function currentThinkingContext() {
+    const conv = activeConv();
+    const settings = (info && info.settings) || {};
+    const agent = chatAgent();
+    const raw = conv ? conv.thinkingLevel : draftThinkingLevel;
+    const override = AgentCore.THINKING_LEVELS.includes(raw) ? raw : '';
+    const cfg = AgentCore.resolveChatConfig(agent, settings, override ? { thinkingLevel: override } : null);
+    const modelId = (conv && conv.modelId) || selectedModel || '';
+    return {
+      conv,
+      override,
+      level: cfg.thinkingLevel,
+      modelId,
+      agent,
+      profile: thinkingProfileForModel(modelId)
+    };
+  }
+
+  function globalThinkingLevel() {
+    return AgentCore.normalizeThinkingLevel(((info && info.settings) || {}).thinkingLevel, 'auto');
+  }
+
+  function thinkingLevelLabel(level, opts = {}) {
+    const lv = AgentCore.normalizeThinkingLevel(level, 'auto');
+    if (lv === 'auto') return opts.asGlobal ? '跟随模型模板' : '跟随';
+    if (lv === 'off') return '不思考';
+    return AgentCore.THINKING_LABELS[lv] || lv;
+  }
+
+  const isMidHighTarget = (lv, prof) => lv === 'medium' || lv === 'high' || (lv === 'auto' && ['medium', 'high', 'xhigh'].includes(prof.defaultEffort || ''));
+  const outputLimitWarn = (settings) => {
+    const maxTok = Number(settings && settings.maxTokens);
+    return Number.isFinite(maxTok) && maxTok > 0 && maxTok < 4096;
+  };
+  const outputLimitWarnText = (maxTok) => `当前单次最大回复 maxTokens=${maxTok} < 4096，思考可能占满输出上限；可在「运行参数」调大单次最大回复（仅提示，不会自动改设置）`;
+
+  function thinkingOptionTitle(level, profile, cfg, req) {
+    const lv = AgentCore.normalizeThinkingLevel(level, 'auto');
+    if (profile.enabled[lv] === false) return `不可用：${profile.note || '当前模型不支持该档位'}`;
+    const settings = (info && info.settings) || {};
+    const warn = isMidHighTarget(lv, profile) && outputLimitWarn(settings)
+      ? `\n提示：${outputLimitWarnText(Number(settings.maxTokens))}`
+      : '';
+    if (lv === 'auto') {
+      const dflt = profile.defaultEffort ? `默认 ${profile.defaultEffort}` : '按模板默认';
+      const lead = profile.kind === 'bool'
+        ? '模板默认思考（该模板只有开关，没有细分档位）'
+        : profile.kind === 'effort'
+          ? `跟随模型模板（${dflt}）；不发送任何思考字段`
+          : '跟随模型模板；不发送任何思考字段';
+      return `${lead}\n模型：${profile.note || '按模板默认'}${warn}`;
+    }
+    if (lv === 'off') return '不思考：只发送 enable_thinking=false，直接出正文、不返回思考内容';
+    if (profile.kind === 'effort') {
+      const effort = profile.map && profile.map[lv];
+      if (!effort) return profile.note || '';
+      if (lv === 'medium' && !(profile.supportedEfforts || []).includes('medium')) {
+        return `模板无 medium 档：中 → 映射到模型 ${effort} 档\n${profile.note || ''}${warn}`;
+      }
+      if (lv === 'high' && effort === 'xhigh') return `高 → 映射到模型 xhigh 档\n${profile.note || ''}${warn}`;
+      return `${thinkingLevelLabel(lv)} → 模型 ${effort} 档\n${profile.note || ''}${warn}`;
+    }
+    return `${profile.note || ''}${warn}`;
+  }
+
+  function renderThinkingControl() {
+    if (!els.thinkingSeg) return;
+    const ctx = currentThinkingContext();
+    const profile = ctx.profile;
+    const agent = chatAgent();
+    const toolMode = isToolAgent(agent);
+    const settings = (info && info.settings) || {};
+    const cfg = AgentCore.resolveChatConfig(agent, settings, { thinkingLevel: ctx.level });
+    const req = AgentCore.buildThinkingRequest(profile, cfg.thinkingLevel);
+    for (const btn of els.thinkingSeg.querySelectorAll('.thinking-opt')) {
+      const lv = btn.dataset.level;
+      const supported = profile.enabled[lv] !== false;
+      const active = lv === ctx.level;
+      btn.classList.toggle('is-active', active);
+      btn.classList.toggle('is-unsupported', !supported);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.disabled = toolMode || !supported;
+      if (lv === 'auto') btn.textContent = profile.kind === 'bool' ? '思考' : '跟随';
+      btn.title = toolMode ? '内置工具不调用对话模型，思考强度不适用' : thinkingOptionTitle(lv, profile, cfg, req);
+    }
+    const warnActive = !toolMode && isMidHighTarget(ctx.level, profile) && outputLimitWarn(settings);
+    const warnDetail = warnActive ? outputLimitWarnText(Number(settings.maxTokens)) : '';
+    if (els.thinkingWarn) {
+      els.thinkingWarn.hidden = !warnActive;
+      els.thinkingWarn.title = warnDetail;
+    }
+    if (els.thinkingSwitch) {
+      els.thinkingSwitch.classList.toggle('is-disabled', toolMode);
+      els.thinkingSwitch.dataset.kind = profile.kind;
+      els.thinkingSwitch.title = toolMode
+        ? '内置工具不调用对话模型，思考强度不适用'
+        : `${profile.note || ''}${warnActive ? `\n提示：${warnDetail}` : ''}`;
+    }
+    if (els.btnThinkingMore) {
+      els.btnThinkingMore.disabled = toolMode;
+      els.btnThinkingMore.title = toolMode ? '内置工具不调用对话模型' : '设为全局默认 / 查看当前模型映射';
+    }
+    if (!thinkingMenuOpen) return;
+    renderThinkingMenu();
+  }
+
+  function renderThinkingMenu() {
+    if (!els.thinkingMenu) return;
+    const ctx = currentThinkingContext();
+    const profile = ctx.profile;
+    const globalLv = globalThinkingLevel();
+    const menuLv = AgentCore.normalizeThinkingLevel(thinkingMenuLevel || ctx.level, 'auto');
+    els.thinkingMenu.textContent = '';
+
+    const title = document.createElement('div');
+    title.className = 'thinking-menu-title';
+    title.textContent = '思考设置';
+    els.thinkingMenu.append(title);
+
+    const setGlobal = document.createElement('button');
+    setGlobal.type = 'button';
+    setGlobal.className = 'thinking-menu-item';
+    setGlobal.setAttribute('role', 'menuitem');
+    setGlobal.dataset.act = 'set-global';
+    setGlobal.textContent = `将「${thinkingLevelLabel(menuLv, { asGlobal: true })}」设为全局默认`;
+    const menuSupported = profile.enabled[menuLv] !== false;
+    setGlobal.disabled = !menuSupported;
+    if (!menuSupported) setGlobal.title = profile.note || '当前模型不支持该档位，无法设为全局默认';
+    else setGlobal.title = '新会话默认使用该档位；未单独覆盖的当前会话也会跟随变化';
+    setGlobal.addEventListener('click', () => setGlobalThinkingDefault(menuLv));
+    els.thinkingMenu.append(setGlobal);
+
+    if (ctx.conv && ctx.override) {
+      const reset = document.createElement('button');
+      reset.type = 'button';
+      reset.className = 'thinking-menu-item';
+      reset.setAttribute('role', 'menuitem');
+      reset.dataset.act = 'follow-global';
+      reset.textContent = '本会话恢复跟随全局默认';
+      reset.title = '清除本会话单独覆盖，重新继承全局默认（或智能体偏好）';
+      reset.addEventListener('click', () => clearConversationThinking());
+      els.thinkingMenu.append(reset);
+    }
+
+    const info1 = document.createElement('div');
+    info1.className = 'thinking-menu-info';
+    info1.textContent = `当前模型：${ctx.modelId || '未选择'} · ${profile.note || '按模板默认'}`;
+    const info2 = document.createElement('div');
+    info2.className = 'thinking-menu-info is-dim';
+    const agentLv = AgentCore.normalizeThinkingLevel(((ctx.agent && ctx.agent.thinkingLevel) || ''), 'auto');
+    const agentText = agentLv === 'auto' ? '跟随全局' : thinkingLevelLabel(agentLv);
+    info2.textContent = `全局默认：${thinkingLevelLabel(globalLv, { asGlobal: true })} · 智能体偏好：${agentText} · 本会话：${ctx.override ? thinkingLevelLabel(ctx.override, { asGlobal: true }) : '继承'} → 生效「${thinkingLevelLabel(ctx.level, { asGlobal: true })}」`;
+    els.thinkingMenu.append(info1, info2);
+    const settingsNow = (info && info.settings) || {};
+    if (isMidHighTarget(ctx.level, profile) && outputLimitWarn(settingsNow)) {
+      const warnEl = document.createElement('div');
+      warnEl.className = 'thinking-menu-info thinking-menu-warn';
+      warnEl.textContent = `提示：${outputLimitWarnText(Number(settingsNow.maxTokens))}`;
+      els.thinkingMenu.append(warnEl);
+    }
+  }
+
+  /** 清除本会话单独覆盖，重新继承智能体偏好/全局默认 */
+  function clearConversationThinking() {
+    const conv = activeConv();
+    if (conv && Object.prototype.hasOwnProperty.call(conv, 'thinkingLevel')) {
+      delete conv.thinkingLevel;
+      conv.updatedAt = Date.now();
+      saveConversations();
+    } else if (!conv) {
+      draftThinkingLevel = '';
+    }
+    closeThinkingMenu();
+    renderThinkingControl();
+    const ctx = currentThinkingContext();
+    toast(`本会话已恢复跟随全局默认（生效：${thinkingLevelLabel(ctx.level, { asGlobal: true })}）`);
+  }
+
+  function openThinkingMenu(level) {
+    if (!els.thinkingMenu) return;
+    const ctx = currentThinkingContext();
+    thinkingMenuLevel = AgentCore.normalizeThinkingLevel(level || ctx.level, 'auto');
+    renderThinkingMenu();
+    thinkingMenuOpen = true;
+    els.thinkingMenu.hidden = false;
+    if (els.btnThinkingMore) els.btnThinkingMore.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeThinkingMenu() {
+    if (thinkingLongPressTimer) {
+      clearTimeout(thinkingLongPressTimer);
+      thinkingLongPressTimer = 0;
+    }
+    if (!thinkingMenuOpen && (!els.thinkingMenu || els.thinkingMenu.hidden)) return;
+    thinkingMenuOpen = false;
+    if (els.thinkingMenu) els.thinkingMenu.hidden = true;
+    if (els.btnThinkingMore) els.btnThinkingMore.setAttribute('aria-expanded', 'false');
+  }
+
+  function setConversationThinking(level, opts = {}) {
+    const lv = AgentCore.normalizeThinkingLevel(level, 'auto');
+    const ctx = currentThinkingContext();
+    if (ctx.profile.enabled[lv] === false) {
+      toast(ctx.profile.note || '当前模型不支持该档位', true);
+      return;
+    }
+    if (ctx.conv) {
+      ctx.conv.thinkingLevel = lv;
+      ctx.conv.updatedAt = Date.now();
+      saveConversations();
+    } else {
+      draftThinkingLevel = lv;
+    }
+    closeThinkingMenu();
+    renderThinkingControl();
+    if (opts.silent) return;
+    const shown = lv === 'auto' ? '跟随模型模板' : thinkingLevelLabel(lv);
+    toast(`思考已切换为「${shown}」，下一条消息生效（无需重启模型）`);
+  }
+
+  async function setGlobalThinkingDefault(level) {
+    const lv = AgentCore.normalizeThinkingLevel(level, 'auto');
+    try {
+      const r = await api.updateSettings({ thinkingLevel: lv });
+      if (!r || !r.ok) {
+        toast((r && r.message) || '全局默认思考强度保存失败', true);
+        return;
+      }
+      if (r.info) applyInfo(r.info);
+      else {
+        info = { ...(info || {}), settings: { ...((info && info.settings) || {}), thinkingLevel: lv } };
+        renderThinkingControl();
+      }
+      closeThinkingMenu();
+      toast(`全局默认思考强度已设为「${thinkingLevelLabel(lv, { asGlobal: true })}」，未单独覆盖的会话与新会话生效`);
+    } catch (err) {
+      toast(`保存全局默认失败：${(err && err.message) || err}`, true);
+    }
   }
 
   /** 过滤非首分片（00002-of-000NN 单独加载必败）与 mmproj 视觉配件，避免列表重复/误加载 */
@@ -1791,15 +2089,24 @@
   }
 
   function setSelectedModel(id) {
+    if (!id) return;
+    const prev = selectedModel;
     selectedModel = id;
     storageSet(STORAGE_MODEL, id);
     const conv = activeConv();
     if (conv) {
+      if (conv.modelId !== id) delete conv.ctxBaseline; // 换模型后 tokenizer 变化，旧基线失效
       conv.modelId = id;
       saveConversations();
     }
+    if (prev !== id) {
+      ctxLimitSeq += 1;
+      ctxLimitInfo = null;
+    }
     renderModelUI();
     updateComposer();
+    renderContextMeter();
+    if (prev !== id && service.status === 'running') refreshContextLimit(true);
   }
 
   function renderModelUI() {
@@ -1904,10 +2211,13 @@
         .filter((m) => m && m.id && !isSecondaryShardId(m.id))
         .map((m) => {
           const st = m.status && typeof m.status === 'object' ? m.status : {};
+          const meta = core.parseModelContextMeta({ data: [m] }, m.id);
           return {
             id: m.id,
             status: st.value || 'unloaded',
-            port: extractInstancePort(st.args)
+            port: extractInstancePort(st.args),
+            nCtx: meta.nCtx,
+            nCtxTrain: meta.nCtxTrain
           };
         });
     } catch (err) {
@@ -1947,13 +2257,17 @@
     if (list === null) return; // 拉取失败：保留上次结果
     if (service.status !== 'running') return; // 回来时服务已停，丢弃过期结果
     const sig = JSON.stringify(list);
-    if (sig === modelsSig && !force) return;
+    if (sig === modelsSig && !force) {
+      if (!ctxLimitInfo) refreshContextLimit(false);
+      return;
+    }
     modelsSig = sig;
     models = list;
     reconcileModel();
     renderModelUI();
     updateBanner();
     updateComposer();
+    refreshContextLimit(false);
     startModelPollingIfNeeded();
   }
 
@@ -2355,6 +2669,7 @@
         updateModelsDirUI(m);
         if (service.status !== 'running') applyOfflineModelFallback();
         if (currentView === 'models') renderModelsView();
+        renderThinkingControl();
       }
     } catch {
       /* 扫描失败时沿用旧结果 */
@@ -2391,6 +2706,8 @@
       models = [];
       modelsSig = '';
       modelBusy = {};
+      ctxLimitSeq += 1;
+      ctxLimitInfo = null;
       applyOfflineModelFallback();
     }
     lastStatus = status;
@@ -2401,6 +2718,7 @@
     updateBanner();
     updateComposer();
     renderModelUI();
+    renderContextMeter();
     if (currentView === 'models') renderModelsView();
   }
 
@@ -2466,6 +2784,254 @@
     els.bannerAction.textContent = actionLabel;
   }
 
+  // ------------------------------------------------------------------
+  // v3.2 T1-3：上下文用量条（上限解析 / usage 基线 / 草稿估算 / 预警）
+  // ------------------------------------------------------------------
+
+  function ctxSourceLabel(source) {
+    if (source === 'models') return '服务端 /v1/models meta.n_ctx';
+    if (source === 'props') return '服务端 /props?model= default_generation_settings.n_ctx';
+    if (source === 'local') return '本地设置 effectiveCtxSize 回退';
+    return '—';
+  }
+
+  async function fetchContextPropsLimit(modelId, base) {
+    // T0-3 实测：router 裸 /props 返回自身 role:"router" 且 n_ctx=0，必须带 ?model=<alias>
+    if (!modelId) return 0;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2500);
+      let res;
+      try {
+        res = await fetch(`${base}/props?model=${encodeURIComponent(modelId)}`, { signal: ctrl.signal, cache: 'no-store' });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) return 0;
+      const data = await res.json();
+      return core.parsePropsContextLimit(data);
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * 解析并缓存当前槽位上下文上限。
+   * 优先级沿用 T0-3 第 6 节冻结口径：① /v1/models data[].meta.n_ctx → ② /props?model= 的
+   * default_generation_settings.n_ctx → ③ 本地 effectiveCtxSize 回退；n_ctx_train 只作 tooltip 原生训练上限提示。
+   */
+  async function refreshContextLimit(force = false) {
+    if (!els.ctxMeter) return null;
+    if (service.status !== 'running') {
+      ctxLimitSeq += 1;
+      ctxLimitInfo = null;
+      renderContextMeter();
+      return null;
+    }
+    const modelId = selectedModel;
+    if (!modelId) {
+      ctxLimitSeq += 1;
+      ctxLimitInfo = null;
+      renderContextMeter();
+      return null;
+    }
+    const m = models.find((x) => x.id === modelId) || null;
+    const modelNctx = m && Number(m.nCtx) > 0 ? Math.round(Number(m.nCtx)) : 0;
+    const modelNative = m && Number(m.nCtxTrain) > 0 ? Math.round(Number(m.nCtxTrain)) : 0;
+    const mfi = modelFileInfo(modelId);
+    const localLimit =
+      info && Number(info.effectiveCtxSize) > 0
+        ? Math.round(Number(info.effectiveCtxSize))
+        : info && info.settings && Number(info.settings.ctxSize) > 0
+          ? Math.round(Number(info.settings.ctxSize))
+          : 0;
+    const base = service.url || `http://127.0.0.1:${service.port}`;
+    const key = `${base}|${modelId}|${modelNctx}|${modelNative}|${localLimit}`;
+    if (!force && ctxLimitInfo && ctxLimitInfo.key === key) return ctxLimitInfo;
+    const seq = ++ctxLimitSeq;
+    let limit = 0;
+    let source = '';
+    let nativeCtx = modelNative || (mfi && Number(mfi.nativeCtx)) || 0;
+    if (modelNctx > 0) {
+      limit = modelNctx;
+      source = 'models';
+    } else {
+      const propsN = await fetchContextPropsLimit(modelId, base);
+      if (seq !== ctxLimitSeq) return ctxLimitInfo;
+      if (service.status !== 'running' || selectedModel !== modelId) return ctxLimitInfo;
+      if (propsN > 0) {
+        limit = propsN;
+        source = 'props';
+      }
+    }
+    if (!limit && localLimit > 0) {
+      limit = localLimit;
+      source = 'local';
+    }
+    ctxLimitInfo = { key, limit, nativeCtx, source, modelId, at: Date.now() };
+    renderContextMeter();
+    return ctxLimitInfo;
+  }
+
+  function scheduleContextMeterUpdate(delay = 180) {
+    if (!els.ctxMeter) return;
+    if (ctxMeterTimer) clearTimeout(ctxMeterTimer);
+    ctxMeterTimer = setTimeout(() => {
+      ctxMeterTimer = 0;
+      renderContextMeter();
+    }, Math.max(0, Number(delay) || 0));
+  }
+
+  /** 单条消息 token 估算（带 WeakMap 缓存，避免流式 80ms 重算长历史附件） */
+  function contextTokensForMessage(m) {
+    if (!m) return 0;
+    if (m.role === 'user') {
+      const atts = Array.isArray(m.attachments) ? m.attachments : [];
+      const cached = ctxMsgTokenCache.get(m);
+      const firstAtt = atts[0] ? atts[0].content : '';
+      if (cached && cached.kind === 'user' && cached.content === m.content && cached.attCount === atts.length && cached.firstAtt === firstAtt) {
+        return cached.tokens;
+      }
+      const text = AgentCore.buildAttachmentContext(m.content, m.attachments);
+      const tokens = text && text.trim() ? core.estimateMessageTokens(text) : 0;
+      ctxMsgTokenCache.set(m, { kind: 'user', content: m.content, attCount: atts.length, firstAtt, tokens });
+      return tokens;
+    }
+    if (m.role === 'assistant' && m.content && !m.error && !m.toolData) {
+      const cached = ctxMsgTokenCache.get(m);
+      if (cached && cached.kind === 'assistant' && cached.content === m.content) return cached.tokens;
+      const tokens = core.estimateMessageTokens(m.content);
+      ctxMsgTokenCache.set(m, { kind: 'assistant', content: m.content, tokens });
+      return tokens;
+    }
+    return 0;
+  }
+
+  function validContextBaseline(conv, messages) {
+    const b = conv && conv.ctxBaseline;
+    if (!b || !Number.isFinite(Number(b.promptTokens)) || Number(b.promptTokens) <= 0) return null;
+    const cnt = Number(b.messageCount);
+    if (Number.isFinite(cnt) && messages.length < cnt) return null;
+    if (b.modelId && conv.modelId && b.modelId !== conv.modelId) return null;
+    return b;
+  }
+
+  function computeContextState() {
+    const agent = chatAgent();
+    const conv = activeConv();
+    const toolMode = isToolAgent(agent);
+    const settings = (info && info.settings) || {};
+    const cfg = AgentCore.resolveChatConfig(agent, settings, conv);
+    const systemText = !toolMode && cfg && cfg.systemPrompt ? cfg.systemPrompt : '';
+    const draftRaw = (els.input && els.input.value) || '';
+    const draftText = toolMode ? '' : AgentCore.buildAttachmentContext(draftRaw, pendingAttachments);
+    const maxTokens = cfg && Number(cfg.maxTokens) > 0 ? Number(cfg.maxTokens) : 0;
+    const activeStreamMsg = stream && conv && stream.convId === conv.id ? stream.msg : null;
+    const messages = conv && Array.isArray(conv.messages) ? conv.messages : [];
+    const baseline = validContextBaseline(conv, messages);
+    const start = baseline
+      ? Math.min(messages.length, Number.isFinite(Number(baseline.messageCount)) ? Number(baseline.messageCount) : messages.length)
+      : 0;
+    const newMessages = [];
+    for (let i = start; i < messages.length; i++) {
+      const m = messages[i];
+      if (!m || m === activeStreamMsg) continue;
+      if (m.role !== 'user' && m.role !== 'assistant') continue;
+      if (m.role === 'assistant' && (!m.content || m.error || m.toolData)) continue;
+      const tokens = contextTokensForMessage(m);
+      if (tokens > 0) newMessages.push({ role: m.role, tokens });
+    }
+    let streamingTokens = 0;
+    if (activeStreamMsg) {
+      streamingTokens = Math.max(0, Math.round((Number(activeStreamMsg.reasoningTokens) || 0) + (Number(activeStreamMsg.contentTokens) || 0)));
+      if (!baseline && stream && stream.appendPrefixTokens > 0) streamingTokens += stream.appendPrefixTokens;
+    }
+    const hasLimit =
+      !toolMode &&
+      service.status === 'running' &&
+      !!selectedModel &&
+      !!ctxLimitInfo &&
+      ctxLimitInfo.limit > 0 &&
+      ctxLimitInfo.modelId === selectedModel;
+    const usage = core.buildContextUsage({
+      limit: hasLimit ? ctxLimitInfo.limit : 0,
+      nativeCtx: hasLimit ? ctxLimitInfo.nativeCtx : 0,
+      limitSource: hasLimit ? ctxLimitInfo.source : '',
+      baseline,
+      newMessages,
+      systemText,
+      draftText,
+      streamingTokens,
+      maxTokens
+    });
+    let reason = '';
+    if (toolMode) reason = '内置工具不调用对话模型，不占用对话上下文。';
+    else if (service.status !== 'running') reason = '模型服务未运行，暂无法读取上下文上限。';
+    else if (!selectedModel) reason = '尚未选择模型，暂无法读取上下文上限。';
+    else if (!hasLimit) reason = '模型服务或外部服务未返回上下文上限（/v1/models meta.n_ctx、/props?model= 与本地 effectiveCtxSize 均不可用）。';
+    return {
+      usage,
+      reason,
+      toolMode,
+      hasLimit,
+      limit: hasLimit ? ctxLimitInfo.limit : 0,
+      nativeCtx: hasLimit ? ctxLimitInfo.nativeCtx : 0,
+      source: hasLimit ? ctxLimitInfo.source : '',
+      baseline
+    };
+  }
+
+  function renderContextMeter() {
+    if (!els.ctxMeter) return;
+    const st = computeContextState();
+    const u = st.usage;
+    els.ctxMeter.classList.toggle('is-empty', !u.hasLimit);
+    els.ctxMeter.classList.toggle('is-warn', u.level === 'warn');
+    els.ctxMeter.classList.toggle('is-danger', u.level === 'danger');
+    els.ctxText.textContent = u.text || '上下文 —';
+    els.ctxFill.style.width = u.hasLimit ? `${u.barPct}%` : '0%';
+    const foot = els.ctxMeter.closest('.composer-foot');
+    if (foot) foot.classList.toggle('has-ctx-warn', u.hasLimit && !!u.warnText);
+    if (els.ctxWarn) {
+      els.ctxWarn.hidden = !(u.hasLimit && u.warnText);
+      els.ctxWarn.textContent = u.warnText || '';
+      els.ctxWarn.classList.toggle('is-warn', u.level === 'warn');
+      els.ctxWarn.classList.toggle('is-danger', u.level === 'danger');
+      els.ctxWarn.title = u.warnText || '';
+    }
+    let tip;
+    if (!u.hasLimit) {
+      tip = `上下文 —\n${st.reason || '暂无法读取上下文上限。'}\n口径：上下文上限取当前模型槽位 n_ctx，不是模型原生训练上下文。`;
+    } else {
+      const b = u.breakdown;
+      const fmt = (v) => Math.round(Number(v) || 0).toLocaleString('zh-CN');
+      const lines = [];
+      lines.push('上下文用量（带 ≈ 表示含估算；每轮结束由服务端 usage 回填基线）');
+      lines.push(`上限：${fmt(u.limit)} tokens（${core.formatContextLimit(u.limit)}） · 来源：${ctxSourceLabel(st.source)}`);
+      if (st.nativeCtx > 0) lines.push(`原生训练上下文：${fmt(st.nativeCtx)} tokens（仅模型训练上限，不是当前槽位可用上限）`);
+      lines.push(`已用 ≈ ${fmt(u.used)} tokens：system ≈ ${fmt(b.system)} · 历史 ≈ ${fmt(b.history)} · 草稿 ≈ ${fmt(b.draft)}`);
+      lines.push(`剩余：${fmt(u.remaining)} tokens（已用 ${u.pct}%）`);
+      if (b.reserved > 0) {
+        const safe = u.used + b.reserved <= u.limit;
+        lines.push(`预留输出 maxTokens：${fmt(b.reserved)} tokens（${safe ? '本轮安全余量充足' : '已用 + 预留输出超过上限'}）`);
+      } else {
+        lines.push('预留输出 maxTokens：未限制');
+      }
+      if (u.warnText) lines.push(`提示：${u.warnText}`);
+      lines.push(`口径：已用 = system prompt + 历史消息（含附件）+ 草稿 + 聊天模板开销；每轮结束用服务端 usage.prompt_tokens / completion_tokens 校准并写入会话基线${u.hasBaseline ? '（当前已应用基线）' : '（当前无基线，纯估算）'}。`);
+      tip = lines.join('\n');
+    }
+    els.ctxMeter.title = tip;
+    els.ctxMeter.setAttribute('aria-label', tip.replace(/\n/g, '；'));
+    els.ctxMeter.dataset.limit = u.hasLimit ? String(u.limit) : '';
+    els.ctxMeter.dataset.used = u.hasLimit ? String(u.used) : '';
+    els.ctxMeter.dataset.pct = u.hasLimit ? String(u.pct) : '';
+    els.ctxMeter.dataset.level = u.level;
+    els.ctxMeter.dataset.source = u.hasLimit ? st.source : '';
+    els.ctxMeter.dataset.baseline = u.hasBaseline ? '1' : '0';
+    els.ctxMeter.dataset.streaming = String(u.breakdown.streaming || 0);
+  }
+
   function updateGenParams() {
     const s = (info && info.settings) || {};
     const agent = chatAgent();
@@ -2525,17 +3091,93 @@
     else els.emptySub.textContent = '启动 llama 服务后，就能在这里和本地模型对话；也可以点左上角「模型医生」直接体检模型。';
 
     updateGenParams();
+    renderThinkingControl();
+    scheduleContextMeterUpdate(180);
   }
 
   // ------------------------------------------------------------------
   // 消息渲染
   // ------------------------------------------------------------------
 
-  function buildReasoningEl(text) {
+  const PERF_TITLE = '思考速度 / 正文速度（tok/s） · 首字耗时（正文首个 token；≥15 秒通常含大模型首次冷加载权重耗时） · 思考首字耗时（首个思考 token） · 本轮总耗时';
+
+  function round1(v) {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null;
+  }
+
+  function syncStatsToMsg(msg, st, startedAt) {
+    if (!msg || !st) return;
+    msg.reasoningTokens = Math.max(0, Math.round(Number(st.reasoningTokens) || 0));
+    msg.contentTokens = Math.max(0, Math.round(Number(st.contentTokens) || 0));
+    msg.reasoningTps = round1(st.reasoningTps);
+    msg.contentTps = round1(st.contentTps);
+    msg.reasoningApprox = !!st.reasoningApprox;
+    msg.contentApprox = !!st.contentApprox;
+    msg.reasoningInterrupted = !!st.reasoningInterrupted;
+    msg.reasoningDone = !!st.reasoningDone;
+    if (st.firstReasoningAt > 0) msg.thinkingFirstMs = Math.max(0, Math.round(st.firstReasoningAt - startedAt));
+    if (st.firstContentAt > 0) msg.ttftMs = Math.max(0, Math.round(st.firstContentAt - startedAt));
+  }
+
+  function reasoningStatsText(msg, isLive) {
+    if (!msg) return '';
+    const tokens = Number(msg.reasoningTokens) || 0;
+    const hasTps = msg.reasoningTps > 0;
+    if (!tokens && !hasTps) return '';
+    const speed = hasTps ? `${core.formatTps(msg.reasoningTps, msg.reasoningApprox)} tok/s` : '';
+    if (isLive && !msg.reasoningDone) {
+      const parts = ['思考中'];
+      if (speed) parts.push(speed);
+      if (tokens > 0) parts.push(`已思考 ${core.formatTokenCount(tokens)} tokens`);
+      return parts.join(' · ');
+    }
+    const parts = [msg.reasoningInterrupted ? '思考已停止' : '思考完成'];
+    if (speed) parts.push(speed);
+    if (tokens > 0) parts.push(`${core.formatTokenCount(tokens)} tokens`);
+    return parts.join(' · ');
+  }
+
+  function perfText(msg, isStreaming) {
+    if (!msg || msg.toolPending || msg.toolData) return '';
+    const segs = [];
+    if (msg.reasoningTps > 0) segs.push(`思考 ${core.formatTps(msg.reasoningTps, msg.reasoningApprox)} tok/s`);
+    const hasContent = !!msg.content || msg.contentTokens > 0;
+    const bodyTps = msg.contentTps > 0 ? msg.contentTps : (hasContent && msg.tps > 0 ? msg.tps : null);
+    if (bodyTps > 0) segs.push(`正文 ${core.formatTps(bodyTps, msg.contentApprox && msg.contentTps > 0)} tok/s`);
+    if (msg.ttftMs > 0) {
+      const firstAnyMs = Number(msg.thinkingFirstMs) > 0 ? Number(msg.thinkingFirstMs) : Number(msg.ttftMs);
+      segs.push(`首字 ${(Number(msg.ttftMs) / 1000).toFixed(1)}s${firstAnyMs >= 15000 ? '（含模型冷加载）' : ''}`);
+    }
+    if (msg.thinkingFirstMs > 0) segs.push(`思考首字 ${(Number(msg.thinkingFirstMs) / 1000).toFixed(1)}s`);
+    if (!isStreaming && msg.totalMs > 0) segs.push(`用时 ${(Number(msg.totalMs) / 1000).toFixed(1)}s`);
+    return segs.join(' · ');
+  }
+
+  function updatePerfEl(el, msg, isStreaming) {
+    if (!el) return;
+    const txt = perfText(msg, isStreaming);
+    if (el.textContent !== txt) el.textContent = txt;
+    el.hidden = !txt;
+    el.title = PERF_TITLE;
+  }
+
+  function buildReasoningEl(text, statsText) {
     const d = document.createElement('details');
     d.className = 'reasoning';
     const s = document.createElement('summary');
-    s.textContent = '思考过程';
+    const label = document.createElement('span');
+    label.className = 'reasoning-label';
+    label.textContent = '思考过程';
+    const stats = document.createElement('span');
+    stats.className = 'reasoning-stats mono';
+    if (statsText) {
+      stats.textContent = statsText;
+      stats.title = statsText;
+    } else {
+      stats.hidden = true;
+    }
+    s.append(label, stats);
     const body = document.createElement('div');
     body.className = 'reasoning-body';
     body.textContent = text;
@@ -2625,23 +3267,29 @@
     const mModel = document.createElement('span');
     mModel.className = 'm-model';
     mModel.textContent = msg.model || '';
+    if (msg.model) mModel.title = msg.model;
     const mTime = document.createElement('span');
     mTime.textContent = fmtClock(msg.ts);
     meta.append(mName, mModel, mTime);
-    if (!msg.toolPending && !msg.toolData && (msg.ttftMs || msg.tps || msg.totalMs)) {
+    if (msg.thinkingLevel && !msg.toolPending && !msg.toolData) {
+      const mThink = document.createElement('span');
+      mThink.className = 'mono msg-think' + (msg.thinkingDegraded ? ' is-degraded' : '');
+      const lvText = msg.thinkingLevel === 'auto' ? '思考 模板默认' : msg.thinkingLevel === 'off' ? '不思考' : `思考 ${AgentCore.THINKING_LABELS[msg.thinkingLevel] || msg.thinkingLevel}`;
+      mThink.textContent = msg.thinkingDegraded ? `${lvText} · 已降级` : lvText;
+      mThink.title = msg.thinkingDegraded
+        ? `降级原因：${msg.thinkingDegradedReason || '模型模板不接受思考字段，已按默认生成'}`
+        : `本轮思考档位：${lvText}${msg.thinkingEffort && msg.thinkingEffort !== 'off' ? `（模型 ${msg.thinkingEffort} 档）` : ''}`;
+      meta.append(mThink);
+    }
+    if (!msg.toolPending && !msg.toolData) {
       const t = document.createElement('span');
       t.className = 'mono msg-perf';
-      const segs = [];
-      if (msg.ttftMs > 0) segs.push(`首字 ${(Number(msg.ttftMs) / 1000).toFixed(1)}s${Number(msg.ttftMs) >= 15000 ? '（含模型冷加载）' : ''}`);
-      if (msg.tps) segs.push(`${Number(msg.tps).toFixed(1)} tok/s`);
-      if (msg.totalMs > 0 && !isStreaming) segs.push(`用时 ${(Number(msg.totalMs) / 1000).toFixed(1)}s`);
-      t.textContent = segs.join(' · ');
-      t.title = '正文首字耗时（≥15 秒通常含大模型首次冷加载权重耗时，加载完成后后续对话无需重复加载） · 生成速度（tok/s） · 本轮总耗时';
+      updatePerfEl(t, msg, isStreaming);
       meta.append(t);
     }
     main.append(meta);
 
-    if (msg.reasoning) main.append(buildReasoningEl(msg.reasoning));
+    if (msg.reasoning) main.append(buildReasoningEl(msg.reasoning, reasoningStatsText(msg, isStreaming)));
 
     if (msg.toolPending || msg.toolData) {
       mModel.textContent = '本机工具执行';
@@ -2802,16 +3450,28 @@
     if (!row) return;
     const stick = isNearBottom();
     const msg = stream.msg;
+    if (stream.meter && stream.startedAt) syncStatsToMsg(msg, stream.meter.snapshot(), stream.startedAt);
+    renderContextMeter();
 
     let reasoningEl = row.querySelector('.reasoning');
     const content = row.querySelector('.msg-content');
     if (msg.reasoning && !reasoningEl && content) {
-      reasoningEl = buildReasoningEl(msg.reasoning);
+      reasoningEl = buildReasoningEl(msg.reasoning, reasoningStatsText(msg, true));
       content.parentNode.insertBefore(reasoningEl, content);
     } else if (reasoningEl && msg.reasoning) {
       const body = reasoningEl.querySelector('.reasoning-body');
-      if (body) body.textContent = msg.reasoning;
+      const bodyText = msg.reasoning;
+      if (body && body.textContent !== bodyText) body.textContent = bodyText;
+      const statsEl = reasoningEl.querySelector('.reasoning-stats');
+      if (statsEl) {
+        const stTxt = reasoningStatsText(msg, true);
+        if (statsEl.textContent !== stTxt) statsEl.textContent = stTxt;
+        statsEl.hidden = !stTxt;
+        if (statsEl.title !== stTxt) statsEl.title = stTxt;
+      }
     }
+    const perfEl = row.querySelector('.msg-perf');
+    if (perfEl) updatePerfEl(perfEl, msg, true);
     if (content) {
       if (msg.content) {
         // 流式阶段只做 O(n) 纯文本预览（不反复解析 Markdown 代码围栏），结束后再一次性完整渲染 Markdown
@@ -2909,6 +3569,7 @@
     if (!pendingAttachments.length) return;
     pendingAttachments = [];
     renderAttachments();
+    scheduleContextMeterUpdate(0);
   }
 
   function addAttachmentFiles(files) {
@@ -2939,6 +3600,7 @@
       added += 1;
     }
     renderAttachments();
+    scheduleContextMeterUpdate(0);
     if (tooMany) toast(`最多添加 ${MAX_ATTACHMENTS} 个附件`, true);
     else if (added) toast(`已添加 ${added} 个附件，发送时会作为上下文一并提交`);
     else if (skipped) toast('没有可添加的文本文件', true);
@@ -3007,6 +3669,7 @@
     }
     const agent = agentById(conv.agentId || activeAgentId);
     conv.messages = conv.messages.slice(0, idx);
+    delete conv.ctxBaseline; // 重新生成会改写助手消息，旧基线不再代表当前上下文
     const msg = { role: 'assistant', content: '', reasoning: '', ts: Date.now(), model: selectedModel, agentId: agent.id };
     conv.messages.push(msg);
     conv.modelId = selectedModel;
@@ -3035,27 +3698,91 @@
     }
   }
 
+  /** 把本轮 usage 写入会话基线（无 usage 时按 T0-2 兜底：timings.prompt_n + cache_n / predicted_n） */
+  function commitContextBaseline(conv, msg, finalTimings) {
+    if (!conv || !msg || msg.error) return false;
+    let promptTokens = 0;
+    let completionTokens = 0;
+    let source = '';
+    const u = msg.usage;
+    if (u && Number.isFinite(Number(u.prompt_tokens)) && Number(u.prompt_tokens) > 0) {
+      promptTokens = Math.round(Number(u.prompt_tokens));
+      if (Number.isFinite(Number(u.completion_tokens)) && Number(u.completion_tokens) >= 0) {
+        completionTokens = Math.round(Number(u.completion_tokens));
+      } else if (Number.isFinite(Number(u.total_tokens))) {
+        completionTokens = Math.max(0, Math.round(Number(u.total_tokens) - promptTokens));
+      }
+      source = 'usage';
+    } else if (finalTimings && Number(finalTimings.prompt_n) > 0) {
+      promptTokens = Math.round(Number(finalTimings.prompt_n) + Math.max(0, Number(finalTimings.cache_n) || 0));
+      completionTokens = Math.max(0, Math.round(Number(finalTimings.predicted_n) || 0));
+      source = 'timings';
+    }
+    if (!(promptTokens > 0)) return false;
+    conv.ctxBaseline = {
+      promptTokens,
+      completionTokens,
+      reasoningTokens: Math.max(0, Math.round(Number(msg.reasoningTokens) || 0)),
+      at: Date.now(),
+      messageCount: Array.isArray(conv.messages) ? conv.messages.length : 0,
+      modelId: msg.model || conv.modelId || selectedModel || '',
+      source
+    };
+    return true;
+  }
+
   async function runCompletion(conv, msg, opts = {}) {
     const o = opts && typeof opts === 'object' ? opts : {};
     const isAppend = !!o.append;
     const controller = new AbortController();
-    stream = { convId: conv.id, msg, controller };
+    const meter = core.createSpeedMeter();
+    const startedAt = performance.now();
+    stream = {
+      convId: conv.id,
+      msg,
+      controller,
+      meter,
+      startedAt,
+      appendPrefixTokens: isAppend && msg && msg.content ? core.estimateMessageTokens(msg.content) : 0
+    };
     cancelStreamRenderTimer();
     lastStreamRenderAt = 0;
     msg.stopped = false;
     msg.error = null;
     msg.truncated = false;
     msg.tps = null;
-    const startedAt = performance.now();
+    msg.usage = null;
+    msg.usageDegraded = false;
+    msg.contentTps = null;
+    msg.reasoningTps = null;
+    msg.reasoningTokens = 0;
+    msg.contentTokens = 0;
+    msg.reasoningApprox = false;
+    msg.contentApprox = false;
+    msg.reasoningInterrupted = false;
+    msg.reasoningDone = false;
+    msg.thinkingFirstMs = 0;
+    msg.ttftMs = 0;
+    msg.totalMs = 0;
+    msg.timingsDegraded = false;
     renderMessages();
     updateComposer();
+    renderContextMeter();
     scrollMessagesToBottom();
 
     const settings = (info && info.settings) || {};
     const agent = o.systemPromptOverride
       ? { prompt: o.systemPromptOverride, temperature: null }
       : agentById(msg.agentId || conv.agentId);
-    const cfg = AgentCore.resolveChatConfig(agent, settings);
+    const cfg = AgentCore.resolveChatConfig(agent, settings, conv);
+    const thinkingProfile = thinkingProfileForModel(msg.model || selectedModel || conv.modelId || '');
+    const thinkingReq = AgentCore.buildThinkingRequest(thinkingProfile, cfg.thinkingLevel);
+    msg.thinkingRequested = cfg.thinkingLevel;
+    msg.thinkingLevel = thinkingReq.level;
+    msg.thinkingEffort = thinkingReq.effort || '';
+    msg.thinkingDegraded = !!thinkingReq.degraded;
+    msg.thinkingDegradedReason = thinkingReq.degraded ? (thinkingReq.reason || '当前模型不支持该档位，已按模板默认') : '';
+    msg.thinkingDisabledForModel = false;
     const base = service.url || `http://127.0.0.1:${service.port}`;
     const payloadMessages = [];
     if (cfg.systemPrompt && cfg.systemPrompt.trim()) payloadMessages.push({ role: 'system', content: cfg.systemPrompt });
@@ -3079,11 +3806,20 @@
       top_p: cfg.topP,
       repeat_penalty: cfg.repeatPenalty,
       max_tokens: cfg.maxTokens > 0 ? cfg.maxTokens : -1,
-      cache_prompt: true
+      cache_prompt: true,
+      // T1-3：末 chunk 带 usage，用于上下文基线校准（旧版引擎 400 时自动降级）
+      stream_options: { include_usage: true },
+      // T0-2 H3：每 token 附 timings；旧版引擎不支持时 400 自动降级并切滑窗估算
+      timings_per_token: true
     };
     if (Number.isInteger(cfg.topK) && cfg.topK > 0) body.top_k = cfg.topK;
-    if (cfg.thinkingMode === 'off') body.chat_template_kwargs = { enable_thinking: false };
-    if (cfg.reasoningBudget !== -1) body.reasoning_budget = cfg.reasoningBudget;
+    // T1-1 思考契约：off 只发 chat_template_kwargs.enable_thinking=false；
+    // low/medium/high 只发顶层 reasoning_effort；auto 两者都不发，跟随模板默认。
+    if (thinkingReq.fields.chat_template_kwargs) {
+      body.chat_template_kwargs = { ...thinkingReq.fields.chat_template_kwargs };
+    }
+    if (thinkingReq.fields.reasoning_effort) body.reasoning_effort = thinkingReq.fields.reasoning_effort;
+    // 明确不发数字思考预算（T0-1 证实 reasoning_budget 被引擎忽略）
 
     const postChat = (payloadObj) => fetch(base + '/v1/chat/completions', {
       method: 'POST',
@@ -3102,20 +3838,36 @@
     };
 
     let finalTimings = null;
-    let firstChunkAt = 0;
-    let firstContentAt = 0;
     try {
       let res = await postChat(body);
-      if (res.status === 400 && (body.chat_template_kwargs || body.reasoning_budget !== undefined)) {
+      if (res.status === 400) {
         const err400 = await res.text().catch(() => '');
-        if (/chat_template_kwargs|reasoning_budget|reasoning|template|template_kwargs/i.test(err400)) {
-          // 旧模板 GGUF 不支持 chat_template_kwargs / reasoning_budget 时自动降级重试一次
-          delete body.chat_template_kwargs;
-          delete body.reasoning_budget;
-          res = await postChat(body);
-        } else {
-          throw new Error(parseErrorJson(err400, 400));
+        let retry = false;
+        if (body.timings_per_token && /timings_per_token/i.test(err400)) {
+          // 旧版引擎不认识 timings_per_token：去掉该字段重试一次，自动走客户端滑窗估算
+          delete body.timings_per_token;
+          msg.timingsDegraded = true;
+          retry = true;
         }
+        if (body.stream_options && /stream_options|include_usage/i.test(err400)) {
+          // 旧版引擎不支持 stream_options：去掉后重试一次，结束时改用 timings.prompt_n/cache_n 兜底基线
+          delete body.stream_options;
+          msg.usageDegraded = true;
+          retry = true;
+        }
+        if ((body.chat_template_kwargs || body.reasoning_effort !== undefined) && /chat_template_kwargs|reasoning_effort|reasoning|template|template_kwargs/i.test(err400)) {
+          // 模板不支持所选思考字段：按契约降级为 auto（不带任何思考字段）重试一次，并在消息元信息标注
+          delete body.chat_template_kwargs;
+          delete body.reasoning_effort;
+          msg.thinkingDegraded = true;
+          msg.thinkingDegradedReason = '模型模板不接受所选思考字段，已按模板默认降级重试一次';
+          msg.thinkingLevel = 'auto';
+          msg.thinkingEffort = '';
+          msg.thinkingDisabledForModel = true;
+          retry = true;
+        }
+        if (retry) res = await postChat(body);
+        else throw new Error(parseErrorJson(err400, 400));
       }
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
@@ -3130,18 +3882,17 @@
         for (const ev of events) {
           if (ev.kind === 'error') throw new Error(ev.message);
           if (ev.kind === 'chunk') {
-            if (ev.reasoning) {
-              if (!firstChunkAt) firstChunkAt = performance.now();
-              msg.reasoning = (msg.reasoning || '') + ev.reasoning;
-            }
-            if (ev.content) {
-              if (!firstChunkAt) firstChunkAt = performance.now();
-              if (!firstContentAt) firstContentAt = performance.now();
-              msg.content += ev.content;
-            }
+            if (ev.reasoning) msg.reasoning = (msg.reasoning || '') + ev.reasoning;
+            if (ev.content) msg.content += ev.content;
             if (ev.timings) finalTimings = ev.timings;
+            if (ev.usage) msg.usage = ev.usage;
             if (ev.finishReason) msg.finishReason = ev.finishReason;
-            if (ev.content || ev.reasoning) scheduleStreamRender();
+            syncStatsToMsg(msg, meter.ingest({
+              content: ev.content,
+              reasoning: ev.reasoning,
+              timings: ev.timings
+            }, performance.now()), startedAt);
+            if (ev.content || ev.reasoning || ev.timings) scheduleStreamRender();
           }
         }
       };
@@ -3158,13 +3909,19 @@
       else msg.error = (err && err.message) || String(err);
     } finally {
       cancelStreamRenderTimer();
+      const endPhase = meter.snapshot().phase;
+      const interrupted = !!(msg.stopped || msg.error) && endPhase === 'reasoning';
+      const finalStats = meter.finalize(finalTimings, { interrupted });
+      syncStatsToMsg(msg, finalStats, startedAt);
       const tps = finalTimings && Number(finalTimings.predicted_per_second);
       if (tps && Number.isFinite(tps) && tps > 0) msg.tps = Math.round(tps * 10) / 10;
-      const fAt = firstContentAt || firstChunkAt;
-      if (fAt) msg.ttftMs = Math.max(0, Math.round(fAt - startedAt));
+      else if (finalStats.contentTps > 0) msg.tps = Math.round(finalStats.contentTps * 10) / 10;
+      else if (finalStats.reasoningTps > 0) msg.tps = Math.round(finalStats.reasoningTps * 10) / 10;
+      msg.reasoningDone = true;
       msg.totalMs = Math.max(0, Math.round(performance.now() - startedAt));
       msg.truncated = msg.finishReason === 'length' && !msg.stopped && !msg.error;
       stream = null;
+      commitContextBaseline(conv, msg, finalTimings);
       conv.updatedAt = Date.now();
       saveConversations();
       if (activeId === conv.id) {
@@ -3172,6 +3929,7 @@
         scrollMessagesToBottom();
       }
       updateComposer();
+      renderContextMeter();
       refreshModels();
       if (msg.error) toast(`生成失败：${msg.error}`, true);
     }
@@ -3220,6 +3978,9 @@
         agentId: agent.id,
         messages: []
       };
+      // 仅当用户在新会话里显式点过底栏档位才写入覆盖；否则保持无覆盖，继承智能体偏好/全局默认
+      if (AgentCore.THINKING_LEVELS.includes(draftThinkingLevel)) conv.thinkingLevel = draftThinkingLevel;
+      draftThinkingLevel = '';
       conversations.unshift(conv);
       activeId = conv.id;
     } else {
@@ -4182,6 +4943,332 @@
     updateRepoModalFooter();
   }
 
+  function repoModalViewport() {
+    const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1280);
+    const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 800);
+    return { vw, vh };
+  }
+
+  function repoModalLimits(vw, vh) {
+    const maxW = Math.max(240, vw - REPO_MODAL_VIEWPORT_MARGIN);
+    const maxH = Math.max(200, vh - REPO_MODAL_VIEWPORT_MARGIN);
+    return {
+      minW: Math.min(REPO_MODAL_MIN_W, maxW),
+      minH: Math.min(REPO_MODAL_MIN_H, maxH),
+      maxW,
+      maxH
+    };
+  }
+
+  function clampRepoModalValue(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+
+  function clampRepoModalSize(w, h, vw, vh) {
+    const lim = repoModalLimits(vw, vh);
+    return {
+      w: clampRepoModalValue(Number.isFinite(w) ? w : lim.minW, lim.minW, lim.maxW),
+      h: clampRepoModalValue(Number.isFinite(h) ? h : lim.minH, lim.minH, lim.maxH)
+    };
+  }
+
+  function repoModalMaximizedSize(vw, vh) {
+    const lim = repoModalLimits(vw, vh);
+    return {
+      w: clampRepoModalValue(vw - REPO_MODAL_MAX_GAP, lim.minW, lim.maxW),
+      h: clampRepoModalValue(vh - REPO_MODAL_MAX_GAP, lim.minH, lim.maxH)
+    };
+  }
+
+  function readRepoModalGeometry() {
+    try {
+      const raw = storageGet(REPO_MODAL_GEO_KEY);
+      if (!raw) return null;
+      const o = JSON.parse(raw);
+      if (!o || typeof o !== 'object') return null;
+      const w = Number(o.w);
+      const h = Number(o.h);
+      return {
+        w: Number.isFinite(w) && w > 0 ? w : 0,
+        h: Number.isFinite(h) && h > 0 ? h : 0,
+        maximized: !!o.maximized
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveRepoModalGeometry(geo = repoModalGeo) {
+    if (!geo) return;
+    storageSet(REPO_MODAL_GEO_KEY, JSON.stringify({
+      w: Math.round(Number(geo.w) || 0),
+      h: Math.round(Number(geo.h) || 0),
+      maximized: !!geo.maximized
+    }));
+  }
+
+  function syncRepoModalMaxUI(maximized) {
+    if (els.repoModalDialog) els.repoModalDialog.classList.toggle('is-maximized', !!maximized);
+    if (!els.btnRepoMax) return;
+    const label = maximized ? '还原为默认尺寸' : '放大到近全屏';
+    els.btnRepoMax.setAttribute('aria-pressed', maximized ? 'true' : 'false');
+    els.btnRepoMax.setAttribute('aria-label', label);
+    els.btnRepoMax.title = `${label}（双击标题栏切换）`;
+  }
+
+  function clearRepoModalUserPosition(modal) {
+    if (!modal) return;
+    modal.classList.remove('is-user-positioned');
+    modal.style.position = '';
+    modal.style.left = '';
+    modal.style.top = '';
+    modal.style.margin = '';
+  }
+
+  function applyRepoModalGeometry() {
+    const modal = els.repoModalDialog;
+    if (!modal) return;
+    const { vw, vh } = repoModalViewport();
+    if (!repoModalGeo) repoModalGeo = readRepoModalGeometry() || { w: 0, h: 0, maximized: false };
+    clearRepoModalUserPosition(modal);
+    modal.classList.remove('is-resizing');
+    if (repoModalGeo.maximized) {
+      const m = repoModalMaximizedSize(vw, vh);
+      modal.style.width = `${m.w}px`;
+      modal.style.height = `${m.h}px`;
+      syncRepoModalMaxUI(true);
+      return;
+    }
+    syncRepoModalMaxUI(false);
+    if (repoModalGeo.w > 0 && repoModalGeo.h > 0) {
+      const s = clampRepoModalSize(repoModalGeo.w, repoModalGeo.h, vw, vh);
+      repoModalGeo.w = s.w;
+      repoModalGeo.h = s.h;
+      modal.style.width = `${s.w}px`;
+      modal.style.height = `${s.h}px`;
+    } else {
+      modal.style.width = '';
+      modal.style.height = '';
+    }
+  }
+
+  function resetRepoModalToDefaultSize() {
+    const modal = els.repoModalDialog;
+    if (!modal) return;
+    clearRepoModalUserPosition(modal);
+    modal.classList.remove('is-maximized');
+    modal.style.width = '';
+    modal.style.height = '';
+    repoModalGeo = { w: 0, h: 0, maximized: false };
+    syncRepoModalMaxUI(false);
+    try { localStorage.removeItem(REPO_MODAL_GEO_KEY); } catch { /* 忽略 */ }
+  }
+
+  function toggleRepoModalMaximize() {
+    const modal = els.repoModalDialog;
+    if (!modal || !els.repoModal || els.repoModal.hidden) return;
+    if (!repoModalGeo) repoModalGeo = readRepoModalGeometry() || { w: 0, h: 0, maximized: false };
+    const { vw, vh } = repoModalViewport();
+    const currentlyMax = modal.classList.contains('is-maximized');
+    if (!currentlyMax) {
+      const rect = modal.getBoundingClientRect();
+      repoModalGeo.w = Math.round(rect.width);
+      repoModalGeo.h = Math.round(rect.height);
+      repoModalGeo.maximized = true;
+      clearRepoModalUserPosition(modal);
+      const m = repoModalMaximizedSize(vw, vh);
+      modal.style.width = `${m.w}px`;
+      modal.style.height = `${m.h}px`;
+      syncRepoModalMaxUI(true);
+    } else {
+      repoModalGeo.maximized = false;
+      clearRepoModalUserPosition(modal);
+      if (repoModalGeo.w > 0 && repoModalGeo.h > 0) {
+        const s = clampRepoModalSize(repoModalGeo.w, repoModalGeo.h, vw, vh);
+        repoModalGeo.w = s.w;
+        repoModalGeo.h = s.h;
+        modal.style.width = `${s.w}px`;
+        modal.style.height = `${s.h}px`;
+      } else {
+        modal.style.width = '';
+        modal.style.height = '';
+      }
+      syncRepoModalMaxUI(false);
+    }
+    saveRepoModalGeometry();
+  }
+
+  function clampRepoModalToViewport(opts = {}) {
+    const modal = els.repoModalDialog;
+    if (!modal || !els.repoModal || els.repoModal.hidden) return;
+    const { vw, vh } = repoModalViewport();
+    if (!repoModalGeo) repoModalGeo = { w: 0, h: 0, maximized: modal.classList.contains('is-maximized') };
+    if (repoModalGeo.maximized || modal.classList.contains('is-maximized')) {
+      repoModalGeo.maximized = true;
+      clearRepoModalUserPosition(modal);
+      const m = repoModalMaximizedSize(vw, vh);
+      modal.style.width = `${m.w}px`;
+      modal.style.height = `${m.h}px`;
+      syncRepoModalMaxUI(true);
+      return;
+    }
+    const hasInlineSize = !!(modal.style.width || modal.style.height);
+    if (!hasInlineSize && !(repoModalGeo.w > 0 && repoModalGeo.h > 0)) {
+      modal.style.width = '';
+      modal.style.height = '';
+      return;
+    }
+    const rect = modal.getBoundingClientRect();
+    const s = clampRepoModalSize(
+      repoModalGeo.w > 0 ? repoModalGeo.w : rect.width,
+      repoModalGeo.h > 0 ? repoModalGeo.h : rect.height,
+      vw,
+      vh
+    );
+    repoModalGeo.w = s.w;
+    repoModalGeo.h = s.h;
+    modal.style.width = `${s.w}px`;
+    modal.style.height = `${s.h}px`;
+    if (modal.classList.contains('is-user-positioned')) {
+      const half = REPO_MODAL_VIEWPORT_MARGIN / 2;
+      const left = parseFloat(modal.style.left);
+      const top = parseFloat(modal.style.top);
+      const maxLeft = Math.max(half, vw - half - s.w);
+      const maxTop = Math.max(half, vh - half - s.h);
+      modal.style.left = `${clampRepoModalValue(Number.isFinite(left) ? left : half, half, maxLeft)}px`;
+      modal.style.top = `${clampRepoModalValue(Number.isFinite(top) ? top : half, half, maxTop)}px`;
+    }
+    if (opts.save !== false) {
+      clearTimeout(repoModalSaveTimer);
+      repoModalSaveTimer = setTimeout(() => {
+        repoModalSaveTimer = 0;
+        saveRepoModalGeometry();
+      }, 80);
+    }
+  }
+
+  function beginRepoModalResize(e) {
+    const modal = els.repoModalDialog;
+    const handle = els.repoModalResize;
+    if (!modal || !handle || !els.repoModal || els.repoModal.hidden) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    const rect = modal.getBoundingClientRect();
+    modal.classList.add('is-user-positioned');
+    modal.style.position = 'fixed';
+    modal.style.left = `${rect.left}px`;
+    modal.style.top = `${rect.top}px`;
+    modal.style.margin = '0';
+    modal.style.width = `${rect.width}px`;
+    modal.style.height = `${rect.height}px`;
+    modal.classList.remove('is-maximized');
+    syncRepoModalMaxUI(false);
+    if (!repoModalGeo) repoModalGeo = { w: Math.round(rect.width), h: Math.round(rect.height), maximized: false };
+    repoModalGeo.maximized = false;
+    repoModalDrag = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: rect.width,
+      startH: rect.height,
+      startLeft: rect.left,
+      startTop: rect.top
+    };
+    try { handle.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+    modal.classList.add('is-resizing');
+    document.body.classList.add('modal-resizing');
+  }
+
+  function moveRepoModalResize(e) {
+    const drag = repoModalDrag;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const modal = els.repoModalDialog;
+    if (!modal) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      endRepoModalResize(e);
+      return;
+    }
+    e.preventDefault();
+    const { vw, vh } = repoModalViewport();
+    const lim = repoModalLimits(vw, vh);
+    const half = REPO_MODAL_VIEWPORT_MARGIN / 2;
+    const w = clampRepoModalValue(drag.startW + (e.clientX - drag.startX), lim.minW, lim.maxW);
+    const h = clampRepoModalValue(drag.startH + (e.clientY - drag.startY), lim.minH, lim.maxH);
+    const maxLeft = Math.max(half, vw - half - w);
+    const maxTop = Math.max(half, vh - half - h);
+    const left = clampRepoModalValue(drag.startLeft, half, maxLeft);
+    const top = clampRepoModalValue(drag.startTop, half, maxTop);
+    modal.style.width = `${w}px`;
+    modal.style.height = `${h}px`;
+    modal.style.left = `${left}px`;
+    modal.style.top = `${top}px`;
+  }
+
+  function endRepoModalResize(e) {
+    const drag = repoModalDrag;
+    if (!drag) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== drag.pointerId) return;
+    repoModalDrag = null;
+    const modal = els.repoModalDialog;
+    if (els.repoModalResize) {
+      try { els.repoModalResize.releasePointerCapture(drag.pointerId); } catch { /* 忽略 */ }
+    }
+    if (modal) {
+      modal.classList.remove('is-resizing');
+      const rect = modal.getBoundingClientRect();
+      if (repoModalGeo) {
+        repoModalGeo.w = Math.round(rect.width);
+        repoModalGeo.h = Math.round(rect.height);
+        repoModalGeo.maximized = false;
+        saveRepoModalGeometry();
+      }
+    }
+    document.body.classList.remove('modal-resizing');
+  }
+
+  function onRepoModalResizeKeydown(e) {
+    const modal = els.repoModalDialog;
+    if (!modal || !els.repoModal || els.repoModal.hidden) return;
+    if (e.key === 'Home') {
+      e.preventDefault();
+      resetRepoModalToDefaultSize();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleRepoModalMaximize();
+      return;
+    }
+    const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const d = dirs[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 48 : 16;
+    const rect = modal.getBoundingClientRect();
+    const { vw, vh } = repoModalViewport();
+    const lim = repoModalLimits(vw, vh);
+    const w = clampRepoModalValue(rect.width + d[0] * step, lim.minW, lim.maxW);
+    const h = clampRepoModalValue(rect.height + d[1] * step, lim.minH, lim.maxH);
+    const half = REPO_MODAL_VIEWPORT_MARGIN / 2;
+    if (modal.classList.contains('is-maximized')) {
+      modal.classList.remove('is-maximized');
+      syncRepoModalMaxUI(false);
+    }
+    if (modal.classList.contains('is-user-positioned')) {
+      const maxLeft = Math.max(half, vw - half - w);
+      const maxTop = Math.max(half, vh - half - h);
+      modal.style.left = `${clampRepoModalValue(rect.left, half, maxLeft)}px`;
+      modal.style.top = `${clampRepoModalValue(rect.top, half, maxTop)}px`;
+    }
+    modal.style.width = `${w}px`;
+    modal.style.height = `${h}px`;
+    if (!repoModalGeo) repoModalGeo = { w: 0, h: 0, maximized: false };
+    repoModalGeo.w = Math.round(w);
+    repoModalGeo.h = Math.round(h);
+    repoModalGeo.maximized = false;
+    saveRepoModalGeometry();
+  }
+
   async function openRepoModal(repoId, opts = {}) {
     if (!els.repoModal || !repoId) return;
     const seq = ++hfRepoSeq;
@@ -4198,6 +5285,7 @@
     if (oldErr) oldErr.remove();
     els.chkDownloadPreflight.checked = opts.preflight != null ? !!opts.preflight : storageGet('llamaLauncher.hfPreflight', '1') !== '0';
     els.repoModal.hidden = false;
+    applyRepoModalGeometry();
     document.body.classList.add('has-modal-open');
     els.btnRepoCancel.focus();
 
@@ -4455,8 +5543,16 @@
 
   function closeRepoModal() {
     if (!els.repoModal || els.repoModal.hidden) return;
+    if (repoModalDrag) endRepoModalResize();
+    clearTimeout(repoModalClampTimer);
+    repoModalClampTimer = 0;
+    clearTimeout(repoModalSaveTimer);
+    repoModalSaveTimer = 0;
+    if (els.repoModalDialog) els.repoModalDialog.classList.remove('is-resizing');
+    document.body.classList.remove('modal-resizing');
     const restoreTo = repoModalState && repoModalState.lastFocus;
     repoModalState = null;
+    repoModalGeo = null;
     hfRepoSeq += 1;
     els.repoModal.hidden = true;
     if (!els.diagModal || els.diagModal.hidden) document.body.classList.remove('has-modal-open');
@@ -5373,6 +6469,7 @@
     renderAgentsView();
     renderModelsView();
     updateGenParams();
+    renderThinkingControl();
   }
 
   // ------------------------------------------------------------------
@@ -5447,6 +6544,12 @@
     const r = await api.updateSettings(patch);
     if (r && r.info) applyInfo(r.info);
     if (r && r.message) toast(r.message, !r.ok);
+    if (r && r.ok) {
+      ctxLimitSeq += 1;
+      ctxLimitInfo = null;
+      if (service.status === 'running') refreshContextLimit(true);
+      else renderContextMeter();
+    }
     if (r && r.ok && service.status === 'running') setTimeout(() => refreshModels(true), 1500);
     return r;
   }
@@ -5785,6 +6888,34 @@
     if (els.btnRepoCancel) els.btnRepoCancel.addEventListener('click', closeRepoModal);
     if (els.repoModalScrim) els.repoModalScrim.addEventListener('click', closeRepoModal);
     if (els.btnRepoDownload) els.btnRepoDownload.addEventListener('click', confirmRepoModalDownload);
+    if (els.btnRepoMax) els.btnRepoMax.addEventListener('click', toggleRepoModalMaximize);
+    if (els.repoModalHead) {
+      els.repoModalHead.addEventListener('dblclick', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button, a, input, label')) return;
+        e.preventDefault();
+        toggleRepoModalMaximize();
+      });
+    }
+    if (els.repoModalResize) {
+      els.repoModalResize.addEventListener('pointerdown', beginRepoModalResize);
+      els.repoModalResize.addEventListener('pointermove', moveRepoModalResize);
+      els.repoModalResize.addEventListener('pointerup', endRepoModalResize);
+      els.repoModalResize.addEventListener('pointercancel', endRepoModalResize);
+      els.repoModalResize.addEventListener('keydown', onRepoModalResizeKeydown);
+    }
+    // 手柄转为 fixed 定位或指针离开手柄后仍可能收到 pointermove/up；window 监听作为捕获丢失时的兜底
+    window.addEventListener('pointermove', moveRepoModalResize, { passive: false });
+    window.addEventListener('pointerup', endRepoModalResize);
+    window.addEventListener('pointercancel', endRepoModalResize);
+    window.addEventListener('blur', () => { if (repoModalDrag) endRepoModalResize(); });
+    window.addEventListener('resize', () => {
+      if (!els.repoModal || els.repoModal.hidden || repoModalDrag) return;
+      clearTimeout(repoModalClampTimer);
+      repoModalClampTimer = setTimeout(() => {
+        repoModalClampTimer = 0;
+        clampRepoModalToViewport({ save: true });
+      }, 80);
+    });
 
     // 诊断弹窗
     if (els.btnDiagCloseX) els.btnDiagCloseX.addEventListener('click', closeDiagnosisModal);
@@ -6438,8 +7569,7 @@
     if (els.rpTopK) els.rpTopK.value = String(src.topK != null ? src.topK : 20);
     if (els.rpRepeatPenalty) els.rpRepeatPenalty.value = String(src.repeatPenalty != null ? src.repeatPenalty : 1.05);
     if (els.rpMaxTokens) els.rpMaxTokens.value = String(src.maxTokens != null ? src.maxTokens : 2048);
-    ensureSelectOption(els.rpThinkingMode, src.thinkingMode || 'default');
-    if (els.rpReasoningBudget) els.rpReasoningBudget.value = String(src.reasoningBudget != null ? src.reasoningBudget : -1);
+    ensureSelectOption(els.rpThinkingLevel, src.thinkingLevel || 'auto');
     runParamsDraft = { ...src };
     syncRpLiveLabels();
     syncCtxChips();
@@ -6468,8 +7598,7 @@
     put(els.rpTopK, s.topK);
     put(els.rpRepeatPenalty, s.repeatPenalty);
     put(els.rpMaxTokens, s.maxTokens);
-    if (els.rpThinkingMode && document.activeElement !== els.rpThinkingMode) ensureSelectOption(els.rpThinkingMode, s.thinkingMode || 'default');
-    put(els.rpReasoningBudget, s.reasoningBudget);
+    if (els.rpThinkingLevel && document.activeElement !== els.rpThinkingLevel) ensureSelectOption(els.rpThinkingLevel, s.thinkingLevel || 'auto');
     syncRpLiveLabels();
     syncCtxChips();
     updateRpSaveLabel();
@@ -6513,10 +7642,8 @@
     if (repeatPenalty === null) return fail('重复惩罚需在 0.5–2 之间');
     const maxTokens = intIn(val(els.rpMaxTokens), 0, 32768, false);
     if (maxTokens === null) return fail('单次最大回复长度需为 0–32768 的整数（0 = 不限制）');
-    const thinkingMode = val(els.rpThinkingMode) || 'default';
-    if (!['default', 'off'].includes(thinkingMode)) return fail('思考模式仅支持 default 或 off');
-    const reasoningBudget = intIn(val(els.rpReasoningBudget), 64, 32768, true);
-    if (reasoningBudget === null) return fail('思考预算需为 -1（不限制）或 64–32768');
+    const thinkingLevel = val(els.rpThinkingLevel) || 'auto';
+    if (!AgentCore.THINKING_LEVELS.includes(thinkingLevel)) return fail('思考强度仅支持 auto / off / low / medium / high');
 
     const patch = {
       ctxSize,
@@ -6530,8 +7657,7 @@
       topK,
       repeatPenalty,
       maxTokens,
-      thinkingMode,
-      reasoningBudget
+      thinkingLevel
     };
     const s = (info && info.settings) || {};
     const drawerServerKeys = ['ctxSize', 'gpuLayers', 'parallelSlots', 'flashAttn', 'kvCacheType', 'threads'];
@@ -6549,15 +7675,15 @@
       btn.dataset.serverChanged = '0';
       return;
     }
-    const samplingDirty = ['temperature', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode', 'reasoningBudget'].some((k) => r.patch[k] !== s[k]);
+    const samplingDirty = ['temperature', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingLevel'].some((k) => r.patch[k] !== s[k]);
     btn.textContent = r.serverChanged ? '保存并重启服务' : samplingDirty ? '保存（即时生效）' : '保存';
     btn.dataset.serverChanged = r.serverChanged ? '1' : '0';
   }
 
   function applyRpPreset(kind) {
     const preset = kind === 'deep'
-      ? { ctxSize: 32768, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 8192, thinkingMode: 'default', reasoningBudget: -1 }
-      : { ctxSize: 16384, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 2048, thinkingMode: 'off', reasoningBudget: -1 };
+      ? { ctxSize: 32768, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 8192, thinkingLevel: 'high' }
+      : { ctxSize: 16384, parallelSlots: 1, gpuLayers: 'auto', flashAttn: 'on', kvCacheType: 'f16', threads: -1, temperature: 0.7, topP: 0.95, topK: 20, repeatPenalty: 1.05, maxTokens: 2048, thinkingLevel: 'off' };
     fillRpForm(preset);
     setRpStatus(kind === 'deep' ? '已填入「深度思考」预设，确认后点下方保存生效' : '已填入「极速秒回」预设，确认后点下方保存生效', false);
   }
@@ -6572,6 +7698,10 @@
       const shortName = rawName.length <= 24 ? rawName : `${rawName.replace(/\.gguf$/i, '').slice(0, 14)}…${rawName.slice(-11)}`;
       const ncText = mi.nativeCtx > 0 ? `原生上下文 ${Number(mi.nativeCtx).toLocaleString('zh-CN')}` : '原生上下文未标注';
       els.rpModelHint.textContent = `${shortName ? `参考 ${shortName} · ` : ''}${ncText} · 改采样免重启，改服务参数需重启`;
+    }
+    if (els.rpThinkingHint) {
+      const prof = thinkingProfileForModel(mi.id);
+      els.rpThinkingHint.textContent = `参考模型：${prof.note || '按模板默认'}；只影响新会话，保存后无需重启。`;
     }
     fillRpForm(info.settings || {});
     setRpStatus('', false);
@@ -6623,6 +7753,11 @@
         return;
       }
       if (res.info) applyInfo(res.info);
+      if (service.status === 'running') {
+        ctxLimitSeq += 1;
+        ctxLimitInfo = null;
+        refreshContextLimit(true);
+      }
       closeRunParams();
       toast(res.message || '运行参数已保存');
       if (res.info && res.info.state && res.info.state.status === 'running') {
@@ -7127,7 +8262,7 @@
     els.inputAgentTopK.value = target.topK != null ? String(target.topK) : '';
     els.inputAgentRepeatPenalty.value = target.repeatPenalty != null ? String(target.repeatPenalty) : '';
     els.inputAgentMaxTokens.value = target.maxTokens != null ? String(target.maxTokens) : '';
-    els.inputAgentThinking.value = target.thinkingMode || '';
+    els.inputAgentThinking.value = target.thinkingLevel || '';
     agentModalState.selectedIcon = AgentCore.ICON_KEYS.includes(target.icon) ? target.icon : 'spark';
     els.agentTempVal.textContent = Number(els.inputAgentTemp.value).toFixed(2);
     resetAgentOptPanel();
@@ -7157,7 +8292,70 @@
     });
   }
 
+  function bindThinkingEvents() {
+    const seg = els.thinkingSeg;
+    if (seg) {
+      for (const btn of seg.querySelectorAll('.thinking-opt')) {
+        btn.addEventListener('click', (e) => {
+          if (suppressThinkingClick) {
+            suppressThinkingClick = false;
+            e.preventDefault();
+            return;
+          }
+          setConversationThinking(btn.dataset.level);
+        });
+        btn.addEventListener('pointerdown', (e) => {
+          if (btn.disabled) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          if (thinkingLongPressTimer) clearTimeout(thinkingLongPressTimer);
+          suppressThinkingClick = false;
+          const lv = btn.dataset.level;
+          thinkingLongPressTimer = setTimeout(() => {
+            thinkingLongPressTimer = 0;
+            suppressThinkingClick = true;
+            openThinkingMenu(lv);
+          }, 550);
+        });
+        const cancelPress = () => {
+          if (thinkingLongPressTimer) {
+            clearTimeout(thinkingLongPressTimer);
+            thinkingLongPressTimer = 0;
+          }
+        };
+        btn.addEventListener('pointerup', cancelPress);
+        btn.addEventListener('pointercancel', cancelPress);
+        btn.addEventListener('pointerleave', cancelPress);
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (!btn.disabled) openThinkingMenu(btn.dataset.level);
+        });
+      }
+    }
+    if (els.btnThinkingMore) {
+      els.btnThinkingMore.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (thinkingMenuOpen) closeThinkingMenu();
+        else openThinkingMenu(currentThinkingContext().level);
+      });
+    }
+    if (els.thinkingSwitch) {
+      els.thinkingSwitch.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!isToolAgent(chatAgent())) openThinkingMenu(currentThinkingContext().level);
+      });
+    }
+    document.addEventListener('mousedown', (e) => {
+      if (!thinkingMenuOpen) return;
+      if (els.thinkingSwitch && els.thinkingSwitch.contains(e.target)) return;
+      closeThinkingMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && thinkingMenuOpen) closeThinkingMenu();
+    });
+  }
+
   function bindV313Events() {
+    bindThinkingEvents();
     // 运行参数抽屉
     if (els.btnRunParams) {
       els.btnRunParams.setAttribute('aria-expanded', 'false');
@@ -7364,6 +8562,7 @@
     renderModelUI();
     renderModelsView();
     updateComposer();
+    renderContextMeter();
     switchView('chat');
 
     // 后台静默探测显卡与本地模型文件健康（只读文件头几 KB + --list-devices，不启动模型）

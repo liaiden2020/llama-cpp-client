@@ -53,8 +53,7 @@ const DEFAULT_SETTINGS = {
   topK: 20, // top_k 采样 0–200（0 = 不限制）
   repeatPenalty: 1.05, // 重复惩罚 0.5–2
   maxTokens: 2048, // 单次最大回复 tokens（0 = 不限）
-  thinkingMode: 'default', // default | off（off 传 chat_template_kwargs.enable_thinking=false）
-  reasoningBudget: -1, // 思考 token 预算（-1 不限，或 64–32768）
+  thinkingLevel: 'auto', // auto | off | low | medium | high（全局默认；auto 跟随模型模板，旧 thinkingMode 自动迁移）
   systemPrompt: '',
   autoStart: true, // 客户端启动时自动拉起 llama 服务
   hfRoute: 'auto', // auto | mirror | official | custom
@@ -64,7 +63,7 @@ const DEFAULT_SETTINGS = {
 };
 
 // 影响 llama serve 进程命令行的键：仅当这些键变化且子进程在跑时才重启服务
-// 采样类参数（temperature/topP/topK/repeatPenalty/maxTokens/thinkingMode/reasoningBudget）随每次请求透传，绝不重启服务
+// 采样类参数（temperature/topP/topK/repeatPenalty/maxTokens/thinkingLevel）随每次请求透传，绝不重启服务
 const SERVER_SETTING_KEYS = [
   'ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType',
   'threads', 'threadsBatch', 'batchSize', 'ubatchSize', 'reasoningPreserve'
@@ -162,14 +161,21 @@ function validateSettingsPatch(patch) {
     if (n === null) return fail('单次最大回复 tokens 需为 0–32768 的整数（0 = 不限）');
     value.maxTokens = n;
   }
-  if ('thinkingMode' in patch) {
-    if (!['default', 'off'].includes(patch.thinkingMode)) return fail('思考模式仅支持 default 或 off');
-    value.thinkingMode = patch.thinkingMode;
+  if ('thinkingLevel' in patch) {
+    if (!['auto', 'off', 'low', 'medium', 'high'].includes(patch.thinkingLevel)) {
+      return fail('思考强度仅支持 auto、off、low、medium、high');
+    }
+    value.thinkingLevel = patch.thinkingLevel;
   }
+  // 旧配置迁移：仅接受历史 thinkingMode（default/off），映射到 thinkingLevel，不再持久化旧键
+  if (!('thinkingLevel' in patch) && 'thinkingMode' in patch) {
+    if (!['default', 'off'].includes(patch.thinkingMode)) return fail('思考模式仅支持 default 或 off');
+    value.thinkingLevel = patch.thinkingMode === 'off' ? 'off' : 'auto';
+  }
+  // 旧 reasoningBudget 已由 T0-1 证实被引擎忽略：保留参数校验兼容旧调用，但不再写入设置
   if ('reasoningBudget' in patch) {
     const n = intOk(patch.reasoningBudget, (x) => x === -1 || (x >= 64 && x <= 32768));
     if (n === null) return fail('思考预算需为 -1（不限）或 64–32768 的整数');
-    value.reasoningBudget = n;
   }
   if ('systemPrompt' in patch) {
     if (typeof patch.systemPrompt !== 'string') return fail('系统提示词格式无效');
@@ -214,6 +220,11 @@ function sanitizeSettings(raw) {
     if (!(key in src)) continue;
     const r = validateSettingsPatch({ [key]: src[key] });
     if (r.ok && key in r.value) out[key] = r.value[key];
+  }
+  // 旧配置兼容：settings.json 只有 thinkingMode（default/off）时迁移为 thinkingLevel
+  if ((src.thinkingLevel === undefined || src.thinkingLevel === null || src.thinkingLevel === '') && 'thinkingMode' in src) {
+    const legacy = validateSettingsPatch({ thinkingMode: src.thinkingMode });
+    if (legacy.ok && legacy.value.thinkingLevel) out.thinkingLevel = legacy.value.thinkingLevel;
   }
   return out;
 }
@@ -404,16 +415,22 @@ function listGgufFilesInDir(dirPath) {
   }
 }
 
-const nativeCtxCache = new Map(); // filePath::size -> contextLength（文件头极小，缓存避免重复读盘）
+const modelMetaCache = new Map(); // filePath::size -> { nativeCtx, thinkingProfile }
 
-function readGroupNativeCtx(filePath) {
-  if (!filePath) return 0;
+function fallbackThinkingProfile() {
+  return Doc.detectThinkingProfile('');
+}
+
+function readGroupModelMeta(filePath) {
+  const fallback = { nativeCtx: 0, thinkingProfile: fallbackThinkingProfile() };
+  if (!filePath) return fallback;
   try {
-    if (!fs.existsSync(filePath)) return 0;
+    if (!fs.existsSync(filePath)) return fallback;
     const size = fs.statSync(filePath).size;
     const key = `${filePath}::${size}`;
-    if (nativeCtxCache.has(key)) return nativeCtxCache.get(key);
+    if (modelMetaCache.has(key)) return modelMetaCache.get(key);
     let nctx = 0;
+    let thinkingProfile = fallbackThinkingProfile();
     const h = Doc.readGgufHeaderFile(filePath);
     if (h && h.ok) {
       nctx = Number((h.extra && h.extra.contextLength) || 0);
@@ -425,13 +442,27 @@ function readGroupNativeCtx(filePath) {
           }
         }
       }
+      const tpl = h.extra && typeof h.extra.chatTemplate === 'string' ? h.extra.chatTemplate : '';
+      if (tpl.trim()) {
+        thinkingProfile = Doc.detectThinkingProfile(tpl);
+      } else if (h.extra && h.extra.chatTemplateTruncated) {
+        thinkingProfile = {
+          ...thinkingProfile,
+          note: '模型模板超过读取上限，未完整解析，仅提供 跟随/不思考 两档'
+        };
+      }
     }
     if (!Number.isInteger(nctx) || nctx <= 0) nctx = 0;
-    nativeCtxCache.set(key, nctx);
-    return nctx;
+    const meta = { nativeCtx: nctx, thinkingProfile };
+    modelMetaCache.set(key, meta);
+    return meta;
   } catch {
-    return 0;
+    return fallback;
   }
+}
+
+function readGroupNativeCtx(filePath) {
+  return readGroupModelMeta(filePath).nativeCtx;
 }
 
 function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
@@ -447,6 +478,7 @@ function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
     const totalBytes = groupFiles.reduce((acc, x) => acc + (x.size || 0), 0);
     const stem = firstShard.name.replace(/\.gguf$/i, '');
     const fullFirstPath = path.join(containerDir, firstShard.name);
+    const modelMeta = readGroupModelMeta(fullFirstPath);
     groups.push({
       id: stem,
       name: firstShard.name,
@@ -460,7 +492,8 @@ function buildStandaloneGroups(files, containerDir, relDir, subDirName) {
       relDir: relDir || '',
       filePath: fullFirstPath,
       inSubdir: !!relDir,
-      nativeCtx: readGroupNativeCtx(fullFirstPath)
+      nativeCtx: modelMeta.nativeCtx,
+      thinkingProfile: modelMeta.thinkingProfile
     });
   }
   // 按整套体积从大到小排序后，去重（同组只保留一次）
@@ -1329,7 +1362,12 @@ function registerIpc() {
     }
     if ('flashAttn' in validated.value) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
     if ('temperature' in validated.value) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
-    if (['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode', 'reasoningBudget'].some((k) => changed.includes(k))) {
+    if ('thinkingLevel' in validated.value) {
+      const lv = settings.thinkingLevel;
+      const label = lv === 'auto' ? '跟随模板' : lv === 'off' ? '不思考' : lv === 'low' ? '低' : lv === 'medium' ? '中' : '高';
+      parts.push(`全局默认思考强度已设为「${label}」（新会话生效，无需重启）`);
+    }
+    if (['topP', 'topK', 'repeatPenalty', 'maxTokens'].some((k) => changed.includes(k))) {
       parts.push('生成采样参数已更新（下次提问立即生效，无需重启）');
     }
     if (['systemPrompt', 'autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].some((k) => changed.includes(k))) {

@@ -40,6 +40,17 @@
   const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
   const TOOL_IDS = ['model-doctor', 'hf-search', 'prompt-studio'];
 
+  // 思考强度四档 + 跟随（v3.2 T1-1）：全局默认与智能体偏好共用同一套取值
+  const THINKING_LEVELS = ['auto', 'off', 'low', 'medium', 'high'];
+  const THINKING_LABELS = { auto: '跟随', off: '不思考', low: '低', medium: '中', high: '高' };
+  const DEFAULT_THINKING_PROFILE = {
+    kind: 'unknown',
+    map: {},
+    enabled: { auto: true, off: true, low: false, medium: false, high: false },
+    supportsBudget: false,
+    note: '未读取到模型模板能力，仅提供 跟随/不思考 两档'
+  };
+
   /**
    * 每个内置智能体：
    * - temperature 为 null 表示「跟随设置里的全局温度」；为数字时覆盖。
@@ -333,6 +344,21 @@
     return raw === 'off' || raw === 'default' ? { ok: true, value: raw } : { ok: false, value: null };
   }
 
+  /** 智能体偏好：空 / follow / auto / default 统一表示「跟随全局」；其余仅接受 4 个有效档位 */
+  function parseThinkingLevel(raw) {
+    if (raw === undefined || raw === null || raw === '' || raw === 'follow' || raw === 'auto' || raw === 'default') {
+      return { ok: true, value: null };
+    }
+    if (raw === 'off' || raw === 'low' || raw === 'medium' || raw === 'high') return { ok: true, value: raw };
+    return { ok: false, value: null };
+  }
+
+  function normalizeThinkingLevel(raw, fallback = 'auto') {
+    if (raw === 'off' || raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'auto') return raw;
+    if (raw === 'default' || raw === 'follow' || raw === '' || raw === undefined || raw === null) return fallback;
+    return fallback;
+  }
+
   function extractOptionalSampling(src, errors) {
     const r = src && typeof src === 'object' ? src : {};
     const out = {};
@@ -351,12 +377,14 @@
         out[key] = p.value;
       }
     }
-    const tm = parseThinkingMode(r.thinkingMode);
-    if (!tm.ok) {
-      if (errors) errors.thinkingMode = '思考偏好仅支持跟随全局、启用思考或关闭思考';
-      out.thinkingMode = null;
+    // 新字段 thinkingLevel；旧配置只有 thinkingMode 时一并迁移（off→off，default→跟随全局）
+    const rawLevel = r.thinkingLevel !== undefined ? r.thinkingLevel : r.thinkingMode;
+    const tl = parseThinkingLevel(rawLevel);
+    if (!tl.ok) {
+      if (errors) errors.thinkingLevel = '思考强度仅支持跟随全局、不思考、低、中、高';
+      out.thinkingLevel = null;
     } else {
-      out.thinkingMode = tm.value;
+      out.thinkingLevel = tl.value;
     }
     return out;
   }
@@ -439,7 +467,7 @@
       if (ICON_KEYS.includes(o.icon)) entry.icon = o.icon;
       if (Array.isArray(o.suggestions)) entry.suggestions = splitSuggestions(o.suggestions.join('\n'));
       const opts = extractOptionalSampling(o, null);
-      for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+      for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingLevel']) {
         if (opts[k] !== null) entry[k] = opts[k];
       }
       if (Object.keys(entry).length) out[b.id] = entry;
@@ -458,7 +486,7 @@
       const item = { ...b, tools: Array.isArray(b.tools) ? b.tools.slice() : [] };
       const o = ov[b.id];
       if (o && typeof o === 'object' && !Array.isArray(o)) {
-        for (const k of ['name', 'desc', 'prompt', 'temperature', 'icon', 'suggestions', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+        for (const k of ['name', 'desc', 'prompt', 'temperature', 'icon', 'suggestions', 'topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingLevel']) {
           if (Object.prototype.hasOwnProperty.call(o, k) && o[k] !== undefined) {
             item[k] = k === 'suggestions' && Array.isArray(o[k]) ? o[k].slice() : o[k];
           }
@@ -493,18 +521,20 @@
       temperature: v.temperature,
       suggestions: v.suggestions.slice()
     };
-    for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingMode']) {
+    for (const k of ['topP', 'topK', 'repeatPenalty', 'maxTokens', 'thinkingLevel']) {
       if (v[k] !== null) entry[k] = v[k];
     }
     return entry;
   }
 
   /**
-   * 计算一次对话请求实际使用的系统提示词与采样参数：
+   * 计算一次对话请求实际使用的系统提示词、采样参数与思考档位：
    * - 提示词合并顺序：智能体提示词在前，全局系统提示词在后。
    * - 采样参数合并优先级：智能体非空字段 > 全局 settings > 内置默认。
+   * - 思考档位优先级：会话显式覆盖 conv.thinkingLevel > 智能体偏好 agent.thinkingLevel > 全局 settings.thinkingLevel > auto。
+   * - thinkingMode / reasoningBudget 仅作旧代码兼容返回，不再参与请求体构造。
    */
-  function resolveChatConfig(agent, settings) {
+  function resolveChatConfig(agent, settings, conv) {
     const s = settings || {};
     const parts = [];
     if (agent && typeof agent.prompt === 'string' && agent.prompt.trim()) parts.push(agent.prompt.trim());
@@ -528,9 +558,32 @@
     const maxTokens = Number.isInteger(aM) && aM > 0 && aM <= 32768 ? aM
       : (Number.isInteger(s.maxTokens) && s.maxTokens >= 0 && s.maxTokens <= 32768 ? s.maxTokens : 2048);
 
-    const thinkingMode = agent && (agent.thinkingMode === 'off' || agent.thinkingMode === 'default') ? agent.thinkingMode
-      : (s.thinkingMode === 'off' || s.thinkingMode === 'default' ? s.thinkingMode : 'default');
+    const readLevel = (obj) => {
+      if (!obj || typeof obj !== 'object') return '';
+      if (obj.thinkingLevel !== undefined && obj.thinkingLevel !== null && obj.thinkingLevel !== '') {
+        return obj.thinkingLevel === 'auto' || obj.thinkingLevel === 'off' || obj.thinkingLevel === 'low' || obj.thinkingLevel === 'medium' || obj.thinkingLevel === 'high'
+          ? obj.thinkingLevel
+          : '';
+      }
+      // 旧配置兼容：thinkingMode=off → off；default → auto
+      if (obj.thinkingMode === 'off') return 'off';
+      if (obj.thinkingMode === 'default') return 'auto';
+      return '';
+    };
+    const convLevel = readLevel(conv);
+    // 会话显式档位（含 auto=强制跟随模板）优先覆盖智能体/全局；无会话覆盖才看智能体偏好与全局默认
+    let thinkingLevel = convLevel || '';
+    if (!thinkingLevel) {
+      const agentLevel = readLevel(agent);
+      if (agentLevel && agentLevel !== 'auto') thinkingLevel = agentLevel;
+    }
+    if (!thinkingLevel) {
+      const globalLevel = readLevel(s);
+      thinkingLevel = globalLevel || 'auto';
+    }
 
+    // 旧测试/旧调用兼容字段；app.js 请求构造已改为 buildThinkingRequest，不再发送 reasoning_budget
+    const thinkingMode = thinkingLevel === 'off' ? 'off' : 'default';
     const rb = Number(s.reasoningBudget);
     const reasoningBudget = Number.isInteger(rb) && (rb === -1 || (rb >= 64 && rb <= 32768)) ? rb : -1;
 
@@ -541,9 +594,55 @@
       topK,
       repeatPenalty: topRepeatPenalty,
       maxTokens,
+      thinkingLevel,
       thinkingMode,
       reasoningBudget
     };
+  }
+
+  function normalizeThinkingProfile(profile) {
+    if (!profile || typeof profile !== 'object') return { ...DEFAULT_THINKING_PROFILE, map: {}, enabled: { ...DEFAULT_THINKING_PROFILE.enabled } };
+    const kind = ['effort', 'bool', 'none', 'unknown'].includes(profile.kind) ? profile.kind : 'unknown';
+    const enabled = { ...DEFAULT_THINKING_PROFILE.enabled, ...(profile.enabled && typeof profile.enabled === 'object' ? profile.enabled : {}) };
+    return {
+      ...DEFAULT_THINKING_PROFILE,
+      ...profile,
+      kind,
+      map: profile.map && typeof profile.map === 'object' ? { ...profile.map } : {},
+      enabled
+    };
+  }
+
+  /**
+   * 把界面/设置的逻辑档位映射成模型真实请求字段（T0-1 实测契约）：
+   * - effort 的 off 只发 chat_template_kwargs.enable_thinking=false（不发 reasoning_effort=off，避免模板冲突 500）
+   * - effort 的 low/medium/high 只发顶层 reasoning_effort，绝不附带 enable_thinking
+   * - auto 不发任何思考字段，交给模型模板默认（Qwen4 默认 high）
+   * - 当前模型不支持的档位回退 auto 并带 degraded=true，由 UI 注明原因
+   */
+  function resolveEffectiveThinkingLevel(profile, requestedLevel) {
+    const p = normalizeThinkingProfile(profile);
+    const requested = normalizeThinkingLevel(requestedLevel, 'auto');
+    const autoResult = { requested, level: 'auto', fields: {}, effort: '', degraded: false, reason: '' };
+    if (requested === 'auto') return autoResult;
+    if (!p.enabled[requested]) {
+      return { ...autoResult, degraded: true, reason: p.note || '当前模型不支持该思考档位，已回退为跟随模板' };
+    }
+    if (requested === 'off') {
+      if (p.kind === 'none') return { ...autoResult, degraded: true, reason: p.note || '当前模型模板不支持关闭思考' };
+      return { requested, level: 'off', fields: { chat_template_kwargs: { enable_thinking: false } }, effort: 'off', degraded: false, reason: '' };
+    }
+    if (p.kind === 'effort') {
+      const effort = p.map && typeof p.map[requested] === 'string' ? p.map[requested] : '';
+      if (effort && effort !== 'off') {
+        return { requested, level: requested, fields: { reasoning_effort: effort }, effort, degraded: false, reason: '' };
+      }
+    }
+    return { ...autoResult, degraded: true, reason: p.note || '当前模型不支持该思考档位，已回退为跟随模板' };
+  }
+
+  function buildThinkingRequest(profile, requestedLevel) {
+    return resolveEffectiveThinkingLevel(profile, requestedLevel);
   }
 
   /**
@@ -604,6 +703,8 @@
     AGENT_CATEGORIES,
     CUSTOM_CATEGORY_KEYS,
     TOOL_IDS,
+    THINKING_LEVELS,
+    THINKING_LABELS,
     BUILTIN_AGENTS,
     defaultAgent,
     iconSvg,
@@ -618,6 +719,11 @@
     resolveChatConfig,
     parseOptionalField,
     parseThinkingMode,
+    parseThinkingLevel,
+    normalizeThinkingLevel,
+    normalizeThinkingProfile,
+    resolveEffectiveThinkingLevel,
+    buildThinkingRequest,
     normalizeAgentOverrides,
     applyAgentOverrides,
     isAgentOverridden,

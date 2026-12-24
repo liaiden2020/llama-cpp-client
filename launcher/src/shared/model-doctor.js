@@ -419,19 +419,28 @@ function readGgufHeaderFile(filePath) {
     }
 
     const scalarKV = {};
+    let chatTemplate = '';
+    let chatTemplateTruncated = false;
     const total = Math.min(kvCount, 20000);
     for (let i = 0; i < total; i++) {
       const key = readStr(256).value;
       const type = readU32();
+      const isTemplateKey = key === 'tokenizer.chat_template' || key === 'tokenizer.ggml.chat_template';
       const keepKey =
+        isTemplateKey ||
         key.startsWith('general.') ||
         key.startsWith('strata.') ||
         /ple\./i.test(key) ||
         key.endsWith('block_count') ||
         key.endsWith('context_length');
       if (type === 8) {
-        const r = readStr(keepKey ? 1024 : 32);
-        if (keepKey && !r.truncated) scalarKV[key] = r.value;
+        const r = readStr(isTemplateKey ? 65536 : keepKey ? 1024 : 32);
+        if (isTemplateKey) {
+          if (!r.truncated) chatTemplate = r.value;
+          else chatTemplateTruncated = true;
+        } else if (keepKey && !r.truncated) {
+          scalarKV[key] = r.value;
+        }
       } else if (type === 9) {
         const sub = readU32();
         const cnt = readU64();
@@ -475,7 +484,9 @@ function readGgufHeaderFile(filePath) {
           Object.keys(scalarKV).some((k) => /qwen4exp\.ple\.|strata\.ple\./.test(k)),
         pleSource: scalarKV['strata.ple.source'] || '',
         blockCount: (arch && scalarKV[`${arch}.block_count`]) || 0,
-        contextLength: (arch && scalarKV[`${arch}.context_length`]) || 0
+        contextLength: (arch && scalarKV[`${arch}.context_length`]) || 0,
+        chatTemplate,
+        chatTemplateTruncated
       },
       fileSize: stat.size
     };
@@ -947,12 +958,142 @@ function diagnosisToMarkdown(r) {
   return lines.join('\n');
 }
 
+/**
+ * 从 GGUF tokenizer.chat_template 纯文本推导思考能力画像（纯函数，无 IO）。
+ * 输出统一供主进程 scanModels 与渲染进程底栏/请求构造消费：
+ * - effort：模板支持 reasoning_effort，按可用值映射四档；
+ * - bool：仅支持 enable_thinking 开关；
+ * - none：模板未声明任何思考开关；
+ * - unknown：未读取到模板（保守退化为 bool 语义）。
+ */
+function detectThinkingProfile(chatTemplate) {
+  const tpl = typeof chatTemplate === 'string' ? chatTemplate : '';
+  const base = {
+    source: 'gguf-template',
+    supportsBudget: false,
+    defaultEffort: '',
+    supportedEfforts: [],
+    note: ''
+  };
+  if (!tpl.trim()) {
+    return {
+      ...base,
+      kind: 'unknown',
+      map: { off: 'off' },
+      enabled: { auto: true, off: true, low: false, medium: false, high: false },
+      note: '未读取到模型模板能力，仅提供 跟随/不思考 两档'
+    };
+  }
+  const hasEffort = /\breasoning_effort\b/.test(tpl);
+  const hasEnableThinking = /\benable_thinking\b/.test(tpl);
+  if (!hasEffort) {
+    if (hasEnableThinking) {
+      return {
+        ...base,
+        kind: 'bool',
+        map: { off: 'off' },
+        enabled: { auto: true, off: true, low: false, medium: false, high: false },
+        note: '该模型模板仅支持开关思考，不支持低/中/高分档'
+      };
+    }
+    return {
+      ...base,
+      kind: 'none',
+      map: {},
+      enabled: { auto: true, off: false, low: false, medium: false, high: false },
+      note: '该模型模板未声明思考开关，仅按模板默认生成'
+    };
+  }
+
+  // 1) 优先解析模板里的白名单校验：reasoning_effort not in ('xhigh', 'high', 'low', 'off')
+  let supported = [];
+  const whitelist = tpl.match(/reasoning_effort\s+not\s+in\s*\(([^)]*)\)/i);
+  if (whitelist) {
+    supported = (whitelist[1].match(/['"]([a-z_]+)['"]/gi) || []).map((s) => s.replace(/['"]/g, '').toLowerCase());
+  }
+  // 2) 退而解析分支判断：reasoning_effort == 'low' / reasoning_effort in ('low', 'high')
+  if (!supported.length) {
+    const set = new Set();
+    const eqRe = /reasoning_effort\s*==\s*['"]([a-z_]+)['"]/gi;
+    let m;
+    while ((m = eqRe.exec(tpl))) set.add(m[1].toLowerCase());
+    const inRe = /reasoning_effort\s+in\s*\(([^)]*)\)/gi;
+    while ((m = inRe.exec(tpl))) {
+      for (const q of m[1].match(/['"]([a-z_]+)['"]/gi) || []) set.add(q.replace(/['"]/g, '').toLowerCase());
+    }
+    supported = Array.from(set);
+  }
+  supported = Array.from(new Set(supported.filter((x) => ['off', 'low', 'medium', 'high', 'xhigh'].includes(x))));
+  const has = (x) => supported.includes(x);
+
+  if (!supported.length || (!has('low') && !has('medium') && !has('high') && !has('xhigh'))) {
+    return {
+      ...base,
+      kind: hasEnableThinking ? 'bool' : 'unknown',
+      map: hasEnableThinking ? { off: 'off' } : {},
+      enabled: { auto: true, off: hasEnableThinking, low: false, medium: false, high: false },
+      note: '模板包含 reasoning_effort 但未解析出可用档位，仅提供 跟随/不思考 两档'
+    };
+  }
+
+  let map;
+  if (has('medium')) {
+    // 模板本身有 medium：低/中/高直接对应，避免跳到 xhigh
+    map = {
+      off: 'off',
+      low: has('low') ? 'low' : 'medium',
+      medium: 'medium',
+      high: has('high') ? 'high' : 'medium'
+    };
+  } else if (has('xhigh')) {
+    // Qwen4 类：模板合法值 xhigh/high/low/off，四档映射为 low→low、medium→high、high→xhigh
+    map = {
+      off: 'off',
+      low: has('low') ? 'low' : 'high',
+      medium: has('high') ? 'high' : 'xhigh',
+      high: 'xhigh'
+    };
+  } else {
+    // 通用 low/high 模板：尽量给出合法映射
+    map = {
+      off: 'off',
+      low: has('low') ? 'low' : 'high',
+      medium: has('high') ? 'high' : 'low',
+      high: has('high') ? 'high' : 'low'
+    };
+  }
+
+  const defaultMatch = tpl.match(/reasoning_effort\s+if\s+reasoning_effort\s+is\s+not\s+none\s+else\s+['"]([a-z_]+)['"]/i)
+    || tpl.match(/else\s+['"](xhigh|high|medium|low)['"]/i)
+    || tpl.match(/\|\s*default\(\s*['"](xhigh|high|medium|low)['"]\s*\)/i);
+  const defaultEffort = defaultMatch && ['low', 'medium', 'high', 'xhigh'].includes(defaultMatch[1].toLowerCase())
+    ? defaultMatch[1].toLowerCase()
+    : (has('high') ? 'high' : (has('medium') ? 'medium' : (has('low') ? 'low' : 'xhigh')));
+
+  const mapNote = has('medium')
+    ? `模板支持 low/medium/high；默认跟随 ${defaultEffort}`
+    : (has('xhigh')
+      ? `模板无 medium 档：中→high、高→xhigh；默认跟随 ${defaultEffort}`
+      : `模板支持 ${supported.join('/')}；默认跟随 ${defaultEffort}`);
+
+  return {
+    ...base,
+    kind: 'effort',
+    map,
+    enabled: { auto: true, off: true, low: true, medium: true, high: true },
+    supportedEfforts: supported,
+    defaultEffort,
+    note: mapNote
+  };
+}
+
 module.exports = {
   TYPE_SIZE,
   KNOWN_ARCHITECTURES,
   formatBytes,
   parseGgufHeaderBuffer,
   readGgufHeaderFile,
+  detectThinkingProfile,
   parseShardName,
   isNonStandaloneFileName,
   resolveModelFiles,

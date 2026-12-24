@@ -3,6 +3,44 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.2.0] — 2026-12-24
+
+**思考强度四档、实时分段速度、上下文用量条、HF 预览弹窗与底栏统一收口**
+
+### 新增
+
+- **思考强度四档 + 跟随**：底栏常驻「跟随 / 不思考 / 低 / 中 / 高」分段开关与更多菜单（含长按 550ms）；读取 GGUF `tokenizer.chat_template` 生成模型能力画像，自动映射 Qwen4 等模板档位（low→low、medium→high、high→xhigh；off 仅发 `chat_template_kwargs.enable_thinking:false`；auto 不发思考字段）。
+  - 全局默认 `settings.thinkingLevel` + 会话覆盖 `conv.thinkingLevel`（可恢复跟随全局）；运行参数抽屉与智能体弹窗统一 5 档入口，移除已证实被忽略的 `reasoning_budget`；旧 `thinkingMode / reasoningBudget` 仅兼容加载、不再写盘或发送。
+  - 模型不支持某档时置灰并说明原因；请求思考字段遇 400 自动降级重试一次，消息元信息标「模板默认 · 已降级」；中/高档且 `maxTokens < 4096` 时提示「思考可能占满输出上限」（只提示不改设置）。
+- **实时分段速度显示**：思考折叠块标题与消息元信息显示思考/正文各自 tok/s、思考 token 数；正文开始后显示首字、思考首字与用时；优先使用服务端 `timings_per_token`，2 秒无 per-token timings 自动切客户端滑窗估算并标 `≈`，结束用最终 `timings.predicted_per_second` 校准。
+  - 请求新增 `timings_per_token:true`，旧引擎 400 时删除该字段重试一次并标记降级；停止 / 报错 / 空回答不残留「思考中」；冷加载标注改为按最早首 token ≥15 秒判断，热机思考题不再误标。
+- **上下文用量条**：底栏常驻 `上下文 ≈ 已用 / 上限 · 剩余` 文案与 3px 进度条；上限按 `/v1/models meta.n_ctx → /props?model= → 本地 effectiveCtxSize` 解析，并与原生训练上下文区分；tooltip 拆分 system / 历史 / 草稿 / 预留输出（maxTokens）。
+  - 每轮请求带 `stream_options:{include_usage:true}`，结束后用 `usage` 校准并写入会话 `conv.ctxBaseline`（无 usage 时用 `timings` 兜底；旧引擎 400 自动降级）；估算系数按 Qwen4 真机 `/tokenize` 校准（CJK 0.65 / ASCII 0.28 / 每条 +8 / 无基线模板 +12）。
+  - `≥80%` 黄色接近上限、`≥95%` 或 `used + maxTokens` 超限红色危险提示并给出「新开对话 / 降低输出上限 / 关闭思考」；刷新页面与整应用重开（选回会话）数值保留；服务未启动显示 `上下文 —`。
+- **HF 模型预览弹窗放大 + 可拖拽 + 尺寸持久化**：`#repoModal` 默认放大（1920×1080 实测 1080×928.8、1366×768 实测 1080×660）；右下角手柄真实鼠标拖拽、标题栏双击 / 按钮最大化还原（视口 - 48px 与默认尺寸切换）；关闭重开保持尺寸并按当前视口夹紧（普通尺寸 `[640×420, 视口-24px]`），列表弹性铺满、底栏按钮不裁切；支持方向键（16px / Shift 48px）、Home 恢复默认、Enter/Space 切换最大化，存储键 `llamaLauncher.modalSize.repoModal`。
+- **底栏与消息元信息统一布局**：`.composer-foot` 收口为左侧提示语、右侧思考开关 + 上下文条；宽屏（≥1100px）单行，`<1100px` 自动折两行且上下文条整行铺满；思考输出上限提示与上下文危险提示改为独立可换行信息条，不再隐藏或用省略号截断。
+  - 小屏下长模型名、性能文案、思考统计完整换行且不挤压正文；`#genParams` 改 sr-only 保留 DOM 更新与读屏；思考开关与上下文条支持键盘焦点环与既有主题 hover token；`.m-model` 增加 `title` 显示完整模型名。
+
+### 修复与优化
+
+- 修复思考性能元信息将热机思考耗时误算为「含模型冷加载」的问题。
+- 修复上下文中英文草稿估算偏差过大（校准后三组真机用例误差 +2.80% / -7.94% / -0.13%）。
+- 修复 1440×900 底栏危险提示被压成小点、旧断点隐藏警告条与提示语的问题。
+- 修复 HF 预览弹窗视口夹紧被 `.modal-root` 24px padding 二次压缩、Chromium fixed 定位切换后丢失指针捕获导致真实鼠标拖不动的问题。
+- 清理 `style.css` 重复的旧 `.composer-foot` / `.gen-params` 定义；同步静态版本占位与回归脚本版本断言为动态读取 `package.json`。
+
+### 质量验证
+
+- T1-6 全量回归 **18 / 18 套件通过、0 失败**：隔离冒烟 PASS（临时 userData + 空模型目录 + 随机端口 + 真实 bundled llama router，带回 `QUIT_WITH_RUNNING`）、模块单测 105 项断言通过、正式契约单测 7/7、专项 E2E 95/95（T1 系列 46 + v3.1.2 兼容 26 + v3.1.3 兼容 23），0 未捕获 JS 异常。
+- 真实 Qwen4（隔离 19931，临时 userData）同日留档：T1-1 五档 + 固定题 8/8；T1-2 分段速度 2/2（结束速度与 `timings` 四舍五入偏差 0.0% / 思考偏差 10.2%）；T1-3 上下文 6/6（空会话 +2.80%、长文本 -7.94%、长历史 -0.13%）。
+- 用户真实 `settings.json` 与 `D:\AISHEN\Model` 零污染；无残留 `electron / llama` 进程，9931 / 19931 / 9333 无监听。
+- 版本号 `3.2.0` 已同步 `launcher/package.json` 与关于面板；已执行 `npm run dist` 产出 `LlamaLauncher-Setup-3.2.0.exe`（145,258,783 bytes / 138.5 MB，SHA256 `4E7DDC1EA7BFC91BC6DA864D01772008A371E6595F35EFF1E3E887B74FBC4243`，与 `launcher/dist/SHA256SUMS.txt` 一致）。
+- 终版安装包 `/S` 静默覆盖安装 exit 0，安装目录版本 `3.2.0` / `3.2.0.0`，内置 `llama.exe` 与仓库根 SHA256 一致（`C5F7594C…F252D8`）；安装版隔离冒烟 **PASS**（临时 userData + 空模型目录 + 随机端口，CDP 读到 `appVersion=3.2.0`、`isPackaged=true`、关于面板 `v3.2.0`，带服务退出 `QUIT_WITH_RUNNING`，端口释放、真实配置/模型未变）。
+- 已提交 `main`、打 tag `v3.2.0` 并发布 GitHub Release（2026-12-24）：[v3.2.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)；v3.1.3 Release 保留。
+- 完整记录：[launcher/docs/QA测试报告-v3.2.0.md](launcher/docs/QA测试报告-v3.2.0.md)；方案与验收：[v3.2 功能完善任务清单](launcher/docs/v3.2-功能完善任务清单.md)、`launcher/docs/v3.2-T1-1验收记录.md` ～ `v3.2-T1-5验收记录.md`。
+
+---
+
 ## [v3.1.3] — 2026-12-24
 
 **推理提速、上下文解锁、运行参数抽屉、智能体调优与提示词工坊**
@@ -116,7 +154,8 @@
 
 ---
 
-[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.1.3...HEAD
+[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.2.0...HEAD
+[v3.2.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0
 [v3.1.3]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3
 [v3.1.2]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.2
 [v3.1.1]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.1
