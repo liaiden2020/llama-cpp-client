@@ -94,6 +94,47 @@
   const CTX_ASCII_WEIGHT = 0.28;
   const CTX_MSG_OVERHEAD = 8;
   const CTX_TEMPLATE_OVERHEAD = 12;
+  // 图片 token 预估（v3.3）：仅用于首轮/草稿预估计入上下文条，轮末仍以服务端 usage 校准
+  const IMAGE_TOKEN_ESTIMATE = 1024;
+
+  function countImageAttachments(attachments) {
+    return Array.isArray(attachments)
+      ? attachments.filter((a) => a && a.kind === 'image').length
+      : 0;
+  }
+
+  /**
+   * v3.3：把 /v1/models 的 architecture.input_modalities 归一为视觉能力。
+   * vision: true（含 image）/ false（有 modalities 但不含 image）/ null（旧引擎或离线，未知）
+   */
+  function parseModelCapabilities(row) {
+    const arch = row && row.architecture && typeof row.architecture === 'object' ? row.architecture : {};
+    const raw = Array.isArray(arch.input_modalities)
+      ? arch.input_modalities
+      : Array.isArray(row && row.input_modalities)
+        ? row.input_modalities
+        : [];
+    const inputModalities = raw.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+    const vision = inputModalities.length ? inputModalities.includes('image') : null;
+    return { inputModalities, vision };
+  }
+
+  /**
+   * v3.3 OpenAI 多模态消息体：
+   * - 无图片时返回原字符串（向后兼容旧服务）
+   * - 有图片时返回 content 数组：text（如有）+ 每个 image_url data URL
+   */
+  function buildOpenAIMessageContent(text, imageUrls) {
+    const t = String(text == null ? '' : text);
+    const urls = Array.isArray(imageUrls)
+      ? imageUrls.filter((u) => typeof u === 'string' && u.trim()).map((u) => u.trim())
+      : [];
+    if (!urls.length) return t;
+    const parts = [];
+    if (t.trim()) parts.push({ type: 'text', text: t });
+    for (const url of urls) parts.push({ type: 'image_url', image_url: { url } });
+    return parts;
+  }
 
   function estimateContextTokenDelta(text) {
     const s = String(text == null ? '' : text);
@@ -178,10 +219,12 @@
       const text = m && typeof m.content === 'string' ? m.content : '';
       return sum + (text.trim() ? estimateMessageTokens(text) : 0);
     }, 0);
-    const draftTokens = draftText.trim() ? estimateMessageTokens(draftText) : 0;
+    const draftExtraRaw = Number(o.draftExtraTokens);
+    const draftExtraTokens = Number.isFinite(draftExtraRaw) && draftExtraRaw > 0 ? Math.round(draftExtraRaw) : 0;
+    const draftTokens = (draftText.trim() ? estimateMessageTokens(draftText) : 0) + draftExtraTokens;
     const streamRaw = Number(o.streamingTokens);
     const streamTokens = Number.isFinite(streamRaw) && streamRaw > 0 ? Math.round(streamRaw) : 0;
-    const hasNoBaselineText = !baseline && (!!systemText.trim() || !!draftText.trim() || historyDelta > 0);
+    const hasNoBaselineText = !baseline && (!!systemText.trim() || !!draftText.trim() || historyDelta > 0 || draftExtraTokens > 0);
     const systemTokens = (systemText.trim() ? estimateMessageTokens(systemText) : 0)
       + (hasNoBaselineText ? CTX_TEMPLATE_OVERHEAD : 0);
 
@@ -669,6 +712,10 @@
     CTX_TEMPLATE_OVERHEAD,
     CTX_CJK_WEIGHT,
     CTX_ASCII_WEIGHT,
+    IMAGE_TOKEN_ESTIMATE,
+    countImageAttachments,
+    parseModelCapabilities,
+    buildOpenAIMessageContent,
     estimateMessageTokens,
     parseModelContextMeta,
     parsePropsContextLimit,

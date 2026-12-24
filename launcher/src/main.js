@@ -12,8 +12,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
 const { spawn, execFile, execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const Doc = require('./shared/model-doctor');
 const { createHfService } = require('./main/hf-service');
+const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-preset');
 
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
@@ -918,10 +920,45 @@ function resolveEffectiveCtxSize() {
   return 16384;
 }
 
-function buildServeArgs(port) {
+/** 生成 router 的 `--models-preset` 文件：只为无歧义的多模态模型绑定 mmproj；无配对时返回 null（不传该参数） */
+function prepareModelsPreset() {
+  const file = path.join(app.getPath('userData'), 'models-preset.ini');
+  try {
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch {
+    /* 清理旧预设失败不阻塞启动 */
+  }
+  const modelsDir = (settings.modelsDir || '').trim();
+  if (!modelsDir || !fs.existsSync(modelsDir)) return null;
+  try {
+    const scan = scanModels();
+    const projectors = discoverMmprojFiles(modelsDir);
+    const built = buildModelsPresetIni(scan.groups || [], projectors);
+    if (!built.sections.length) {
+      if (built.skipped.length && projectors.length) {
+        pushLog(`发现 ${projectors.length} 个 mmproj，但无法无歧义绑定到主模型（${built.skipped.map((s) => s.id).join('、')}），按纯文本启动。`, 'sys');
+      }
+      return null;
+    }
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, built.ini, 'utf8');
+    fs.renameSync(tmp, file);
+    pushLog(`已生成视觉模型预设：${built.sections.map((s) => `${s.id} ← ${path.basename(s.mmprojPath)}`).join('；')}`, 'sys');
+    if (built.skipped.length) {
+      pushLog(`未绑定 mmproj 的模型：${built.skipped.map((s) => `${s.id}（${s.reason}）`).join('、')}`, 'info');
+    }
+    return file;
+  } catch (err) {
+    pushLog(`生成视觉模型预设失败：${(err && err.message) || err}（继续按纯文本模型启动）`, 'error');
+    return null;
+  }
+}
+
+function buildServeArgs(port, modelsPresetPath = '') {
   const args = ['serve', '--host', HOST, '--port', String(port)];
   const modelsDir = (settings.modelsDir || '').trim();
   if (modelsDir && fs.existsSync(modelsDir)) args.push('--models-dir', modelsDir);
+  if (modelsPresetPath && fs.existsSync(modelsPresetPath)) args.push('--models-preset', modelsPresetPath);
   // 始终传明确正整数 -c：杜绝不传 -c 时 router 按默认拆成 n_ctx_slot = 4096
   args.push('-c', String(resolveEffectiveCtxSize()));
   args.push('-np', String(settings.parallelSlots != null ? settings.parallelSlots : 1));
@@ -973,7 +1010,8 @@ async function startServer() {
     return currentState();
   }
 
-  const args = buildServeArgs(port);
+  const presetPath = prepareModelsPreset();
+  const args = buildServeArgs(port, presetPath);
 
   startingLock = true;
   setState({
@@ -1135,24 +1173,109 @@ function buildInfo() {
 // IPC
 // ---------------------------------------------------------------------------
 
-// 附件读取：仅接受纯文本 / 代码类文件，限制大小，避免把二进制塞进上下文
+// 附件读取：文本/代码作为上下文；图片按魔数校验后落盘并返回本次可用的 data URL
 const ATTACH_MAX_FILES = 12;
 const ATTACH_MAX_BYTES = 256 * 1024;
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const ATTACH_EXTS = [
   'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx',
   'py', 'java', 'c', 'h', 'cpp', 'hpp', 'cs', 'go', 'rs', 'rb', 'php', 'html', 'css', 'scss',
   'xml', 'yaml', 'yml', 'ini', 'toml', 'sh', 'bat', 'ps1', 'sql'
 ];
+const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
+const IMAGE_EXT_FOR_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/bmp': 'bmp'
+};
+
+function sniffImageMime(buf) {
+  if (!buf || buf.length < 12) return '';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  const head6 = buf.subarray(0, 6).toString('ascii');
+  if (head6 === 'GIF87a' || head6 === 'GIF89a') return 'image/gif';
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return 'image/bmp';
+  return '';
+}
+
+function chatImagesDir() {
+  return path.join(app.getPath('userData'), 'chat-images');
+}
+
+function persistChatImage(buf, mime) {
+  const dir = chatImagesDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `img_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
+  const ext = IMAGE_EXT_FOR_MIME[mime] || 'png';
+  const filePath = path.join(dir, `${id}.${ext}`);
+  fs.writeFileSync(filePath, buf);
+  return { id, filePath };
+}
 
 function readAttachmentFile(filePath) {
   const stat = fs.statSync(filePath);
   if (!stat.isFile()) throw new Error('不是文件');
+  const name = path.basename(filePath);
+  const ext = path.extname(name).slice(1).toLowerCase();
+  const isImageExt = IMAGE_EXTS.includes(ext);
+
+  if (isImageExt) {
+    if (stat.size > IMAGE_MAX_BYTES) throw new Error(`图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限`);
+    const buf = fs.readFileSync(filePath);
+    const mime = sniffImageMime(buf);
+    if (!mime) throw new Error('图片格式无效或不受支持（仅支持 PNG / JPG / WebP / GIF / BMP）');
+    const saved = persistChatImage(buf, mime);
+    return {
+      kind: 'image',
+      imageId: saved.id,
+      name,
+      size: stat.size,
+      mime,
+      dataUrl: `data:${mime};base64,${buf.toString('base64')}`
+    };
+  }
+
   if (stat.size > ATTACH_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
   const buf = fs.readFileSync(filePath);
+  const sniffedImage = sniffImageMime(buf);
+  if (sniffedImage) {
+    if (stat.size > IMAGE_MAX_BYTES) throw new Error(`图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限`);
+    const saved = persistChatImage(buf, sniffedImage);
+    return {
+      kind: 'image',
+      imageId: saved.id,
+      name,
+      size: stat.size,
+      mime: sniffedImage,
+      dataUrl: `data:${sniffedImage};base64,${buf.toString('base64')}`
+    };
+  }
   const probe = buf.subarray(0, Math.min(buf.length, 4096));
-  if (probe.includes(0)) throw new Error('仅支持纯文本文件');
+  if (probe.includes(0)) throw new Error('仅支持纯文本或图片文件');
   const content = buf.toString('utf8').replace(/^\uFEFF/, '');
-  return { name: path.basename(filePath), size: stat.size, content };
+  return { kind: 'text', name, size: stat.size, content };
+}
+
+function loadChatImage(imageId) {
+  const id = String(imageId || '');
+  if (!/^img_[a-z0-9_]{6,48}$/i.test(id)) return { ok: false, error: '无效的图片标识' };
+  const dir = chatImagesDir();
+  for (const ext of ['png', 'jpg', 'webp', 'gif', 'bmp']) {
+    const filePath = path.join(dir, `${id}.${ext}`);
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const buf = fs.readFileSync(filePath);
+      const mime = sniffImageMime(buf) || `image/${ext === 'jpg' ? 'jpeg' : ext}`;
+      return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` };
+    } catch {
+      return { ok: false, error: '读取图片失败' };
+    }
+  }
+  return { ok: false, error: '图片文件已不存在' };
 }
 
 function registerIpc() {
@@ -1204,10 +1327,11 @@ function registerIpc() {
         paths = paths.map(String).filter(Boolean);
       } else {
         const res = await dialog.showOpenDialog(win, {
-          title: '添加文件作为上下文',
+          title: '添加图片或文本文件',
           defaultPath: app.getPath('documents'),
           properties: ['openFile', 'multiSelections'],
           filters: [
+            { name: '图片', extensions: IMAGE_EXTS },
             { name: '文本与代码', extensions: ATTACH_EXTS },
             { name: '所有文件', extensions: ['*'] }
           ]
@@ -1229,7 +1353,10 @@ function registerIpc() {
         return { canceled: false, files: [], error: errors[0] };
       }
       if (files.length) {
-        pushLog(`已读取 ${files.length} 个附件作为上下文：${files.map((f) => f.name).join('、')}`, 'sys');
+        const imageCount = files.filter((f) => f.kind === 'image').length;
+        const textCount = files.length - imageCount;
+        const detail = imageCount && textCount ? `（图片 ${imageCount}、文本 ${textCount}）` : imageCount ? '（图片）' : '';
+        pushLog(`已读取 ${files.length} 个附件${detail}：${files.map((f) => f.name).join('、')}`, 'sys');
       }
       return { canceled: false, files, errors };
     } catch (err) {
@@ -1238,6 +1365,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('llama:start', () => startServer());
+  ipcMain.handle('app:loadImage', (_e, imageId) => loadChatImage(imageId));
   ipcMain.handle('llama:stop', () => stopServer());
   ipcMain.handle('llama:restart', () => restartServer());
 

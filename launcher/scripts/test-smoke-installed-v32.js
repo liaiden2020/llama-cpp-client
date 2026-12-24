@@ -1,12 +1,12 @@
 'use strict';
 /**
- * v3.2 T1-6 安装版隔离冒烟：
+ * 安装版隔离冒烟（随 package.json 版本号自动适配，自 v3.4.0 起复用）：
  * 启动已安装的 `%LOCALAPPDATA%\Programs\llama-launcher\Llama 启动台.exe --smoke-test`，
  * 强制临时 `--user-data-dir`、空临时模型目录、随机 llama 端口与随机 CDP 端口；
  * 不触碰真实 settings.json / 9931 / 用户模型，同时通过 CDP 读取安装版 appVersion 与 isPackaged。
  *
  * 运行：node scripts/test-smoke-installed-v32.js [--exe=<path>]
- * 产出：qa-results/v3.2/t1-6/install/install-smoke.json、installed-*.png、installed.report.txt
+ * 产出：qa-results/v<版本>/packaging/install/install-smoke.json、installed-*.png、installed.report.txt
  */
 
 const fs = require('fs');
@@ -18,7 +18,8 @@ const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..');
-const OUT = path.join(REPO, 'qa-results', 'v3.2', 't1-6', 'install');
+const EXPECTED_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const OUT = path.join(REPO, 'qa-results', `v${EXPECTED_VERSION}`, 'packaging', 'install');
 const DEFAULT_EXE = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'llama-launcher', 'Llama 启动台.exe');
 const exeArg = process.argv.find((a) => a.startsWith('--exe='));
 const INSTALLED_EXE = exeArg ? exeArg.slice('--exe='.length) : DEFAULT_EXE;
@@ -158,7 +159,8 @@ async function main() {
   const report = fs.existsSync(reportFile) ? fs.readFileSync(reportFile, 'utf8') : '';
   const outputLines = stdout.split(/\r?\n/).filter(Boolean);
   const quitWithRunning = /QUIT_WITH_RUNNING/.test(stdout) && report.includes('QUIT_WITH_RUNNING');
-  const versionOk = !!(cdp && cdp.appVersion === '3.2.0' && cdp.isPackaged === true && String(cdp.about).includes('3.2.0') && String(cdp.about2).includes('3.2.0'));
+  const versionOk = !!(cdp && cdp.appVersion === EXPECTED_VERSION && cdp.isPackaged === true &&
+    String(cdp.about).includes(EXPECTED_VERSION) && String(cdp.about2).includes(EXPECTED_VERSION));
   const pass = exit.code === 0 && !timedOut && quitWithRunning && !llamaPortOpen && !cdpPortOpen && versionOk &&
     JSON.stringify(settingsBefore) === JSON.stringify(settingsAfter) &&
     JSON.stringify(modelsBefore) === JSON.stringify(modelsAfter);

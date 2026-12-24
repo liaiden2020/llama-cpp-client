@@ -68,7 +68,10 @@
     btnModelPicker: $('btnModelPicker'),
     modelDot: $('modelDot'),
     modelName: $('modelName'),
+    modelPickerSub: $('modelPickerSub'),
     modelMenu: $('modelMenu'),
+    modelMenuList: $('modelMenuList'),
+    visionHint: $('visionHint'),
     btnAgentChip: $('btnAgentChip'),
     agentChipIcon: $('agentChipIcon'),
     agentChipName: $('agentChipName'),
@@ -365,6 +368,7 @@
   let agentFilter = 'all';
   let agentMenuOpen = false;
   let pendingAttachments = [];
+  const imageDataUrlCache = new Map(); // imageId -> data URL（历史图片按需从主进程读回）
   let setSection = 'service';
   let toolRunning = false;
   let localGroups = [];
@@ -970,7 +974,9 @@
     const toolMode = isToolAgent(agent);
     els.agentChipIcon.innerHTML = AgentCore.iconSvg(agent.icon, 14);
     els.agentChipName.textContent = agent.name;
-    els.btnAgentChip.title = `当前智能体：${agent.name} — 点击切换（切换不会离开当前会话）`;
+    const toolNote = toolMode ? '（内置工具，无需对话模型）' : '';
+    els.btnAgentChip.title = `当前技能：${agent.name}${toolNote} — 点击切换（切换不会离开当前会话）`;
+    els.btnAgentChip.setAttribute('aria-label', `当前技能：${agent.name}${toolNote}`);
     if (els.btnModelPicker) els.btnModelPicker.hidden = toolMode;
     if (els.modelMenu && toolMode) closeModelMenu();
     els.emptyGlyph.innerHTML = AgentCore.iconSvg(agent.icon, 27);
@@ -993,6 +999,8 @@
       btn.dataset.agent = agent.id;
       btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+      const toolAgent = isToolAgent(agent);
+      btn.setAttribute('aria-label', `${agent.name} — ${toolAgent ? '内置工具，直接执行，无需对话模型' : '对话技能，使用当前模型回答'}${isCurrent ? '（当前）' : ''}`);
 
       const ico = document.createElement('span');
       ico.className = 'am-ico';
@@ -1009,6 +1017,13 @@
       text.append(name, desc);
 
       btn.append(ico, text);
+      if (toolAgent) {
+        const badge = document.createElement('span');
+        badge.className = 'am-badge is-tool';
+        badge.textContent = '工具';
+        badge.title = '内置工具：直接执行，不调用对话模型';
+        btn.append(badge);
+      }
       if (isCurrent) {
         const cur = document.createElement('span');
         cur.className = 'am-cur';
@@ -1024,7 +1039,7 @@
     manage.type = 'button';
     manage.className = 'am-manage';
     manage.dataset.manageAgents = '1';
-    manage.textContent = '管理全部智能体（新建 / 编辑 / 删除）…';
+    manage.textContent = '管理全部技能（新建 / 编辑 / 删除）…';
     frag.append(manage);
     els.agentMenu.append(frag);
   }
@@ -1036,9 +1051,7 @@
     els.agentMenu.hidden = false;
     els.btnAgentChip.setAttribute('aria-expanded', 'true');
     renderAgentMenu();
-    const viewW = els.viewChat.clientWidth || 800;
-    const left = Math.max(12, Math.min(els.btnAgentChip.offsetLeft, viewW - 344));
-    els.agentMenu.style.left = `${Math.round(left)}px`;
+    els.agentMenu.style.left = '';
   }
 
   function closeAgentMenu() {
@@ -1375,6 +1388,7 @@
     renderAgentsView();
     renderAgentChrome();
     renderConversations();
+    renderMessages();
     updateComposer();
     toast(`已删除「${target.name}」`);
   }
@@ -1878,6 +1892,7 @@
   function renderThinkingControl() {
     if (!els.thinkingSeg) return;
     const ctx = currentThinkingContext();
+    updateModelPickerSummary();
     const profile = ctx.profile;
     const agent = chatAgent();
     const toolMode = isToolAgent(agent);
@@ -2127,7 +2142,9 @@
   }
 
   function renderModelMenu() {
-    els.modelMenu.textContent = '';
+    const listEl = els.modelMenuList || els.modelMenu;
+    if (!listEl) return;
+    listEl.textContent = '';
     if (!models.length) {
       const item = document.createElement('button');
       item.type = 'button';
@@ -2137,7 +2154,7 @@
         closeModelMenu();
         switchView('models');
       });
-      els.modelMenu.append(item);
+      listEl.append(item);
       return;
     }
     const frag = document.createDocumentFragment();
@@ -2157,11 +2174,28 @@
       name.className = 'm-name';
       name.textContent = m.id;
       name.title = m.id;
+      const meta = document.createElement('span');
+      meta.className = 'm-meta';
+      if (m.vision === true) {
+        const badge = document.createElement('span');
+        badge.className = 'm-vision is-on';
+        badge.textContent = '视觉';
+        badge.title = '支持图片输入（已绑定 mmproj）';
+        meta.append(badge);
+      } else if (m.vision === false) {
+        const badge = document.createElement('span');
+        badge.className = 'm-vision is-off';
+        badge.textContent = '文本';
+        badge.title = '当前模型未提供图片输入能力';
+        meta.append(badge);
+      }
       const st = document.createElement('span');
       st.className = 'm-status is-' + (m.status || 'unloaded');
       st.textContent = modelStatusLabel(m.status);
+      meta.append(st);
 
-      btn.append(dot, name, st);
+      btn.append(dot, name, meta);
+      btn.title = `${m.id} · ${modelStatusLabel(m.status)}${m.vision === true ? ' · 支持视觉' : m.vision === false ? ' · 纯文本' : ''}`;
       frag.append(btn);
     }
     const sep = document.createElement('div');
@@ -2176,7 +2210,22 @@
       switchView('models');
     });
     frag.append(manage);
-    els.modelMenu.append(frag);
+    listEl.append(frag);
+  }
+
+  function updateModelPickerSummary() {
+    if (!els.modelPickerSub || !els.btnModelPicker) return;
+    const agent = chatAgent();
+    if (isToolAgent(agent)) {
+      els.modelPickerSub.textContent = '工具模式';
+      els.btnModelPicker.title = '当前技能为内置工具，不调用对话模型';
+      return;
+    }
+    const ctx = currentThinkingContext();
+    const short = thinkingLevelLabel(ctx.level);
+    els.modelPickerSub.textContent = `思考·${short}`;
+    els.btnModelPicker.title = `模型与思考：${ctx.modelId || '未选择模型'} · ${thinkingLevelLabel(ctx.level, { asGlobal: true })}`;
+    els.btnModelPicker.setAttribute('aria-label', `模型与思考：${ctx.modelId || '未选择模型'}，当前思考强度 ${short}`);
   }
 
   function openModelMenu() {
@@ -2212,12 +2261,15 @@
         .map((m) => {
           const st = m.status && typeof m.status === 'object' ? m.status : {};
           const meta = core.parseModelContextMeta({ data: [m] }, m.id);
+          const caps = core.parseModelCapabilities(m);
           return {
             id: m.id,
             status: st.value || 'unloaded',
             port: extractInstancePort(st.args),
             nCtx: meta.nCtx,
-            nCtxTrain: meta.nCtxTrain
+            nCtxTrain: meta.nCtxTrain,
+            inputModalities: caps.inputModalities,
+            vision: caps.vision
           };
         });
     } catch (err) {
@@ -2322,7 +2374,7 @@
   }
 
   function applyOfflineModelFallback() {
-    const fallback = (localGroups || []).map((g) => ({ id: g.id || g.baseId, status: 'unloaded', port: 0 }));
+    const fallback = (localGroups || []).map((g) => ({ id: g.id || g.baseId, status: 'unloaded', port: 0, inputModalities: [], vision: null }));
     const sig = 'offline:' + JSON.stringify(fallback);
     if (modelsSig === sig) {
       renderModelsView();
@@ -2888,13 +2940,15 @@
     if (m.role === 'user') {
       const atts = Array.isArray(m.attachments) ? m.attachments : [];
       const cached = ctxMsgTokenCache.get(m);
-      const firstAtt = atts[0] ? atts[0].content : '';
-      if (cached && cached.kind === 'user' && cached.content === m.content && cached.attCount === atts.length && cached.firstAtt === firstAtt) {
+      const firstAtt = atts[0] ? (atts[0].content || atts[0].imageId || '') : '';
+      const imgSig = atts.map((a) => (isImageAttachment(a) ? (a.imageId || 'img') : '')).join(',');
+      if (cached && cached.kind === 'user' && cached.content === m.content && cached.attCount === atts.length && cached.firstAtt === firstAtt && cached.imgSig === imgSig) {
         return cached.tokens;
       }
       const text = AgentCore.buildAttachmentContext(m.content, m.attachments);
-      const tokens = text && text.trim() ? core.estimateMessageTokens(text) : 0;
-      ctxMsgTokenCache.set(m, { kind: 'user', content: m.content, attCount: atts.length, firstAtt, tokens });
+      const imageTokens = core.countImageAttachments(atts) * core.IMAGE_TOKEN_ESTIMATE;
+      const tokens = (text && text.trim() ? core.estimateMessageTokens(text) : 0) + imageTokens;
+      ctxMsgTokenCache.set(m, { kind: 'user', content: m.content, attCount: atts.length, firstAtt, imgSig, tokens });
       return tokens;
     }
     if (m.role === 'assistant' && m.content && !m.error && !m.toolData) {
@@ -2925,6 +2979,8 @@
     const systemText = !toolMode && cfg && cfg.systemPrompt ? cfg.systemPrompt : '';
     const draftRaw = (els.input && els.input.value) || '';
     const draftText = toolMode ? '' : AgentCore.buildAttachmentContext(draftRaw, pendingAttachments);
+    const pendingImgCount = toolMode ? 0 : core.countImageAttachments(pendingAttachments);
+    const draftExtraTokens = pendingImgCount * core.IMAGE_TOKEN_ESTIMATE;
     const maxTokens = cfg && Number(cfg.maxTokens) > 0 ? Number(cfg.maxTokens) : 0;
     const activeStreamMsg = stream && conv && stream.convId === conv.id ? stream.msg : null;
     const messages = conv && Array.isArray(conv.messages) ? conv.messages : [];
@@ -2961,6 +3017,7 @@
       newMessages,
       systemText,
       draftText,
+      draftExtraTokens,
       streamingTokens,
       maxTokens
     });
@@ -3048,6 +3105,19 @@
     const isStreaming = !!stream || toolRunning;
     const agent = chatAgent();
     const toolMode = isToolAgent(agent);
+    const ready = service.status === 'running';
+    const hasImages = pendingImageCount() > 0;
+    const visionState = modelVisionState(selectedModel);
+    const toolImageBlocked = toolMode && hasImages;
+    const visionBlocked = !toolMode && hasImages && ready && visionState === false;
+    if (els.visionHint) {
+      els.visionHint.hidden = !(toolImageBlocked || visionBlocked);
+      els.visionHint.textContent = toolImageBlocked
+        ? `当前技能「${agent.name}」是内置工具，不支持图片附件。请先移除图片，或点输入框下方「技能」切换到通用助手等对话技能。`
+        : visionBlocked
+          ? `当前模型「${selectedModel}」未启用视觉输入（mmproj 未加载）。请切换支持视觉的模型，或检查模型目录里的 mmproj 后重启服务。`
+          : '';
+    }
     els.btnSend.classList.toggle('is-stop', isStreaming && !!stream);
     els.btnSend.setAttribute('aria-label', isStreaming && stream ? '停止生成' : '发送');
     els.btnSend.title = isStreaming ? (stream ? '停止生成' : '工具执行中…') : '发送';
@@ -3056,10 +3126,9 @@
         ? false
         : true
       : toolMode
-        ? els.input.value.trim().length === 0
-        : !(service.status === 'running' && !!selectedModel && els.input.value.trim().length > 0);
+        ? els.input.value.trim().length === 0 || hasImages
+        : !(ready && !!selectedModel && (els.input.value.trim().length > 0 || hasImages) && !visionBlocked);
 
-    const ready = service.status === 'running';
     if (toolMode) {
       if (toolRunning) els.input.placeholder = '工具正在执行或整理结果…';
       else if (agent.id === 'model-scout') els.input.placeholder = '描述你想要的模型（如「16G 显卡最新开源模型」）或直接输入 作者/仓库名…';
@@ -3073,6 +3142,8 @@
     if (toolRunning) els.composerHint.textContent = '正在处理…';
     else if (toolMode && (agent.id === 'prompt-studio' || (Array.isArray(agent.tools) && agent.tools.includes('prompt-studio')))) els.composerHint.textContent = '先问你 3 个问题澄清想法 · 离线即时生成专业提示词 · 无需服务在线';
     else if (toolMode) els.composerHint.textContent = '内置工具直接执行 · 不需要对话模型在线 · 结果自动保存';
+    else if (visionBlocked) els.composerHint.textContent = '当前模型不支持图片输入 — 请切换支持视觉的模型';
+    else if (hasImages && !els.input.value.trim()) els.composerHint.textContent = '图片已就绪 · Enter 可只发图片，或补充问题后发送';
     else els.composerHint.textContent = isStreaming ? '正在生成回复…' : '本地推理 · 对话仅保存在本机';
     if (els.btnOptimizeDraft) {
       els.btnOptimizeDraft.classList.toggle('is-active', els.input.value.trim().length > 0);
@@ -3088,7 +3159,7 @@
     if (toolMode) els.emptySub.textContent = agent.desc || readySub;
     else if (modelReady) els.emptySub.textContent = readySub;
     else if (ready) els.emptySub.textContent = '先到「模型」工作区选择存放 .gguf 的文件夹，回来就能开始对话。';
-    else els.emptySub.textContent = '启动 llama 服务后，就能在这里和本地模型对话；也可以点左上角「模型医生」直接体检模型。';
+    else els.emptySub.textContent = '启动 llama 服务后，就能在这里和本地模型对话；也可以点输入框下方「技能」选择「模型医生」直接体检模型。';
 
     updateGenParams();
     renderThinkingControl();
@@ -3192,19 +3263,106 @@
   const REGEN_ICON_SVG =
     '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V9h-4.5"/></svg>';
 
+  function isImageAttachment(att) {
+    if (!att || typeof att !== 'object') return false;
+    return att.kind === 'image' || (!att.kind && !!att.imageId && typeof att.content !== 'string');
+  }
+
+  async function loadImageDataUrl(imageId) {
+    const id = String(imageId || '');
+    if (!id) return '';
+    if (imageDataUrlCache.has(id)) return imageDataUrlCache.get(id);
+    if (!api.loadImage) return '';
+    try {
+      const r = await api.loadImage(id);
+      if (r && r.ok && typeof r.dataUrl === 'string' && r.dataUrl) {
+        imageDataUrlCache.set(id, r.dataUrl);
+        return r.dataUrl;
+      }
+    } catch {
+      /* 读取失败按缺失处理 */
+    }
+    return '';
+  }
+
+  function hydrateMessageImage(img, att) {
+    const id = String(att.imageId || att.id || '');
+    const btn = img.closest('.msg-image-item');
+    img.dataset.imageId = id;
+    img.alt = att.name || '图片附件';
+    if (typeof att.dataUrl === 'string' && att.dataUrl) {
+      img.src = att.dataUrl;
+      return;
+    }
+    if (id && imageDataUrlCache.has(id)) {
+      img.src = imageDataUrlCache.get(id);
+      return;
+    }
+    if (!id || !api.loadImage) {
+      if (btn) {
+        btn.classList.add('is-missing');
+        const tip = document.createElement('span');
+        tip.className = 'msg-image-missing';
+        tip.textContent = '图片不可用';
+        btn.append(tip);
+      }
+      return;
+    }
+    loadImageDataUrl(id).then((url) => {
+      if (!img.isConnected || img.dataset.imageId !== id) return;
+      if (url) {
+        img.src = url;
+        return;
+      }
+      if (btn) {
+        btn.classList.add('is-missing');
+        const tip = document.createElement('span');
+        tip.className = 'msg-image-missing';
+        tip.textContent = '图片已丢失';
+        btn.append(tip);
+      }
+    });
+  }
+
   function buildMessageFiles(files) {
     const wrap = document.createElement('div');
-    wrap.className = 'msg-files';
-    for (const f of files) {
-      const chip = document.createElement('span');
-      chip.className = 'msg-file';
-      chip.title = f.name || '';
-      const ico = document.createElement('span');
-      ico.innerHTML = FILE_ICON_SVG;
-      const name = document.createElement('span');
-      name.textContent = f.name || '未命名文件';
-      chip.append(ico, name);
-      wrap.append(chip);
+    wrap.className = 'msg-files has-attachments';
+    const images = files.filter(isImageAttachment);
+    const docs = files.filter((f) => !isImageAttachment(f));
+
+    if (images.length) {
+      const grid = document.createElement('div');
+      grid.className = 'msg-images' + (images.length > 1 ? ' is-multi' : '');
+      for (const f of images) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'msg-image-item';
+        item.title = `点击放大 / 还原：${f.name || '图片'}`;
+        item.setAttribute('aria-label', `图片附件 ${f.name || ''}，点击放大或还原`);
+        const img = document.createElement('img');
+        img.decoding = 'async';
+        hydrateMessageImage(img, f);
+        item.append(img);
+        grid.append(item);
+      }
+      wrap.append(grid);
+    }
+
+    if (docs.length) {
+      const chips = document.createElement('div');
+      chips.className = 'msg-file-chips';
+      for (const f of docs) {
+        const chip = document.createElement('span');
+        chip.className = 'msg-file';
+        chip.title = f.name || '';
+        const ico = document.createElement('span');
+        ico.innerHTML = FILE_ICON_SVG;
+        const name = document.createElement('span');
+        name.textContent = f.name || '未命名文件';
+        chip.append(ico, name);
+        chips.append(chip);
+      }
+      wrap.append(chips);
     }
     return wrap;
   }
@@ -3218,16 +3376,19 @@
 
       const box = document.createElement('div');
       box.className = 'msg-user-box';
-      const bubble = document.createElement('div');
-      bubble.className = 'msg-bubble';
-      bubble.textContent = msg.content;
-      box.append(bubble);
+      const userText = String(msg.content == null ? '' : msg.content);
+      if (userText) {
+        const bubble = document.createElement('div');
+        bubble.className = 'msg-bubble';
+        bubble.textContent = userText;
+        box.append(bubble);
+      }
 
       if (Array.isArray(msg.attachments) && msg.attachments.length) {
         box.append(buildMessageFiles(msg.attachments));
       }
 
-      if (msg.content) {
+      if (userText) {
         const actions = document.createElement('div');
         actions.className = 'msg-actions';
         const copy = document.createElement('button');
@@ -3534,6 +3695,17 @@
   const REMOVE_ICON_SVG =
     '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+  function pendingImageCount() {
+    return pendingAttachments.filter((a) => a && a.kind === 'image').length;
+  }
+
+  /** 当前所选模型的视觉能力：true / false / null（未知） */
+  function modelVisionState(modelId) {
+    const m = models.find((x) => x.id === modelId || x.id === selectedModel);
+    if (!m) return null;
+    return m.vision === true ? true : m.vision === false ? false : null;
+  }
+
   function renderAttachments() {
     if (!els.attachRow) return;
     els.attachRow.textContent = '';
@@ -3541,12 +3713,24 @@
     els.attachRow.hidden = !has;
     if (!has) return;
     pendingAttachments.forEach((f, i) => {
+      const isImage = f.kind === 'image';
       const chip = document.createElement('span');
-      chip.className = 'attach-chip';
+      chip.className = 'attach-chip' + (isImage ? ' is-image' : '');
       chip.dataset.attachId = f.id;
       chip.title = f.name;
-      const ico = document.createElement('span');
-      ico.innerHTML = FILE_ICON_SVG;
+      if (isImage) {
+        const thumb = document.createElement('img');
+        thumb.className = 'attach-thumb';
+        thumb.alt = '';
+        const cached = f.dataUrl || imageDataUrlCache.get(f.imageId);
+        if (cached) thumb.src = cached;
+        else hydrateMessageImage(thumb, f);
+        chip.append(thumb);
+      } else {
+        const ico = document.createElement('span');
+        ico.innerHTML = FILE_ICON_SVG;
+        chip.append(ico);
+      }
       const name = document.createElement('span');
       name.className = 'attach-name';
       name.textContent = f.name;
@@ -3560,7 +3744,7 @@
       x.title = '移除附件';
       x.setAttribute('aria-label', `移除附件 ${f.name}`);
       x.innerHTML = REMOVE_ICON_SVG;
-      chip.append(ico, name, size, x);
+      chip.append(name, size, x);
       els.attachRow.append(chip);
     });
   }
@@ -3569,21 +3753,25 @@
     if (!pendingAttachments.length) return;
     pendingAttachments = [];
     renderAttachments();
+    updateComposer();
     scheduleContextMeterUpdate(0);
   }
 
   function addAttachmentFiles(files) {
     let added = 0;
+    let addedImages = 0;
     let skipped = 0;
     let tooMany = false;
     for (const f of files || []) {
-      if (!f || typeof f.content !== 'string' || !f.content.length) {
+      const isImage = !!(f && f.kind === 'image' && typeof f.dataUrl === 'string' && f.imageId);
+      const isText = !!(f && typeof f.content === 'string' && f.content.length);
+      if (!f || (!isImage && !isText)) {
         skipped += 1;
         continue;
       }
-      const name = String(f.name || '未命名文件');
-      const size = Number(f.size) || f.content.length;
-      if (pendingAttachments.some((a) => a.name === name && a.size === size)) {
+      const name = String(f.name || (isImage ? '图片' : '未命名文件'));
+      const size = Number(f.size) || (isImage ? 0 : f.content.length);
+      if (pendingAttachments.some((a) => a.name === name && a.size === size && a.kind === (isImage ? 'image' : 'text'))) {
         skipped += 1;
         continue;
       }
@@ -3591,19 +3779,44 @@
         tooMany = true;
         break;
       }
-      pendingAttachments.push({
-        id: `f_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
-        name,
-        size,
-        content: f.content
-      });
+      if (isImage) {
+        imageDataUrlCache.set(f.imageId, f.dataUrl);
+        pendingAttachments.push({
+          id: f.imageId,
+          kind: 'image',
+          imageId: f.imageId,
+          name,
+          size,
+          mime: f.mime || '',
+          dataUrl: f.dataUrl
+        });
+        addedImages += 1;
+      } else {
+        pendingAttachments.push({
+          id: `f_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+          kind: 'text',
+          name,
+          size,
+          content: f.content
+        });
+      }
       added += 1;
     }
     renderAttachments();
+    updateComposer();
     scheduleContextMeterUpdate(0);
+    const visionState = addedImages ? modelVisionState(selectedModel) : null;
+    if (addedImages && isToolAgent(chatAgent())) {
+      toast('当前技能是内置工具，不支持图片附件；请移除图片，或切换到通用助手等对话技能', true);
+      return;
+    }
+    if (visionState === false) {
+      toast('当前模型未启用视觉输入（未加载 mmproj），请切换支持视觉的模型', true);
+      return;
+    }
     if (tooMany) toast(`最多添加 ${MAX_ATTACHMENTS} 个附件`, true);
-    else if (added) toast(`已添加 ${added} 个附件，发送时会作为上下文一并提交`);
-    else if (skipped) toast('没有可添加的文本文件', true);
+    else if (added) toast(addedImages ? `已添加 ${added} 个附件（图片 ${addedImages} 张），发送时会随消息一起提交` : `已添加 ${added} 个附件，发送时会作为上下文一并提交`);
+    else if (skipped) toast('没有可添加的图片或文本文件', true);
   }
 
   async function pickAttachments() {
@@ -3792,7 +4005,23 @@
         continue;
       }
       if (m.role === 'user') {
-        payloadMessages.push({ role: 'user', content: AgentCore.buildAttachmentContext(m.content, m.attachments) });
+        const atts = Array.isArray(m.attachments) ? m.attachments : [];
+        const imageAtts = atts.filter(isImageAttachment);
+        const urls = [];
+        const missing = [];
+        for (const a of imageAtts) {
+          const imageId = a.imageId || a.id || '';
+          let url = imageId ? imageDataUrlCache.get(imageId) : '';
+          if (!url && imageId) url = await loadImageDataUrl(imageId);
+          if (url) urls.push(url);
+          else missing.push(a.name || '未命名图片');
+        }
+        let textPart = AgentCore.buildAttachmentContext(m.content, atts);
+        if (missing.length) {
+          const note = `（提示：以下图片附件在本机已找不到，未能随本轮发送：${missing.join('、')}）`;
+          textPart = textPart ? `${textPart}\n\n${note}` : note;
+        }
+        payloadMessages.push({ role: 'user', content: core.buildOpenAIMessageContent(textPart, urls) });
       } else if (m.role === 'assistant' && m.content && !m.error && !m.toolData) payloadMessages.push({ role: 'assistant', content: m.content });
     }
     if (isAppend) {
@@ -3830,11 +4059,21 @@
     const parseErrorJson = (txt, status) => {
       try {
         const j = JSON.parse(txt);
-        if (j && j.error && j.error.message) return j.error.message;
+        if (j && j.error && j.error.message) {
+          const raw = String(j.error.message);
+          if (/image input is not supported|mmproj|multimodal/i.test(raw)) {
+            return `当前模型未启用视觉输入（mmproj 未加载）。请确认模型目录包含 mmproj 视觉配件，并在「模型」工作区重启服务。原始错误：${raw}`;
+          }
+          return raw;
+        }
       } catch {
         /* 非 JSON 错误体 */
       }
-      return txt ? txt.slice(0, 300) : `请求失败（HTTP ${status}）`;
+      const plain = txt ? txt.slice(0, 300) : `请求失败（HTTP ${status}）`;
+      if (/image input is not supported|mmproj/i.test(plain)) {
+        return `当前模型未启用视觉输入（mmproj 未加载）。请确认模型目录包含 mmproj 视觉配件，并在「模型」工作区重启服务。`;
+      }
+      return plain;
     };
 
     let finalTimings = null;
@@ -3949,9 +4188,14 @@
 
   async function sendMessage(rawText) {
     const text = String(rawText == null ? '' : rawText).trim();
-    if (!text || stream || toolRunning) return;
+    const pendingImages = pendingAttachments.filter((a) => a && a.kind === 'image');
+    if ((!text && !pendingImages.length) || stream || toolRunning) return;
     closeDraftOptPopover();
     const agent = chatAgent();
+    if (isToolAgent(agent) && pendingImages.length) {
+      toast('当前技能为内置工具，不支持图片附件；请先移除图片或切换到通用助手等对话技能', true);
+      return;
+    }
     if (!isToolAgent(agent)) {
       if (service.status !== 'running') {
         toast('服务未启动 — 先点击左侧「启动服务」（也可直接用「模型医生」体检，无需启动服务）', true);
@@ -3962,6 +4206,10 @@
         switchView('models');
         return;
       }
+      if (pendingImages.length && modelVisionState(selectedModel) === false) {
+        toast('当前模型未启用视觉输入（mmproj 未加载），请切换支持视觉的模型', true);
+        return;
+      }
     }
 
     const files = pendingAttachments.slice();
@@ -3969,9 +4217,10 @@
     renderAttachments();
     let conv = activeConv();
     if (!conv) {
+      const fallbackTitle = pendingImages.length ? `图片：${pendingImages[0].name || '图片'}` : '';
       conv = {
         id: newConvId(),
-        title: core.makeTitle(text),
+        title: core.makeTitle(text || fallbackTitle),
         createdAt: Date.now(),
         updatedAt: Date.now(),
         modelId: isToolAgent(agent) ? '' : selectedModel,
@@ -3987,7 +4236,8 @@
       conv.agentId = agent.id;
       if (!isToolAgent(agent)) conv.modelId = selectedModel;
       conv.updatedAt = Date.now();
-      if (!conv.title || conv.title === '新对话') conv.title = core.makeTitle(text);
+      const fallbackTitle = pendingImages.length ? `图片：${pendingImages[0].name || '图片'}` : '';
+      if (!conv.title || conv.title === '新对话') conv.title = core.makeTitle(text || fallbackTitle);
       const i = conversations.indexOf(conv);
       if (i > 0) {
         conversations.splice(i, 1);
@@ -3997,9 +4247,16 @@
 
     const userMsg = { role: 'user', content: text, ts: Date.now() };
     if (files.length) {
-      userMsg.attachments = files.map((f) => ({ name: f.name, size: f.size, content: f.content }));
+      userMsg.attachments = files.map((f) => {
+        if (f.kind === 'image') {
+          if (f.imageId && f.dataUrl) imageDataUrlCache.set(f.imageId, f.dataUrl);
+          return { kind: 'image', imageId: f.imageId, name: f.name, size: f.size, mime: f.mime || '' };
+        }
+        return { kind: 'text', name: f.name, size: f.size, content: f.content };
+      });
     }
     conv.messages.push(userMsg);
+    updateComposer();
     let msg;
     if (isToolAgent(agent)) {
       msg = { role: 'assistant', content: '', ts: Date.now(), agentId: agent.id, toolPending: true, toolData: null };
@@ -6002,7 +6259,7 @@
 
     try {
       if (toolKey === 'model-doctor') {
-        const isAll = /全部|所有|整个目录|全库|一键体检|都检查|挨个/.test(userText) && !/这个|当前模型/.test(userText);
+        const isAll = /全部|所有|整个(?:模型)?(?:目录|库)|全库|一键体检|都(?:检查|体检|测)|挨个|逐个|每个模型/.test(userText) && !/这个|当前模型|这一个/.test(userText);
         const isRepoUrl = /huggingface\.co|hf-mirror\.com/i.test(userText);
         if (isRepoUrl) {
           // 用户给 HF 链接想下载，转交模型猎手详情逻辑
@@ -6719,18 +6976,21 @@
       }
     });
     els.modelMenu.addEventListener('click', (e) => {
+      // 菜单内部点击可能触发列表/思考区重渲染，原目标节点会脱离 DOM；
+      // 阻止冒泡到 document，避免「点击外部关闭」误判为外部点击而把弹层关掉。
+      e.stopPropagation();
       const item = e.target.closest('.m-item');
       if (item && item.dataset.model) {
         const mid = item.dataset.model;
-        closeModelMenu();
         const h = healthMap[mid];
         if (h && h.severity === 'error') {
+          closeModelMenu();
           openDiagnosisModal(h);
           toast(`「${mid}」体检未通过，先看一下原因与替代模型`, true);
           return;
         }
         setSelectedModel(mid);
-        els.btnModelPicker.focus();
+        // 面板保持打开，便于在同一弹层里继续选择思考强度；点击外部 / Esc / 再次点击按钮关闭
       }
     });
 
@@ -7147,6 +7407,8 @@
         if (!Number.isInteger(idx) || idx < 0 || idx >= pendingAttachments.length) return;
         pendingAttachments.splice(idx, 1);
         renderAttachments();
+        updateComposer();
+        scheduleContextMeterUpdate(0);
       });
     }
 
@@ -7192,7 +7454,7 @@
         e.preventDefault();
         if (stream || toolRunning) return;
         const text = els.input.value;
-        if (text.trim()) sendMessage(text);
+        if (text.trim() || pendingImageCount() > 0) sendMessage(text);
       }
     });
     els.btnSend.addEventListener('click', () => {
@@ -7202,11 +7464,19 @@
       }
       if (toolRunning) return;
       const text = els.input.value;
-      if (text.trim()) sendMessage(text);
+      if (text.trim() || pendingImageCount() > 0) sendMessage(text);
     });
 
     // 消息操作：复制代码块 / 诊断报错 / 复制整条回复 / 重新生成或重跑工具
     els.msgStream.addEventListener('click', async (e) => {
+      // 图片消息：点击缩略图放大，再点还原；不触发复制等其它消息动作
+      const imageItem = e.target.closest('.msg-image-item');
+      if (imageItem) {
+        e.preventDefault();
+        e.stopPropagation();
+        imageItem.classList.toggle('is-previewing');
+        return;
+      }
       // 提示词工坊交互优先级最高：chip 局部选中 / 领域切换 / 卡片动作均不冒泡到通用复制与重新生成
       const psChip = e.target.closest('.ps-chip');
       if (psChip) {
@@ -8038,7 +8308,10 @@
       return;
     }
     if (act === 'save-agent') {
-      const baseName = String(result.title || '提示词助手').split('·').pop().trim() || '提示词助手';
+      const rawTitle = String(result.title || '').trim();
+      // 「画面提示词 · 雨夜霓虹…」只取领域前缀，避免把用户整句想法变成过长的人名/署名
+      const titlePrefix = rawTitle.split(/\s*·\s*/)[0].trim();
+      const baseName = `${titlePrefix || psDomainLabel(data.domain)}助手`;
       let suffix = 1;
       let name = baseName.slice(0, 20);
       const names = new Set(customAgents.map((c) => c.name));
@@ -8065,7 +8338,7 @@
       saveCustomAgents();
       renderAgentLists();
       renderAgentsView();
-      toast(`已保存专属智能体「${built.name}」，可在「智能体」页或左上角切换使用`);
+      toast(`已保存专属智能体「${built.name}」，可在输入框下方「技能」或「智能体」页切换使用`);
       return;
     }
     if (act === 'run-prompt') {
@@ -8088,15 +8361,23 @@
         return;
       }
       if (conv.modelId !== runModel) conv.modelId = runModel;
+      // 提示词已交给对话模型生成正文：会话切回通用助手，后续追问按普通对话继续，避免再次误触发问卷
+      conv.agentId = 'general';
+      activeAgentId = 'general';
+      storageSet(STORAGE_AGENT, activeAgentId);
       const uMsg = { role: 'user', content: result.promptText, ts: Date.now() };
       const aMsg = { role: 'assistant', content: '', reasoning: '', ts: Date.now(), model: runModel, agentId: 'general' };
       conv.messages.push(uMsg, aMsg);
       conv.updatedAt = Date.now();
       saveConversations();
       renderConversations();
+      renderAgentChrome();
+      renderAgentLists();
+      renderAgentsView();
       renderMessages();
       updateComposer();
       scrollMessagesToBottom();
+      toast('已切回「通用助手」继续对话；上方提示词卡片仍可返回修改');
       await runCompletion(conv, aMsg);
     }
   }

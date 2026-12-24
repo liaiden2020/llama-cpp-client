@@ -481,7 +481,7 @@ async function main() {
     })()`);
     note(`mock-alpha loaded: ${JSON.stringify(loadedUi)}`);
     assert(loadedUi.chip === '已加载', 'chip 应显示 已加载');
-    assert(/实例端口/.test(loadedUi.meta), '已加载模型应显示实例端口');
+    assert(/端口\s*9960/.test(loadedUi.meta), `已加载模型应显示端口 9960，实际: ${loadedUi.meta}`);
     assert(loadedUi.acts.some((x) => x.startsWith('unload:')) && loadedUi.acts.some((x) => x.startsWith('use:')), '已加载模型应提供 卸载 / 用它对话');
     assert((await cdp.evaluate(`document.getElementById('statLoaded').textContent`)) === '1', 'statLoaded 应为 1');
     await cdp.screenshot(SHOT.replace(/\.png$/, '-models-loaded.png'));

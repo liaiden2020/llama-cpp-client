@@ -1,11 +1,11 @@
 'use strict';
 /**
- * v3.2 T1-6 隔离冒烟：以 `electron . --smoke-test` 跑真实主进程生命周期，
+ * 隔离冒烟（随 package.json 版本号自动适配，自 v3.4.0 起复用）：以 `electron . --smoke-test` 跑真实主进程生命周期，
  * 但强制使用临时 `--user-data-dir`、临时空模型目录与随机空闲端口，
  * 不读写真实 `%APPDATA%\Llama 启动台\settings.json`、不触碰 9931、不加载用户模型。
  *
  * 运行：node scripts/test-smoke-isolated-v32.js
- * 产出：qa-results/v3.2/t1-6/smoke-isolated.json 与 smoke/ 下截图 + report.txt
+ * 产出：qa-results/v<版本>/packaging/smoke-isolated.json 与 smoke/ 下截图 + report.txt
  */
 
 const fs = require('fs');
@@ -17,7 +17,8 @@ const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const REPO = path.resolve(ROOT, '..');
-const OUT = path.join(REPO, 'qa-results', 'v3.2', 't1-6');
+const EXPECTED_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const OUT = path.join(REPO, 'qa-results', `v${EXPECTED_VERSION}`, 'packaging');
 const SMOKE_DIR = path.join(OUT, 'smoke');
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
 const TASKKILL = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');

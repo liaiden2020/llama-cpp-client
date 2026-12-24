@@ -13,8 +13,29 @@ const fs = require('node:fs');
 const root = path.resolve(__dirname, '..');
 const distDir = path.join(root, 'dist');
 const unpackedDir = path.join(distDir, 'win-unpacked');
+const nsisPayloadDir = path.join(distDir, 'nsis-payload');
 const builderCli = path.join(root, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+
+// NSIS 安装包载荷：安全软件会按文件名拦截安装器写入 d3dcompiler_47.dll / vulkan-1.dll，
+// 因此安装包中改用 *.runtime-dll 名字携带，由 build/installer.nsh 在解压后用硬链接恢复。
+function prepareNsisPayload() {
+  fs.rmSync(nsisPayloadDir, { recursive: true, force: true });
+  fs.cpSync(unpackedDir, nsisPayloadDir, {
+    recursive: true,
+    filter: (src) => path.basename(src) !== 'debug.log'
+  });
+  for (const name of ['d3dcompiler_47.dll', 'vulkan-1.dll']) {
+    const from = path.join(nsisPayloadDir, name);
+    const to = path.join(nsisPayloadDir, `${name}.runtime-dll`);
+    if (!fs.existsSync(from)) {
+      console.error(`[build] 安装包载荷缺少 ${name}：${from}`);
+      process.exit(1);
+    }
+    fs.renameSync(from, to);
+  }
+  console.log('[build] NSIS 载荷已准备（两个系统 DLL 以 .runtime-dll 暂存）');
+}
 
 function syncVendor() {
   const src = path.resolve(root, '..');
@@ -56,8 +77,10 @@ syncVendor();
 // 1) 解包目录
 run(['--dir']);
 
-// 2) 安装包
-run(['--win', 'nsis', '--prepackaged', unpackedDir]);
+// 2) 安装包（使用安全暂存名，解压后由 installer.nsh 硬链接恢复）
+prepareNsisPayload();
+run(['--win', 'nsis', '--prepackaged', nsisPayloadDir]);
+fs.rmSync(nsisPayloadDir, { recursive: true, force: true });
 
 // 3) 校验产物
 const installerName = `LlamaLauncher-Setup-${pkg.version}.exe`;

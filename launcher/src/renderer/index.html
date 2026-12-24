@@ -173,24 +173,6 @@
           <!-- 工作区 1：对话 -->
           <section class="view chat-view" id="viewChat" data-empty="true">
             <div class="chat-head">
-              <button class="model-picker" id="btnModelPicker" type="button" aria-haspopup="listbox" aria-expanded="false" title="选择模型">
-                <span class="model-dot" id="modelDot" data-status="none"></span>
-                <span class="model-name" id="modelName">未发现模型</span>
-                <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </button>
-              <div class="model-menu" id="modelMenu" role="listbox" aria-label="选择模型" hidden></div>
-
-              <button class="agent-chip" id="btnAgentChip" type="button" title="切换智能体" aria-label="当前智能体" aria-haspopup="listbox" aria-expanded="false">
-                <span class="agent-chip-ico" id="agentChipIcon"></span>
-                <span class="agent-chip-name" id="agentChipName">通用助手</span>
-                <svg class="agent-chip-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </button>
-              <div class="agent-menu" id="agentMenu" role="listbox" aria-label="切换智能体" hidden></div>
-
               <div class="chat-head-spacer"></div>
               <button class="rp-head-btn" id="btnRunParams" type="button" title="调整上下文、显卡与生成参数（即时优化速度）" aria-label="运行参数">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
@@ -241,7 +223,7 @@
                 <div class="composer-shell">
                   <div class="attach-row" id="attachRow" hidden></div>
                   <div class="composer">
-                    <button class="composer-tool" id="btnAttach" type="button" title="添加文件作为上下文（txt / md / 代码等）" aria-label="添加文件">
+                    <button class="composer-tool" id="btnAttach" type="button" title="添加图片或文本文件（png / jpg / webp / txt / md / 代码等）" aria-label="添加图片或文本文件">
                       <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6" />
                       </svg>
@@ -285,26 +267,56 @@
                       <button class="btn btn-mini is-primary" id="btnDraftOptApply" type="button">替换草稿</button>
                     </div>
                   </div>
-                  <div class="composer-foot">
-                    <span id="composerHint" class="composer-hint">本地推理 · 对话仅保存在本机</span>
-                    <div class="composer-foot-tools">
-                      <div class="thinking-switch" id="thinkingSwitch">
-                        <span class="thinking-label">思考</span>
-                        <div class="thinking-seg" id="thinkingSeg" role="group" aria-label="思考强度">
-                          <button type="button" class="thinking-opt is-active" data-level="auto" aria-pressed="true" title="跟随全局默认（默认跟随模型模板）">跟随</button>
-                          <button type="button" class="thinking-opt" data-level="off" aria-pressed="false" title="不思考：关闭思考，直接输出正文">不思考</button>
-                          <button type="button" class="thinking-opt" data-level="low" aria-pressed="false" title="低：较短的思考">低</button>
-                          <button type="button" class="thinking-opt" data-level="medium" aria-pressed="false" title="中：适中的思考">中</button>
-                          <button type="button" class="thinking-opt" data-level="high" aria-pressed="false" title="高：更充分的思考">高</button>
+                  <div class="vision-hint" id="visionHint" role="status" hidden></div>
+                  <div class="composer-dock" id="composerDock" aria-label="模型、思考与技能">
+                    <div class="dock-group dock-model">
+                      <button class="model-picker dock-pill" id="btnModelPicker" type="button" aria-haspopup="dialog" aria-expanded="false" title="选择模型与思考强度">
+                        <span class="model-dot" id="modelDot" data-status="none"></span>
+                        <span class="model-name" id="modelName">未发现模型</span>
+                        <span class="dock-sub" id="modelPickerSub">思考·跟随</span>
+                        <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </button>
+                      <div class="model-menu dock-pop" id="modelMenu" role="dialog" aria-label="模型与思考设置" hidden>
+                        <div class="dock-pop-title">模型</div>
+                        <div class="model-menu-list" id="modelMenuList" role="listbox" aria-label="选择模型"></div>
+                        <div class="dock-pop-note">选中后首次发送时由引擎加载；显式加载/卸载请到「模型」工作区。</div>
+                        <div class="dock-pop-divider" aria-hidden="true"></div>
+                        <div class="thinking-switch dock-thinking" id="thinkingSwitch">
+                          <span class="thinking-label">思考强度</span>
+                          <div class="thinking-seg" id="thinkingSeg" role="group" aria-label="思考强度">
+                            <button type="button" class="thinking-opt is-active" data-level="auto" aria-pressed="true" title="跟随全局默认（默认跟随模型模板）">跟随</button>
+                            <button type="button" class="thinking-opt" data-level="off" aria-pressed="false" title="不思考：关闭思考，直接输出正文">不思考</button>
+                            <button type="button" class="thinking-opt" data-level="low" aria-pressed="false" title="低：较短的思考">低</button>
+                            <button type="button" class="thinking-opt" data-level="medium" aria-pressed="false" title="中：适中的思考">中</button>
+                            <button type="button" class="thinking-opt" data-level="high" aria-pressed="false" title="高：更充分的思考">高</button>
+                          </div>
+                          <button type="button" class="thinking-more" id="btnThinkingMore" aria-label="更多思考设置" aria-haspopup="menu" aria-expanded="false" title="设为全局默认 / 查看模型映射">⋯</button>
+                          <div class="thinking-menu" id="thinkingMenu" role="menu" hidden></div>
                         </div>
-                        <button type="button" class="thinking-more" id="btnThinkingMore" aria-label="更多思考设置" aria-haspopup="menu" aria-expanded="false" title="设为全局默认 / 查看模型映射">⋯</button>
-                        <div class="thinking-menu" id="thinkingMenu" role="menu" hidden></div>
                       </div>
+                    </div>
+                    <div class="dock-group dock-skill">
+                      <button class="agent-chip dock-pill" id="btnAgentChip" type="button" title="切换技能" aria-label="当前技能" aria-haspopup="listbox" aria-expanded="false">
+                        <span class="dock-kicker">技能</span>
+                        <span class="agent-chip-ico" id="agentChipIcon"></span>
+                        <span class="agent-chip-name" id="agentChipName">通用助手</span>
+                        <svg class="agent-chip-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </button>
+                      <div class="agent-menu dock-pop" id="agentMenu" role="listbox" aria-label="选择技能" hidden></div>
+                    </div>
+                    <div class="composer-foot-tools dock-right">
                       <div class="ctx-meter is-empty" id="ctxMeter" tabindex="0" role="group" aria-label="上下文用量">
                         <span class="ctx-meter-text mono" id="ctxText">上下文 —</span>
                         <span class="ctx-meter-bar" aria-hidden="true"><i class="ctx-meter-fill" id="ctxFill"></i></span>
                       </div>
                     </div>
+                  </div>
+                  <div class="composer-foot">
+                    <span id="composerHint" class="composer-hint">本地推理 · 对话仅保存在本机</span>
                     <span class="thinking-warn" id="thinkingWarn" tabindex="0" hidden>思考可能占满输出上限</span>
                     <span class="ctx-warn" id="ctxWarn" hidden></span>
                     <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
@@ -603,7 +615,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.2.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.4.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -784,7 +796,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.2.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.4.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>

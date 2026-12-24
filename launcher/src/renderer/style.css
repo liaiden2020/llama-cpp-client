@@ -3763,6 +3763,23 @@ body[data-sidebar="collapsed"] .svc-btn {
   color: #a9c9bf;
 }
 
+.am-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(143, 179, 168, 0.28);
+  background: rgba(143, 179, 168, 0.1);
+  color: #a9c9bf;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
 .am-sep {
   height: 1px;
   margin: 5px 4px;
@@ -8074,3 +8091,397 @@ body.modal-resizing * {
   animation: streamLoadHintIn 0.45s ease 6s forwards;
 }
 @keyframes streamLoadHintIn { to { opacity: 1; } }
+
+/* ------------------------------------------------------------------ */
+/* v3.3 聊天框下方 dock：模型·思考合一 + 技能入口 + 图片消息 */
+/* ------------------------------------------------------------------ */
+
+.composer-dock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 4px;
+  z-index: 20;
+}
+
+.dock-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.model-picker.dock-pill,
+.agent-chip.dock-pill {
+  height: 34px;
+  max-width: 100%;
+  padding: 0 10px;
+  gap: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(232, 235, 238, 0.035);
+  color: var(--mist-200);
+  font-size: 12.5px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.model-picker.dock-pill:hover,
+.agent-chip.dock-pill:hover,
+.model-picker.dock-pill[aria-expanded="true"],
+.agent-chip.dock-pill[aria-expanded="true"] {
+  background: rgba(143, 179, 168, 0.1);
+  border-color: rgba(143, 179, 168, 0.34);
+  color: var(--mist-100);
+}
+
+.model-picker.dock-pill { max-width: 340px; }
+.model-picker.dock-pill .model-name { max-width: 190px; font-size: 12.5px; }
+
+.dock-sub {
+  flex: none;
+  padding-left: 8px;
+  border-left: 1px solid var(--line-strong);
+  font-size: 11.5px;
+  color: var(--mist-500);
+  white-space: nowrap;
+}
+
+.agent-chip.dock-pill { max-width: 240px; }
+.agent-chip.dock-pill .agent-chip-name { max-width: 136px; font-size: 12.5px; }
+.dock-kicker {
+  flex: none;
+  padding-right: 7px;
+  border-right: 1px solid var(--line-strong);
+  color: var(--mist-500);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.composer-dock .dock-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.composer-dock .ctx-meter {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 150px;
+  max-width: 420px;
+  margin: 0;
+  padding: 2px 6px;
+}
+.composer-dock .ctx-meter-bar { min-width: 86px; }
+
+.model-menu.dock-pop,
+.agent-menu.dock-pop {
+  position: absolute;
+  top: auto;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 55;
+  width: min(400px, calc(100vw - 76px));
+  min-width: 320px;
+  max-width: 440px;
+  max-height: min(70vh, 540px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(15, 19, 23, 0.985);
+  box-shadow: 0 28px 68px -22px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(16px);
+}
+
+.agent-menu.dock-pop {
+  width: min(360px, calc(100vw - 76px));
+  min-width: 300px;
+  max-height: min(62vh, 440px);
+  padding: 6px;
+}
+
+.dock-pop-title {
+  padding: 0 2px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--mist-500);
+}
+
+.model-menu-list {
+  margin: 0 -4px;
+  padding: 0 4px;
+  max-height: 228px;
+  overflow-y: auto;
+}
+
+.model-menu-list .m-item {
+  padding: 9px 9px;
+  border-radius: 9px;
+}
+
+.m-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.m-vision {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.m-vision.is-on {
+  border: 1px solid rgba(143, 179, 168, 0.32);
+  background: rgba(143, 179, 168, 0.1);
+  color: #bcd8ce;
+}
+.m-vision.is-off {
+  border: 1px solid var(--line);
+  background: rgba(232, 235, 238, 0.035);
+  color: var(--mist-500);
+}
+
+.dock-pop-note {
+  padding: 7px 2px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mist-500);
+}
+
+.dock-pop-divider {
+  height: 1px;
+  margin: 11px 0;
+  background: var(--line);
+}
+
+.dock-thinking {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  flex: none;
+  min-width: 0;
+}
+
+.dock-thinking .thinking-label {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--mist-300);
+}
+
+.dock-thinking .thinking-more {
+  grid-column: 2;
+  grid-row: 1;
+  width: 26px;
+  height: 26px;
+}
+
+.dock-thinking .thinking-seg {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  width: 100%;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+.dock-thinking .thinking-opt {
+  flex: 1 1 0;
+  padding: 7px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.dock-thinking .thinking-menu {
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: auto;
+  min-width: 0;
+  z-index: 60;
+}
+
+.vision-hint {
+  margin: 8px 4px 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
+  color: #e9a99e;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.attach-chip.is-image {
+  height: 38px;
+  padding-left: 5px;
+  gap: 7px;
+}
+
+.attach-thumb {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  object-fit: cover;
+  background: var(--ink-900);
+}
+
+.composer-foot {
+  margin-top: 7px;
+}
+
+.msg-files.has-attachments {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.msg-image-item {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  width: min(220px, 100%);
+  max-height: 180px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--ink-900);
+  cursor: zoom-in;
+  transition: border-color 0.15s ease, width 0.18s ease;
+}
+
+.msg-image-item:hover { border-color: rgba(143, 179, 168, 0.42); }
+.msg-image-item:focus-visible { outline: 2px solid var(--cinnabar-hi); outline-offset: 2px; }
+
+.msg-image-item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 180px;
+  object-fit: cover;
+  background: var(--ink-900);
+}
+
+.msg-images.is-multi .msg-image-item { width: min(148px, 46%); }
+.msg-images.is-multi .msg-image-item img { max-height: 132px; }
+
+.msg-image-item.is-previewing {
+  width: min(440px, 100%) !important;
+  max-height: none;
+  cursor: zoom-out;
+}
+
+.msg-image-item.is-previewing img {
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.msg-image-item.is-missing {
+  min-width: 124px;
+  min-height: 72px;
+  cursor: default;
+}
+
+.msg-image-item.is-missing img { visibility: hidden; min-height: 72px; }
+
+.msg-image-missing {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  color: var(--mist-500);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.msg-file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media (max-width: 1099.98px) {
+  .composer-dock { flex-wrap: wrap; }
+  .composer-dock .dock-right {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+  .composer-dock .ctx-meter {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .dock-model,
+  .dock-skill {
+    flex: 1 1 100%;
+  }
+  .model-picker.dock-pill,
+  .agent-chip.dock-pill {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .model-menu.dock-pop,
+  .agent-menu.dock-pop {
+    width: calc(100vw - 44px);
+    min-width: 0;
+  }
+  .msg-user-box { max-width: 92%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-picker.dock-pill,
+  .agent-chip.dock-pill,
+  .msg-image-item { transition: none; }
+}
+
+/* v3.3 修正：dock 弹层滚动条右下角保持透明，避免出现白色小方块 */
+::-webkit-scrollbar-corner { background: transparent; }
+.model-menu.dock-pop::-webkit-scrollbar,
+.agent-menu.dock-pop::-webkit-scrollbar { width: 8px; }
+.model-menu.dock-pop::-webkit-scrollbar-thumb,
+.agent-menu.dock-pop::-webkit-scrollbar-thumb { border-width: 2px; }
+
+/* v3.3 修正：dock 弹层禁止横向滚动，技能描述在容器内省略 */
+.model-menu.dock-pop,
+.agent-menu.dock-pop { overflow-x: hidden; }
+.agent-menu.dock-pop .am-item { box-sizing: border-box; min-width: 0; }
+.agent-menu.dock-pop .am-text { overflow: hidden; }

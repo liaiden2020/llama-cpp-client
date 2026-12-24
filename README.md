@@ -4,14 +4,14 @@
 
 本地优先 · 数据不出本机 · 一键启动 · 对话 / 智能体 / 提示词工坊 / 模型体检 / 在线模型库
 
-[![Release](https://img.shields.io/badge/release-v3.2.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)
+[![Release](https://img.shields.io/badge/release-v3.4.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.4.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4b5563?style=flat-square)](#安装与快速开始)
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新版本 v3.2.0 已发布**：思考强度四档 + 跟随（GGUF 模板能力画像）、思考/正文实时分段速度、上下文用量条与 80%/95% 预警、HF 预览弹窗放大/拖拽/尺寸持久化、底栏与消息元信息统一布局。  
-> 安装包下载：[Releases · v3.2.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)  
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.2.0 测试报告：[QA测试报告-v3.2.0.md](launcher/docs/QA测试报告-v3.2.0.md) ｜ v3.1.3 测试报告：[QA测试报告-v3.1.3.md](launcher/docs/QA测试报告-v3.1.3.md)
+> **最新版本 v3.4.0 已发布**：聊天窗口直接上传图片识别（自动配对 mmproj 视觉预设）、模型与思考强度合并入口（聊天框下方）、技能选择收口到聊天框下方；并完成智能体/技能专项体验修复（工具徽标、提示词工坊生成后自动切回通用助手、全库体检意图、自定义智能体命名等）。  
+> 安装包下载：[Releases · v3.4.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.4.0)  
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.4 需求与测试：[需求与测试清单](launcher/docs/v3.4-智能体体验优化需求与测试清单.md) · [验收记录](launcher/docs/v3.4-智能体体验优化验收记录.md) ｜ v3.3 方案：[图片识别与聊天交互方案](launcher/docs/v3.3-图片识别与聊天交互方案.md) · [验收记录](launcher/docs/v3.3-验收记录.md) ｜ v3.2.0 测试报告：[QA测试报告-v3.2.0.md](launcher/docs/QA测试报告-v3.2.0.md)
 
 ---
 
@@ -115,21 +115,21 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 打开 [Releases · v3.2.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0)，下载 **`LlamaLauncher-Setup-3.2.0.exe`**。
-2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。
+1. 打开 [Releases · v3.4.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.4.0)，下载 **`LlamaLauncher-Setup-3.4.0.exe`**。
+2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线模型库**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载到 GPU」预热（不点也行，首次对话会自动加载）。
-5. 回到「**对话**」，顶部选择模型和智能体，发送消息即可。
+5. 回到「**对话**」，在输入框下方选择模型与思考强度、技能，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
 
-**v3.2.0 安装包校验**
+**v3.4.0 安装包校验**
 
-- 文件名：`LlamaLauncher-Setup-3.2.0.exe`
-- 大小：138.5 MB（`145,258,783` 字节）
-- SHA256：`4E7DDC1EA7BFC91BC6DA864D01772008A371E6595F35EFF1E3E887B74FBC4243`（与 Release 附件 `SHA256SUMS.txt` 一致）
-- 静默安装：`LlamaLauncher-Setup-3.2.0.exe /S`（当前为 oneClick 模式，不支持 `/D` 自定义目录）
+- 文件名：`LlamaLauncher-Setup-3.4.0.exe`
+- 大小：138.5 MB（`145,262,378` 字节）
+- SHA256：`A16FDC039855933312DEC7D7974F9A02052BD58F49A393F6D4E1563997B0BF5A`（与 Release 附件 `SHA256SUMS.txt` 一致）
+- 安装说明：当前为 oneClick 模式，静默参数为 `/S`；支持在命令行追加 `/D=自定义目录`（需放在参数最后）。
 - 覆盖升级：直接运行新版安装包即可，**不需要卸载**，保留你的设置、会话和模型目录配置（卸载默认也不删除用户数据）。
-- 安装与验证：`/S` 静默覆盖安装 exit 0；安装后版本 `3.2.0.0`，内置 `llama.exe` 与仓库根哈希一致；安装版隔离冒烟 PASS（临时 userData、随机端口、`isPackaged=true`、关于面板 `v3.2.0`、用户配置与模型零污染）。
-- 历史版本校验：v3.1.3 安装包（`145,239,332` 字节，SHA256 `33923C25E4AC7F985C6B94B496C3D147F06F0E4056905CD2B53E4C004915C7F8`）可在其 GitHub Release 页面下载核对。
+- 安装与验证：本构建修复了安全软件按文件名拦截 `d3dcompiler_47.dll` / `vulkan-1.dll` 的问题（安装包内使用 `.runtime-dll` 暂存名，安装后以硬链接恢复原名）。已通过自定义目录 `D:\AISHEN\llama-install-test` 完整安装（130 文件，45 秒后仍完整）与安装版隔离冒烟 **PASS**（临时 userData、随机端口、`isPackaged=true`、关于面板 `v3.4.0`、用户配置与模型零污染）。注：在本机开启 360 防护时，静默安装到默认 `%LOCALAPPDATA%\Programs\llama-launcher` 目录后主程序 `Llama 启动台.exe` 仍会被安全软件约 39 秒后删除，交互安装请留意安全软件确认框并允许；如静默安装后缺少主程序，可改用自定义目录安装或放行后重装。
+- 历史版本校验：v3.2.0 安装包（`145,258,783` 字节，SHA256 `4E7DDC1EA7BFC91BC6DA864D01772008A371E6595F35EFF1E3E887B74FBC4243`）可在其 GitHub Release 页面下载核对。
 
 ### 系统要求
 
@@ -217,6 +217,7 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
+| **v3.4.0**（已发布） | 2026-12-24 | v3.3+v3.4 合并发布：聊天图片识别（自动配对 mmproj 预设、图片落盘与历史重放、视觉能力提示）；聊天框下方「模型·思考」合并入口与「技能」入口；智能体专项体验修复（工具徽标、工具模式图片提示、提示词工坊生成后切回通用助手、模型医生全库体检、自定义智能体自动命名与删除刷新）；安装器兼容安全软件拦截 DLL 的暂存名+硬链接方案 |
 | **v3.2.0**（已发布） | 2026-12-24 | 思考强度四档 + 跟随（`thinkingLevel`、GGUF 模板能力画像、400 降级标注）；思考/正文分段实时 tok/s 与 `timings_per_token`；上下文用量条（`ctxBaseline`、usage 校准、80%/95% 预警、四段 tooltip）；HF 预览弹窗放大/拖拽/最大化/尺寸持久化；底栏与消息元信息统一布局（宽屏单行、窄屏两行、警告条不隐藏不截断）；18/18 回归套件通过；安装包已完成静默覆盖安装与安装版冒烟 |
 | **v3.1.3** | 2026-12-24 | 推理提速（单槽 16K、Flash Attention、透传采样与思考开关）；上下文解锁（4K–64K / 模型原生 / 0=原生）；运行参数抽屉 + 极速秒回/深度思考预设；内置智能体调优与恢复默认；AI 优化提示词（离线五段 + 在线润色 + 预览采用/放弃）；提示词工坊（6 领域、先问 3 题再出专业提示词，画面/笑话等）；模型医生架构识别修复；冷加载与内存换页提示；截断提示与续写；11 个缺陷闭环 |
 | v3.1.2 | 2026-12-23 | 模型医生（免服务体检 + 架构/日志诊断）、模型猎手、Hugging Face 在线模型库与下载（镜像/代理/Token、预检、断点续传）；智能体类目重构；输入法 Enter 守卫；模型中心与下载面板修复 |
@@ -225,6 +226,8 @@
 | v3.0.0 | 2026-12-23 | 三工作区（对话 / 模型 / 智能体）；模型加载卸载；内置 + 自定义智能体系统；导出 Markdown |
 | v2.0.0 | 2026-12-23 | 内嵌聊天客户端 + 设置抽屉 |
 | v1.0.0 | 2026-12-23 | 首个可用版本：llama.cpp b13605 Vulkan x64 一键启动桌面客户端 |
+
+**v3.4.0 测试与质量摘要**：v3.4 智能体专项 E2E 14/14；v3.3 聊天与图片 E2E 10/10；思考回归 10/10；v3.1.2 / v3.1.3 兼容回归各 29/29；全部模块单测通过（9 套）；真实 Qwen4 隔离 19931 图片识别复验通过（`/v1/models` 报告 `text,image`，图片回答正确）；源码隔离冒烟与安装版隔离冒烟均 PASS（版本 3.4.0、`isPackaged=true`、真实配置与模型零污染）。详见 [v3.4 验收记录](launcher/docs/v3.4-智能体体验优化验收记录.md)、[v3.3 验收记录](launcher/docs/v3.3-验收记录.md)。
 
 **v3.2.0 测试与质量摘要**：T1-6 全量回归 18/18 套件通过（0 失败）；隔离冒烟 PASS；模块单测 105 项断言通过 + 正式契约单测 7/7；专项 E2E 95/95（T1 系列 46 + v3.1.2 兼容 26 + v3.1.3 兼容 23）；真实 Qwen4 隔离 19931 同日留档（思考五档 8/8、分段速度 2/2、上下文 6/6）；`LlamaLauncher-Setup-3.2.0.exe` 已构建并通过 `/S` 静默覆盖安装与安装版隔离冒烟（版本 3.2.0、`isPackaged=true`、内置 llama 哈希一致）；用户真实配置与模型零污染。详见 [QA 测试报告 v3.2.0](launcher/docs/QA测试报告-v3.2.0.md)。
 

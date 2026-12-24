@@ -3,6 +3,34 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.4.0] — 2026-12-24
+
+**聊天图片识别、模型·思考合并入口、聊天框下方技能入口与智能体体验专项修复（合并 v3.3 + v3.4）**
+
+### 新增
+
+- **聊天窗口直接上传图片并识别**：新增 `src/main/models-preset.js` 扫描模型目录、按目录/文件名配对 `mmproj` 并生成 `userData/models-preset.ini`，主进程启动时同时传入 `--models-dir` 与 `--models-preset`；`/v1/models` 可正确报告 `text,image`，修复旧启动方式下图片请求返回 HTTP 500 `image input is not supported` 的问题。
+  - 附件按魔数校验类型（png/jpg/jpeg/webp/gif/bmp，单张上限 10MB），主进程落盘到 `userData/chat-images`；会话保存 `{kind:'image',imageId,name,size,mime}`，重开会话经 `app:loadImage` 重放，历史图片不丢。
+  - 视觉能力解析 `architecture.input_modalities`；模型明确不支持图片时显示 `#visionHint` 并禁用发送；旧引擎 mmproj 报错做中文化提示。
+- **模型与思考强度合并入口**：聊天输入框下方新增 `.composer-dock`；左侧 `#btnModelPicker` 打开合一弹层 `#modelMenu`，同时选择模型与思考档位（跟随 / 不思考 / 低 / 中 / 高），右侧保留上下文用量条 `#ctxMeter`。
+- **技能选择移到聊天框下方**：`.dock-skill` 的 `#btnAgentChip` 打开 `#agentMenu`，工具类技能与对话类智能体统一收口；工具模式 dock 与空态同步展示当前技能。
+
+### 修复与优化
+
+- 工具类技能不支持图片附件时，给出错误 toast 与就近 `#visionHint` 说明「当前技能是内置工具，不支持图片附件」并给出切回通用助手的恢复路径。
+- 技能菜单为内置工具追加独立「工具」徽标与 `aria-label`，区分「直接执行，无需对话模型」与普通对话智能体。
+- 提示词工坊 `run-prompt` 生成后自动把会话与当前技能切回「通用助手」并持久化，toast 告知用户，避免生成结果后仍停留在工具模式无法继续对话。
+- 模型医生「全部/所有/整个目录/一键体检/挨个检查」等全库意图正则放宽，正确触发全库体检；旧「左上角技能」文案统一改为输入框下方「技能」。
+- 自定义智能体自动命名改为「领域前缀 + 助手」（如「画面提示词助手」），重名自动追加序号；删除自定义智能体后刷新消息区，避免旧署名残留。
+
+### 打包兼容与质量验证
+
+- NSIS 安装器兼容安全软件按文件名拦截 `d3dcompiler_47.dll` / `vulkan-1.dll`：`scripts/build.js` 在暂存载荷中把两者改名为 `*.runtime-dll`，`build/installer.nsh` 安装后通过 `cmd /c mklink /H` 恢复原名并删除暂存文件；打包完成后自动清理暂存目录。
+- 安装包：`LlamaLauncher-Setup-3.4.0.exe`（145,262,378 字节 / 138.5 MB，SHA256 `A16FDC039855933312DEC7D7974F9A02052BD58F49A393F6D4E1563997B0BF5A`，与 `launcher/dist/SHA256SUMS.txt` 一致）。
+- 验证：v3.4 智能体专项 E2E 14/14；v3.3 聊天图片 E2E 10/10；思考回归 10/10；v3.1.2 / v3.1.3 兼容回归各 29/29；单测全过；真实 Qwen4 隔离 19931 图片识别复验通过；源码隔离冒烟 PASS；自定义目录完整安装（130 文件、45 秒后仍完整）与安装版隔离冒烟 PASS（`version=3.4.0`、`packaged=true`、`about=v3.4.0`、真实配置与模型零污染）。
+- 已知边界：本机开启 360 防护时，`/S` 静默安装到默认 `%LOCALAPPDATA%\Programs\llama-launcher` 后主程序仍会在约 39 秒被安全软件删除，交互安装需允许安全软件确认；自定义目录安装不受影响。模型猎手断网错误卡分支未强制触发；历史 `test-e2e-mock.js` 旧断言已更新（未单独运行），`test-e2e-layout-v32.js` 已归档为 `test-e2e-layout-v32.legacy.js`。
+- 完整记录：[v3.4 需求与测试清单](launcher/docs/v3.4-智能体体验优化需求与测试清单.md)、[v3.4 验收记录](launcher/docs/v3.4-智能体体验优化验收记录.md)、[v3.3 方案](launcher/docs/v3.3-图片识别与聊天交互方案.md)、[v3.3 验收记录](launcher/docs/v3.3-验收记录.md)。
+
 ## [v3.2.0] — 2026-12-24
 
 **思考强度四档、实时分段速度、上下文用量条、HF 预览弹窗与底栏统一收口**
@@ -154,7 +182,8 @@
 
 ---
 
-[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.4.0...HEAD
+[v3.4.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.4.0
 [v3.2.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0
 [v3.1.3]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3
 [v3.1.2]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.2
