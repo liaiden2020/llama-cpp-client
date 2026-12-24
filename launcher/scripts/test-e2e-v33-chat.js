@@ -672,7 +672,8 @@ async function run() {
           count: m.querySelectorAll('.am-item').length,
           overflowX: m.scrollWidth - m.clientWidth,
           current: m.querySelector('.am-item.is-current .am-name') ? m.querySelector('.am-item.is-current .am-name').textContent : '',
-          manage: m.querySelector('.am-manage') ? m.querySelector('.am-manage').textContent : '',
+          manage: m.querySelector('.am-skill-library') ? m.querySelector('.am-skill-library').textContent : '',
+          manageAgents: m.querySelector('[data-manage-agents]') ? m.querySelector('[data-manage-agents]').textContent : '',
           firstName: m.querySelector('.am-item:not(.is-current) .am-name') ? m.querySelector('.am-item:not(.is-current) .am-name').textContent : '',
           firstId: m.querySelector('.am-item:not(.is-current)') ? m.querySelector('.am-item:not(.is-current)').dataset.agent : ''
         };
@@ -680,7 +681,8 @@ async function run() {
       assert(menu.rect.bottom <= menu.btn.top + 2, `技能菜单应向上展开: menu.bottom=${menu.rect.bottom}, btn.top=${menu.btn.top}`);
       assert(Math.abs(menu.rect.left - menu.btn.left) <= 4, '技能菜单应与技能按钮左对齐');
       assert(menu.rect.left >= 0 && menu.rect.right <= menu.vw && menu.rect.top >= 0, '技能菜单应完整在视口内');
-      assert(menu.manage.includes('管理全部技能'), `底部管理入口应更新为技能文案: ${menu.manage}`);
+      assert(menu.manage.includes('技能库与导入'), `底部技能库入口应更新为技能文案: ${menu.manage}`);
+      assert(menu.manageAgents.includes('管理全部智能体'), `底部智能体管理入口应保留: ${menu.manageAgents}`);
       assert(menu.overflowX <= 1, `技能菜单不应出现横向滚动: scrollWidth-clientWidth=${menu.overflowX}`);
       assert(menu.count >= 2 && menu.firstId, '技能列表应至少 2 项');
       await h.cdp.shot(path.join(SHOTS, '04-skills-menu.png'));

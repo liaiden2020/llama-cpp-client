@@ -37,6 +37,16 @@
     { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '通用问答、学习辅导、创意策划与深度思考', icon: 'book' }
   ];
 
+  // v3.5：聊天技能库的独立分类（不改变原有智能体类目，避免影响已保存自定义智能体与旧回归）
+  const SKILL_CATEGORIES = [
+    { key: 'all', label: '全部技能', shortLabel: '全部', desc: '浏览全部已安装聊天技能', icon: 'grid' },
+    { key: 'office', label: '文档与办公', shortLabel: '文档办公', desc: 'Word / Excel / PPT / PDF、文档共创与内部沟通', icon: 'briefcase' },
+    { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '调试、TDD、需求澄清、实施计划、前端与 MCP 工程方法', icon: 'code' },
+    { key: 'visual', label: '视觉设计', shortLabel: '视觉设计', desc: '海报视觉、品牌规范、主题配色与 Web 界面审查', icon: 'pen' },
+    { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '学习、写作与创意方法', icon: 'book' },
+    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '技能制作、模型体检、找模型与提示词工坊', icon: 'wrench' }
+  ];
+
   const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
   const TOOL_IDS = ['model-doctor', 'hf-search', 'prompt-studio'];
 
@@ -305,12 +315,66 @@
 
   function getCategory(key) {
     const k = String(key || 'all');
-    return AGENT_CATEGORIES.find((c) => c.key === k) || AGENT_CATEGORIES[0];
+    return AGENT_CATEGORIES.find((c) => c.key === k) || SKILL_CATEGORIES.find((c) => c.key === k) || AGENT_CATEGORIES[0];
+  }
+
+  function getSkillCategory(key) {
+    const k = String(key || 'all');
+    return SKILL_CATEGORIES.find((c) => c.key === k) || SKILL_CATEGORIES[0];
   }
 
   function normalizeCategory(cat, fallback = 'study') {
     const c = String(cat || '').trim();
     return CUSTOM_CATEGORY_KEYS.includes(c) ? c : fallback;
+  }
+
+  function normalizeSkillAgents(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    const skillCats = SKILL_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const id = typeof item.id === 'string' ? item.id.trim() : '';
+      if (!/^sk_[A-Za-z0-9_-]{3,90}$/.test(id) || seen.has(id)) continue;
+      const name = typeof item.name === 'string' ? item.name.replace(/\s+/g, ' ').trim() : '';
+      const prompt = typeof item.prompt === 'string' ? item.prompt.trim() : '';
+      if (!name || Array.from(name).length > 24 || prompt.length < 10) continue;
+      const desc = typeof item.desc === 'string' ? Array.from(item.desc.replace(/\s+/g, ' ').trim()).slice(0, 80).join('') : '';
+      const cat = skillCats.includes(item.category) ? item.category : 'study';
+      const t = Number(item.temperature);
+      const src = item.source && typeof item.source === 'object' ? item.source : {};
+      const suggestions = splitSuggestions(Array.isArray(item.suggestions) ? item.suggestions.join('\n') : '');
+      while (suggestions.length < 3) {
+        suggestions.push(suggestions.length === 0 ? `用「${name}」帮我处理一个任务` : suggestions.length === 1 ? '先给我一个执行步骤清单' : '帮我检查结果和下一步');
+      }
+      seen.add(id);
+      out.push({
+        id,
+        name: Array.from(name).slice(0, 24).join(''),
+        icon: ICON_KEYS.includes(item.icon) ? item.icon : 'spark',
+        category: cat,
+        desc: desc || `已安装的聊天技能：${name}`,
+        source: {
+          type: typeof src.type === 'string' ? src.type : '',
+          repo: typeof src.repo === 'string' ? src.repo : '',
+          path: typeof src.path === 'string' ? src.path : '',
+          url: typeof src.url === 'string' ? src.url : '',
+          author: typeof src.author === 'string' ? src.author : '',
+          license: typeof src.license === 'string' ? src.license : ''
+        },
+        version: typeof item.version === 'string' ? item.version : '1.0.0',
+        temperature: Number.isFinite(t) && t >= 0 && t <= 2 ? Math.round(t * 100) / 100 : 0.4,
+        prompt: prompt.slice(0, 6000),
+        suggestions: suggestions.slice(0, 3),
+        tools: [],
+        builtin: false,
+        isSkill: true,
+        imported: !!item.imported,
+        skillSource: item.imported ? 'imported' : 'bundled'
+      });
+    }
+    return out.slice(0, 150);
   }
 
   function normalizeTools(rawTools) {
@@ -701,6 +765,7 @@
     AGENT_ICONS,
     ICON_KEYS,
     AGENT_CATEGORIES,
+    SKILL_CATEGORIES,
     CUSTOM_CATEGORY_KEYS,
     TOOL_IDS,
     THINKING_LEVELS,
@@ -709,7 +774,9 @@
     defaultAgent,
     iconSvg,
     getCategory,
+    getSkillCategory,
     normalizeCategory,
+    normalizeSkillAgents,
     normalizeTools,
     splitSuggestions,
     normalizeCustomAgent,

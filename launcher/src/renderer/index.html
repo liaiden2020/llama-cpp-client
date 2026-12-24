@@ -442,6 +442,7 @@
                 <p class="page-desc">左侧选领域类目，右侧挑小智能体。点卡片选中查看，点「开始对话」才进入聊天。</p>
               </div>
               <div class="page-actions">
+                <button class="btn btn-mini" id="btnOpenSkills" type="button" title="管理聊天技能库，或从 GitHub 导入 SKILL.md">技能库 / 导入</button>
                 <button class="btn btn-mini is-primary" id="btnNewAgent2" type="button">＋ 新建智能体</button>
               </div>
             </header>
@@ -592,6 +593,47 @@
       </div>
     </div>
 
+    <!-- 聊天技能库 / 导入弹窗（v3.5） -->
+    <div class="modal-root" id="skillModal" hidden>
+      <div class="modal-scrim" id="skillModalScrim"></div>
+      <div class="modal modal-lg skill-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="skillModalTitle">聊天技能库</h3>
+          <button class="icon-btn" id="btnSkillModalClose" type="button" aria-label="关闭技能库" title="关闭 (Esc)">×</button>
+        </header>
+        <div class="modal-body skill-modal-body">
+          <div class="skill-summary" id="skillSummary"></div>
+          <div class="skill-cats" id="skillCats" role="tablist" aria-label="技能分类"></div>
+          <div class="skill-list" id="skillList"></div>
+          <details class="skill-import" id="skillImportBox">
+            <summary>＋ 从 GitHub / skills 市场导入 SKILL.md</summary>
+            <div class="skill-import-grid">
+              <label class="skill-field">
+                <span>技能链接（GitHub 文件页 / raw 链接 / SKILL.md 直链）</span>
+                <input class="input" id="skillImportUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo/blob/main/skills/xxx/SKILL.md" />
+              </label>
+              <label class="skill-field">
+                <span>安装到分类</span>
+                <select class="select" id="skillImportCategory"></select>
+              </label>
+              <label class="skill-field skill-field-full">
+                <span>或粘贴 SKILL.md 内容（离线可用；填写链接时也可同时粘贴）</span>
+                <textarea class="textarea" id="skillImportText" rows="4" placeholder="---&#10;name: my-skill&#10;description: 这个技能做什么、什么时候使用&#10;---&#10;# My Skill&#10;..." spellcheck="false"></textarea>
+              </label>
+              <div class="skill-import-actions">
+                <span class="skill-import-msg" id="skillImportMsg" role="status"></span>
+                <button class="btn btn-mini is-primary" id="btnSkillImport" type="button">导入并安装</button>
+              </div>
+            </div>
+          </details>
+        </div>
+        <footer class="modal-foot modal-foot-between">
+          <span class="skill-foot-note">内置技能来自 Anthropic / obra / Vercel / Matt Pocock 等公开仓库，已蒸馏为中文聊天指令；仅作为提示词使用，不执行技能脚本。</span>
+          <button class="btn btn-mini" id="btnSkillModalDone" type="button">完成</button>
+        </footer>
+      </div>
+    </div>
+
     <!-- 设置弹窗（居中，分类导航） -->
     <div class="drawer-scrim" id="drawerScrim"></div>
     <aside class="drawer panel" id="settingsDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
@@ -615,7 +657,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.4.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.5.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -796,7 +838,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.4.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.5.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>

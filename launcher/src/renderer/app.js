@@ -162,11 +162,27 @@
     // 智能体工作区
     btnNewAgent: $('btnNewAgent'),
     btnNewAgent2: $('btnNewAgent2'),
+    btnOpenSkills: $('btnOpenSkills'),
     agentsGrid: $('agentsGrid'),
     agentsEmpty: $('agentsEmpty'),
     btnAgentFilterReset: $('btnAgentFilterReset'),
     agentSearch: $('agentSearch'),
     agentFilter: $('agentFilter'),
+
+    // v3.5：聊天技能库与导入弹窗
+    skillModal: $('skillModal'),
+    skillModalScrim: $('skillModalScrim'),
+    btnSkillModalClose: $('btnSkillModalClose'),
+    btnSkillModalDone: $('btnSkillModalDone'),
+    skillSummary: $('skillSummary'),
+    skillCats: $('skillCats'),
+    skillList: $('skillList'),
+    skillImportBox: $('skillImportBox'),
+    skillImportUrl: $('skillImportUrl'),
+    skillImportCategory: $('skillImportCategory'),
+    skillImportText: $('skillImportText'),
+    skillImportMsg: $('skillImportMsg'),
+    btnSkillImport: $('btnSkillImport'),
 
     // 智能体弹窗
     agentModal: $('agentModal'),
@@ -316,6 +332,12 @@
   let conversations = [];
   let activeId = '';
   let customAgents = [];
+  let installedSkills = [];
+  let skillModalOpen = false;
+  let skillModalCat = 'all';
+  let skillImporting = false;
+  let skillPromptPreviewId = '';
+  let pendingRemoveSkillId = '';
   let agentOverrides = {};
   let agentOptSeq = 0;
   let agentOptPreviewText = '';
@@ -582,8 +604,34 @@
     return AgentCore.applyAgentOverrides(AgentCore.BUILTIN_AGENTS, customAgents, agentOverrides);
   }
 
+  /** v3.5：聊天框下方「技能」菜单可见的全部选项 = 原有智能体/工具 + 已安装聊天技能库 */
+  function allChatSkills() {
+    return allAgents().concat(installedSkills);
+  }
+
   function agentById(id) {
-    return allAgents().find((a) => a.id === id) || AgentCore.defaultAgent();
+    return allChatSkills().find((a) => a.id === id) || AgentCore.defaultAgent();
+  }
+
+  async function loadInstalledSkills() {
+    if (!api.skills || typeof api.skills.list !== 'function') {
+      installedSkills = [];
+      return;
+    }
+    try {
+      const r = await api.skills.list();
+      installedSkills = AgentCore.normalizeSkillAgents(r && r.ok ? r.skills : []);
+    } catch (err) {
+      console.warn('读取聊天技能库失败', err);
+      installedSkills = [];
+    }
+    if (activeAgentId && activeAgentId.startsWith('sk_')) {
+      const still = installedSkills.some((s) => s.id === activeAgentId);
+      if (!still) {
+        activeAgentId = 'general';
+        storageSet(STORAGE_AGENT, activeAgentId);
+      }
+    }
   }
 
   function activeAgent() {
@@ -987,59 +1035,106 @@
     if (agentMenuOpen) renderAgentMenu();
   }
 
+  function buildAgentMenuItem(agent, current) {
+    const isCurrent = agent.id === current.id;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'am-item' + (isCurrent ? ' is-current' : '');
+    btn.dataset.agent = agent.id;
+    if (agent.isSkill) btn.dataset.skill = '1';
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+    const toolAgent = isToolAgent(agent);
+    const kindLabel = toolAgent ? '内置工具，直接执行，无需对话模型' : agent.isSkill ? `已安装聊天技能，使用当前模型回答${agent.source && agent.source.author ? `（来源 ${agent.source.author}）` : ''}` : '对话技能，使用当前模型回答';
+    btn.setAttribute('aria-label', `${agent.name} — ${kindLabel}${isCurrent ? '（当前）' : ''}`);
+
+    const ico = document.createElement('span');
+    ico.className = 'am-ico';
+    ico.innerHTML = AgentCore.iconSvg(agent.icon, 15);
+
+    const text = document.createElement('span');
+    text.className = 'am-text';
+    const name = document.createElement('span');
+    name.className = 'am-name';
+    name.textContent = agent.name;
+    const desc = document.createElement('span');
+    desc.className = 'am-desc';
+    desc.textContent = agent.desc || '还没有写简介';
+    text.append(name, desc);
+
+    btn.append(ico, text);
+    if (toolAgent) {
+      const badge = document.createElement('span');
+      badge.className = 'am-badge is-tool';
+      badge.textContent = '工具';
+      badge.title = '内置工具：直接执行，不调用对话模型';
+      btn.append(badge);
+    } else if (agent.isSkill) {
+      const badge = document.createElement('span');
+      badge.className = 'am-badge is-skill';
+      badge.textContent = agent.imported ? '导入' : '技能';
+      badge.title = agent.source && agent.source.repo ? `${agent.source.repo}${agent.source.path ? ' · ' + agent.source.path : ''}` : '已安装的聊天技能';
+      btn.append(badge);
+    }
+    if (isCurrent) {
+      const cur = document.createElement('span');
+      cur.className = 'am-cur';
+      cur.textContent = '当前';
+      btn.append(cur);
+    }
+    return btn;
+  }
+
   function renderAgentMenu() {
     els.agentMenu.textContent = '';
     const current = chatAgent();
     const frag = document.createDocumentFragment();
-    for (const agent of allAgents()) {
-      const isCurrent = agent.id === current.id;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'am-item' + (isCurrent ? ' is-current' : '');
-      btn.dataset.agent = agent.id;
-      btn.setAttribute('role', 'option');
-      btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
-      const toolAgent = isToolAgent(agent);
-      btn.setAttribute('aria-label', `${agent.name} — ${toolAgent ? '内置工具，直接执行，无需对话模型' : '对话技能，使用当前模型回答'}${isCurrent ? '（当前）' : ''}`);
-
-      const ico = document.createElement('span');
-      ico.className = 'am-ico';
-      ico.innerHTML = AgentCore.iconSvg(agent.icon, 15);
-
-      const text = document.createElement('span');
-      text.className = 'am-text';
-      const name = document.createElement('span');
-      name.className = 'am-name';
-      name.textContent = agent.name;
-      const desc = document.createElement('span');
-      desc.className = 'am-desc';
-      desc.textContent = agent.desc || '还没有写简介';
-      text.append(name, desc);
-
-      btn.append(ico, text);
-      if (toolAgent) {
-        const badge = document.createElement('span');
-        badge.className = 'am-badge is-tool';
-        badge.textContent = '工具';
-        badge.title = '内置工具：直接执行，不调用对话模型';
-        btn.append(badge);
-      }
-      if (isCurrent) {
-        const cur = document.createElement('span');
-        cur.className = 'am-cur';
-        cur.textContent = '当前';
-        btn.append(cur);
-      }
-      frag.append(btn);
+    const all = allChatSkills();
+    const builtins = all.filter((a) => !a.isSkill);
+    // 通用助手置顶，减少日常切换成本
+    const general = builtins.find((a) => a.id === 'general');
+    if (general) {
+      const g = document.createElement('div');
+      g.className = 'am-group';
+      const gt = document.createElement('div');
+      gt.className = 'am-group-title';
+      gt.textContent = '常用';
+      g.append(gt, buildAgentMenuItem(general, current));
+      frag.append(g);
+    }
+    const order = AgentCore.SKILL_CATEGORIES.filter((c) => c.key !== 'all');
+    for (const cat of order) {
+      const list = all.filter((a) => a.category === cat.key && !(general && a.id === general.id));
+      if (!list.length) continue;
+      const g = document.createElement('div');
+      g.className = 'am-group';
+      g.dataset.group = cat.key;
+      const gt = document.createElement('div');
+      gt.className = 'am-group-title';
+      const label = document.createElement('span');
+      label.textContent = cat.label;
+      const count = document.createElement('span');
+      count.className = 'am-group-count';
+      count.textContent = String(list.length);
+      gt.append(label, count);
+      g.append(gt);
+      for (const agent of list) g.append(buildAgentMenuItem(agent, current));
+      frag.append(g);
     }
     const sep = document.createElement('div');
     sep.className = 'am-sep';
     frag.append(sep);
+    const library = document.createElement('button');
+    library.type = 'button';
+    library.className = 'am-manage am-skill-library';
+    library.dataset.openSkills = '1';
+    library.textContent = `技能库与导入（已安装 ${installedSkills.length} 个聊天技能）…`;
+    frag.append(library);
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'am-manage';
     manage.dataset.manageAgents = '1';
-    manage.textContent = '管理全部技能（新建 / 编辑 / 删除）…';
+    manage.textContent = '管理全部智能体（新建 / 编辑 / 删除）…';
     frag.append(manage);
     els.agentMenu.append(frag);
   }
@@ -1064,6 +1159,346 @@
 
   function isToolAgent(agent) {
     return !!(agent && Array.isArray(agent.tools) && agent.tools.length > 0);
+  }
+
+  // ------------------------------------------------------------------
+  // v3.5：聊天技能库 / 导入弹窗
+  // ------------------------------------------------------------------
+
+  function skillCategoryLabel(key) {
+    const c = AgentCore.getSkillCategory(key);
+    return c && c.label ? c.label : key;
+  }
+
+  function ensureSkillImportCategories() {
+    if (!els.skillImportCategory || els.skillImportCategory.options.length) return;
+    for (const cat of AgentCore.SKILL_CATEGORIES) {
+      if (cat.key === 'all') continue;
+      const opt = document.createElement('option');
+      opt.value = cat.key;
+      opt.textContent = cat.label;
+      els.skillImportCategory.append(opt);
+    }
+    els.skillImportCategory.value = 'dev';
+  }
+
+  function renderSkillModal() {
+    if (!els.skillModal) return;
+    ensureSkillImportCategories();
+    const total = installedSkills.length;
+    const imported = installedSkills.filter((s) => s.imported).length;
+    const bundled = total - imported;
+    if (els.skillSummary) {
+      els.skillSummary.textContent = `已安装 ${total} 个聊天技能：内置精选 ${bundled} 个（Anthropic / obra / Vercel / Matt Pocock 等公开仓库）+ 你导入的 ${imported} 个。选中下方任一技能后，在聊天框下方「技能」菜单即可直接使用。`;
+    }
+    if (els.skillCats) {
+      els.skillCats.textContent = '';
+      const cats = AgentCore.SKILL_CATEGORIES;
+      if (!cats.some((c) => c.key === skillModalCat)) skillModalCat = 'all';
+      for (const cat of cats) {
+        const n = cat.key === 'all' ? total : installedSkills.filter((s) => s.category === cat.key).length;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'skill-cat' + (skillModalCat === cat.key ? ' is-active' : '');
+        btn.dataset.skillCat = cat.key;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', skillModalCat === cat.key ? 'true' : 'false');
+        btn.title = cat.desc || cat.label;
+        const ico = document.createElement('span');
+        ico.className = 'skill-cat-ico';
+        ico.innerHTML = AgentCore.iconSvg(cat.icon, 14);
+        const label = document.createElement('span');
+        label.textContent = cat.label;
+        const count = document.createElement('span');
+        count.className = 'skill-cat-count mono';
+        count.textContent = String(n);
+        btn.append(ico, label, count);
+        els.skillCats.append(btn);
+      }
+    }
+    if (!els.skillList) return;
+    els.skillList.textContent = '';
+    const frag = document.createDocumentFragment();
+    const groups = AgentCore.SKILL_CATEGORIES.filter((c) => c.key !== 'all');
+    for (const cat of groups) {
+      if (skillModalCat !== 'all' && skillModalCat !== cat.key) continue;
+      const list = installedSkills.filter((s) => s.category === cat.key);
+      if (!list.length) continue;
+      const head = document.createElement('div');
+      head.className = 'skill-group-head';
+      head.innerHTML = '';
+      const htitle = document.createElement('span');
+      htitle.className = 'skill-group-title';
+      htitle.textContent = cat.label;
+      const hcount = document.createElement('span');
+      hcount.className = 'skill-group-count mono';
+      hcount.textContent = `${list.length} 项`;
+      head.append(htitle, hcount);
+      frag.append(head);
+      for (const s of list) frag.append(buildSkillCard(s));
+    }
+    if (!frag.childNodes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'skill-empty';
+      empty.textContent = '这个分类下还没有技能，可以在下方导入一个 SKILL.md。';
+      frag.append(empty);
+    }
+    els.skillList.append(frag);
+    if (els.skillImportCategory && !els.skillImportCategory.dataset.touched) els.skillImportCategory.value = skillModalCat === 'all' ? 'dev' : skillModalCat;
+  }
+
+  function buildSkillCard(s) {
+    const card = document.createElement('article');
+    card.className = 'skill-card';
+    card.dataset.skillId = s.id;
+    const top = document.createElement('div');
+    top.className = 'skill-card-top';
+    const ico = document.createElement('span');
+    ico.className = 'skill-card-ico';
+    ico.innerHTML = AgentCore.iconSvg(s.icon, 18);
+    const text = document.createElement('div');
+    text.className = 'skill-card-text';
+    const titleRow = document.createElement('div');
+    titleRow.className = 'skill-card-title-row';
+    const name = document.createElement('span');
+    name.className = 'skill-card-name';
+    name.textContent = s.name;
+    const badge = document.createElement('span');
+    badge.className = 'skill-card-badge' + (s.imported ? ' is-imported' : '');
+    badge.textContent = s.imported ? '导入' : '内置';
+    const cat = document.createElement('span');
+    cat.className = 'skill-card-cat';
+    cat.textContent = skillCategoryLabel(s.category);
+    titleRow.append(name, badge, cat);
+    const desc = document.createElement('p');
+    desc.className = 'skill-card-desc';
+    desc.textContent = s.desc || '';
+    const meta = document.createElement('div');
+    meta.className = 'skill-card-meta';
+    const srcText = s.source && (s.source.repo || s.source.author)
+      ? `${s.source.author || ''}${s.source.repo ? (s.source.author ? ' · ' : '') + s.source.repo : ''}${s.source.license ? ' · ' + s.source.license : ''}`
+      : s.imported ? '用户导入的 SKILL.md' : '内置聊天技能';
+    const src = document.createElement('span');
+    src.className = 'skill-card-src';
+    src.textContent = srcText;
+    meta.append(src);
+    text.append(titleRow, desc, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'skill-card-actions';
+    const previewBtn = document.createElement('button');
+    previewBtn.type = 'button';
+    previewBtn.className = 'btn btn-mini';
+    previewBtn.dataset.skillPreview = s.id;
+    previewBtn.textContent = skillPromptPreviewId === s.id ? '收起说明' : '查看指令';
+    actions.append(previewBtn);
+    if (s.source && s.source.url) {
+      const srcBtn = document.createElement('button');
+      srcBtn.type = 'button';
+      srcBtn.className = 'btn btn-mini';
+      srcBtn.dataset.skillSource = s.source.url;
+      srcBtn.textContent = '来源';
+      srcBtn.title = s.source.url;
+      actions.append(srcBtn);
+    }
+    if (s.imported) {
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn btn-mini is-danger';
+      rm.dataset.skillRemove = s.id;
+      rm.textContent = pendingRemoveSkillId === s.id ? '再点一次移除' : '移除';
+      actions.append(rm);
+    }
+    top.append(ico, text, actions);
+    card.append(top);
+    if (skillPromptPreviewId === s.id) {
+      const pre = document.createElement('div');
+      pre.className = 'skill-prompt-preview';
+      const h = document.createElement('div');
+      h.className = 'skill-prompt-head';
+      h.textContent = `实际注入聊天的指令（${Math.round(s.prompt.length / 100) / 10}k 字）`;
+      const body = document.createElement('div');
+      body.className = 'skill-prompt-body';
+      body.textContent = s.prompt;
+      const foot = document.createElement('div');
+      foot.className = 'skill-prompt-foot';
+      foot.textContent = s.source && s.source.url ? `原始来源：${s.source.url}` : '来源：手动粘贴的 SKILL.md';
+      pre.append(h, body, foot);
+      card.append(pre);
+    }
+    return card;
+  }
+
+  function openSkillModal() {
+    if (!els.skillModal) return;
+    closeAgentMenu();
+    closeModelMenu();
+    skillModalOpen = true;
+    pendingRemoveSkillId = '';
+    if (els.skillImportMsg) els.skillImportMsg.textContent = '';
+    els.skillModal.hidden = false;
+    renderSkillModal();
+    const active = els.skillCats && els.skillCats.querySelector('.skill-cat.is-active');
+    if (active) active.focus();
+  }
+
+  function closeSkillModal() {
+    if (!els.skillModal || !skillModalOpen) return;
+    skillModalOpen = false;
+    els.skillModal.hidden = true;
+    pendingRemoveSkillId = '';
+  }
+
+  async function refreshSkillsFromStore() {
+    const prev = activeAgentId;
+    await loadInstalledSkills();
+    const ids = new Set(installedSkills.map((s) => s.id));
+    let convChanged = false;
+    for (const c of conversations) {
+      if (c && c.agentId && c.agentId.startsWith('sk_') && !ids.has(c.agentId)) {
+        c.agentId = 'general';
+        convChanged = true;
+      }
+    }
+    if (convChanged) saveConversations();
+    if (prev.startsWith('sk_') && !ids.has(prev)) {
+      activeAgentId = 'general';
+      storageSet(STORAGE_AGENT, activeAgentId);
+    }
+    renderAgentChrome();
+    renderConversations();
+    renderMessages();
+    updateComposer();
+  }
+
+  async function importSkillFromModal() {
+    if (skillImporting) return;
+    const url = (els.skillImportUrl && els.skillImportUrl.value || '').trim();
+    const text = (els.skillImportText && els.skillImportText.value || '').trim();
+    const category = (els.skillImportCategory && els.skillImportCategory.value) || 'dev';
+    if (!url && !text) {
+      if (els.skillImportMsg) els.skillImportMsg.textContent = '请填写 SKILL.md 链接，或粘贴 SKILL.md 内容。';
+      return;
+    }
+    if (!api.skills || typeof api.skills.importUrl !== 'function') {
+      if (els.skillImportMsg) els.skillImportMsg.textContent = '当前版本不支持导入技能。';
+      return;
+    }
+    skillImporting = true;
+    if (els.btnSkillImport) {
+      els.btnSkillImport.disabled = true;
+      els.btnSkillImport.textContent = '导入中…';
+    }
+    if (els.skillImportMsg) {
+      els.skillImportMsg.className = 'skill-import-msg';
+      els.skillImportMsg.textContent = '正在读取并安装技能…';
+    }
+    try {
+      let r;
+      if (text) r = await api.skills.importText({ text, category, sourceUrl: url });
+      else r = await api.skills.importUrl({ url, category });
+      if (!r || !r.ok) {
+        if (els.skillImportMsg) {
+          els.skillImportMsg.className = 'skill-import-msg is-error';
+          els.skillImportMsg.textContent = (r && r.error) || '导入失败';
+        }
+        return;
+      }
+      const installed = r.skill || {};
+      if (els.skillImportMsg) {
+        els.skillImportMsg.className = 'skill-import-msg is-ok';
+        els.skillImportMsg.textContent = `已安装「${installed.name || '技能'}」到「${skillCategoryLabel(installed.category || category)}」`;
+      }
+      if (els.skillImportUrl) els.skillImportUrl.value = '';
+      if (els.skillImportText) els.skillImportText.value = '';
+      await refreshSkillsFromStore();
+      renderSkillModal();
+      toast(`已安装聊天技能「${installed.name || '技能'}」，可在聊天框下方「技能」中使用`);
+    } catch (err) {
+      if (els.skillImportMsg) {
+        els.skillImportMsg.className = 'skill-import-msg is-error';
+        els.skillImportMsg.textContent = `导入失败：${(err && err.message) || err}`;
+      }
+    } finally {
+      skillImporting = false;
+      if (els.btnSkillImport) {
+        els.btnSkillImport.disabled = false;
+        els.btnSkillImport.textContent = '导入并安装';
+      }
+    }
+  }
+
+  async function removeImportedSkill(id) {
+    if (!api.skills || typeof api.skills.remove !== 'function') return;
+    if (pendingRemoveSkillId !== id) {
+      pendingRemoveSkillId = id;
+      renderSkillModal();
+      return;
+    }
+    pendingRemoveSkillId = '';
+    try {
+      const r = await api.skills.remove(id);
+      if (!r || !r.ok) {
+        toast((r && r.error) || '移除失败', true);
+        renderSkillModal();
+        return;
+      }
+      await refreshSkillsFromStore();
+      renderSkillModal();
+      toast('已移除导入技能');
+    } catch (err) {
+      toast(`移除失败：${(err && err.message) || err}`, true);
+      renderSkillModal();
+    }
+  }
+
+  function bindSkillEvents() {
+    if (!els.skillModal) return;
+    if (els.btnOpenSkills) els.btnOpenSkills.addEventListener('click', openSkillModal);
+    if (els.btnSkillModalClose) els.btnSkillModalClose.addEventListener('click', closeSkillModal);
+    if (els.btnSkillModalDone) els.btnSkillModalDone.addEventListener('click', closeSkillModal);
+    if (els.skillModalScrim) els.skillModalScrim.addEventListener('click', closeSkillModal);
+    if (els.skillCats) {
+      els.skillCats.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-skill-cat]');
+        if (!btn) return;
+        skillModalCat = btn.dataset.skillCat || 'all';
+        skillPromptPreviewId = '';
+        pendingRemoveSkillId = '';
+        renderSkillModal();
+      });
+    }
+    if (els.skillList) {
+      els.skillList.addEventListener('click', (e) => {
+        const pv = e.target.closest('[data-skill-preview]');
+        if (pv) {
+          const id = pv.dataset.skillPreview;
+          skillPromptPreviewId = skillPromptPreviewId === id ? '' : id;
+          renderSkillModal();
+          return;
+        }
+        const src = e.target.closest('[data-skill-source]');
+        if (src) {
+          if (api.openExternal) api.openExternal(src.dataset.skillSource);
+          return;
+        }
+        const rm = e.target.closest('[data-skill-remove]');
+        if (rm) removeImportedSkill(rm.dataset.skillRemove);
+      });
+    }
+    if (els.skillImportCategory) {
+      els.skillImportCategory.addEventListener('change', () => {
+        els.skillImportCategory.dataset.touched = '1';
+      });
+    }
+    if (els.btnSkillImport) els.btnSkillImport.addEventListener('click', importSkillFromModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && skillModalOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSkillModal();
+      }
+    }, true);
   }
 
   /** 左侧只渲染领域类目（is-active 只可能有一个，代表当前选中的类目） */
@@ -3434,12 +3869,15 @@
     meta.append(mName, mModel, mTime);
     if (msg.thinkingLevel && !msg.toolPending && !msg.toolData) {
       const mThink = document.createElement('span');
-      mThink.className = 'mono msg-think' + (msg.thinkingDegraded ? ' is-degraded' : '');
-      const lvText = msg.thinkingLevel === 'auto' ? '思考 模板默认' : msg.thinkingLevel === 'off' ? '不思考' : `思考 ${AgentCore.THINKING_LABELS[msg.thinkingLevel] || msg.thinkingLevel}`;
+      mThink.className = 'mono msg-think' + (msg.thinkingDegraded || msg.thinkingRecoveredOff ? ' is-degraded' : '');
+      const rawLvText = msg.thinkingLevel === 'auto' ? '思考 模板默认' : msg.thinkingLevel === 'off' ? '不思考' : `思考 ${AgentCore.THINKING_LABELS[msg.thinkingLevel] || msg.thinkingLevel}`;
+      const lvText = msg.thinkingRecoveredOff ? '思考 已自动关闭' : rawLvText;
       mThink.textContent = msg.thinkingDegraded ? `${lvText} · 已降级` : lvText;
-      mThink.title = msg.thinkingDegraded
-        ? `降级原因：${msg.thinkingDegradedReason || '模型模板不接受思考字段，已按默认生成'}`
-        : `本轮思考档位：${lvText}${msg.thinkingEffort && msg.thinkingEffort !== 'off' ? `（模型 ${msg.thinkingEffort} 档）` : ''}`;
+      mThink.title = msg.thinkingRecoveredOff
+        ? `原档位：${rawLvText}；本轮检测到思考异常重复或耗尽输出上限，已自动关闭思考重试一次`
+        : msg.thinkingDegraded
+          ? `降级原因：${msg.thinkingDegradedReason || '模型模板不接受思考字段，已按默认生成'}`
+          : `本轮思考档位：${lvText}${msg.thinkingEffort && msg.thinkingEffort !== 'off' ? `（模型 ${msg.thinkingEffort} 档）` : ''}`;
       meta.append(mThink);
     }
     if (!msg.toolPending && !msg.toolData) {
@@ -3493,6 +3931,13 @@
       st.className = 'msg-stopped';
       st.textContent = '已停止生成';
       main.append(st);
+    }
+    if (!isStreaming && !msg.toolPending && !msg.toolData && msg.recoveryNote) {
+      const note = document.createElement('div');
+      note.className = 'msg-recovery-note';
+      note.textContent = `↻ ${msg.recoveryNote}`;
+      note.title = '自动保护：发现思考内容异常重复或思考占满输出上限，系统已自动关闭思考重试一次，避免卡在空回复';
+      main.append(note);
     }
     if (!isStreaming && !(msg.toolPending || msg.toolData) && msg.truncated && !msg.error) {
       const bar = document.createElement('div');
@@ -3904,11 +4349,25 @@
 
   function stopGeneration() {
     if (!stream) return;
+    const s = stream;
+    // 先标记 stopped：reader.cancel() 会让挂起的 read() 正常返回 done（而非抛 AbortError），
+    // 必须由我们自己锁定“用户停止”语义，避免流提前结束后被当成正常完成或触发自动重试。
+    s.msg.stopped = true;
+    s.msg.truncated = false;
+    s.msg.recoveryNote = '';
+    // 先取消 reader（尽快让 Chromium 关闭连接，让 llama-server 感知断连并取消任务），再 abort fetch。
     try {
-      stream.controller.abort();
+      if (s.reader && typeof s.reader.cancel === 'function') s.reader.cancel().catch(() => {});
     } catch {
       /* 忽略 */
     }
+    try {
+      s.controller.abort();
+    } catch {
+      /* 忽略 */
+    }
+    scheduleStreamRender();
+    updateComposer();
   }
 
   /** 把本轮 usage 写入会话基线（无 usage 时按 T0-2 兜底：timings.prompt_n + cache_n / predicted_n） */
@@ -3947,15 +4406,17 @@
   async function runCompletion(conv, msg, opts = {}) {
     const o = opts && typeof opts === 'object' ? opts : {};
     const isAppend = !!o.append;
-    const controller = new AbortController();
-    const meter = core.createSpeedMeter();
-    const startedAt = performance.now();
+    const appendBaseContent = isAppend && msg && msg.content ? msg.content : '';
+    let controller = new AbortController();
+    let meter = core.createSpeedMeter();
+    let startedAt = performance.now();
     stream = {
       convId: conv.id,
       msg,
       controller,
       meter,
       startedAt,
+      reader: null,
       appendPrefixTokens: isAppend && msg && msg.content ? core.estimateMessageTokens(msg.content) : 0
     };
     cancelStreamRenderTimer();
@@ -3963,6 +4424,10 @@
     msg.stopped = false;
     msg.error = null;
     msg.truncated = false;
+    msg.finishReason = '';
+    msg.autoRetried = false;
+    msg.recoveryNote = '';
+    msg.thinkingRecoveredOff = false;
     msg.tps = null;
     msg.usage = null;
     msg.usageDegraded = false;
@@ -3978,6 +4443,10 @@
     msg.ttftMs = 0;
     msg.totalMs = 0;
     msg.timingsDegraded = false;
+    if (!isAppend) {
+      msg.content = '';
+      msg.reasoning = '';
+    }
     renderMessages();
     updateComposer();
     renderContextMeter();
@@ -4076,76 +4545,178 @@
       return plain;
     };
 
+    const baseBody = body;
     let finalTimings = null;
+    let autoRecoverReason = '';
     try {
-      let res = await postChat(body);
-      if (res.status === 400) {
-        const err400 = await res.text().catch(() => '');
-        let retry = false;
-        if (body.timings_per_token && /timings_per_token/i.test(err400)) {
-          // 旧版引擎不认识 timings_per_token：去掉该字段重试一次，自动走客户端滑窗估算
-          delete body.timings_per_token;
-          msg.timingsDegraded = true;
-          retry = true;
-        }
-        if (body.stream_options && /stream_options|include_usage/i.test(err400)) {
-          // 旧版引擎不支持 stream_options：去掉后重试一次，结束时改用 timings.prompt_n/cache_n 兜底基线
-          delete body.stream_options;
-          msg.usageDegraded = true;
-          retry = true;
-        }
-        if ((body.chat_template_kwargs || body.reasoning_effort !== undefined) && /chat_template_kwargs|reasoning_effort|reasoning|template|template_kwargs/i.test(err400)) {
-          // 模板不支持所选思考字段：按契约降级为 auto（不带任何思考字段）重试一次，并在消息元信息标注
-          delete body.chat_template_kwargs;
-          delete body.reasoning_effort;
-          msg.thinkingDegraded = true;
-          msg.thinkingDegradedReason = '模型模板不接受所选思考字段，已按模板默认降级重试一次';
-          msg.thinkingLevel = 'auto';
-          msg.thinkingEffort = '';
-          msg.thinkingDisabledForModel = true;
-          retry = true;
-        }
-        if (retry) res = await postChat(body);
-        else throw new Error(parseErrorJson(err400, 400));
-      }
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(parseErrorJson(errText, res.status));
-      }
-      if (!res.body) throw new Error('服务没有返回内容流');
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      const parser = core.createSseParser();
-      const handleEvents = (events) => {
-        for (const ev of events) {
-          if (ev.kind === 'error') throw new Error(ev.message);
-          if (ev.kind === 'chunk') {
-            if (ev.reasoning) msg.reasoning = (msg.reasoning || '') + ev.reasoning;
-            if (ev.content) msg.content += ev.content;
-            if (ev.timings) finalTimings = ev.timings;
-            if (ev.usage) msg.usage = ev.usage;
-            if (ev.finishReason) msg.finishReason = ev.finishReason;
-            syncStatsToMsg(msg, meter.ingest({
-              content: ev.content,
-              reasoning: ev.reasoning,
-              timings: ev.timings
-            }, performance.now()), startedAt);
-            if (ev.content || ev.reasoning || ev.timings) scheduleStreamRender();
+      // v3.5：最多尝试 2 次。第 1 次按用户/智能体档位请求；
+      // 若检测到思考退化重复或思考耗尽输出上限且没有正文，则自动关闭思考重试一次。
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const attemptBody = JSON.parse(JSON.stringify(baseBody));
+        if (attempt > 0) {
+          msg.autoRetried = true;
+          msg.thinkingRecoveredOff = true;
+          msg.recoveryNote = core.recoveryNoteText(autoRecoverReason);
+          delete attemptBody.chat_template_kwargs;
+          delete attemptBody.reasoning_effort;
+          const offReq = AgentCore.buildThinkingRequest(thinkingProfile, 'off');
+          if (offReq.fields && offReq.fields.chat_template_kwargs) {
+            attemptBody.chat_template_kwargs = { ...offReq.fields.chat_template_kwargs };
+          } else if (offReq.fields && offReq.fields.reasoning_effort) {
+            attemptBody.reasoning_effort = offReq.fields.reasoning_effort;
+          } else if (offReq.degraded) {
+            // 模型模板不支持显式关闭思考：尝试 low 档；仍不支持则保持 auto（不发送字段）
+            const lowReq = AgentCore.buildThinkingRequest(thinkingProfile, 'low');
+            if (!lowReq.degraded && lowReq.fields && lowReq.fields.reasoning_effort) {
+              attemptBody.reasoning_effort = lowReq.fields.reasoning_effort;
+            }
           }
+          msg.reasoning = '';
+          msg.content = appendBaseContent;
+          msg.reasoningDone = false;
+          msg.reasoningInterrupted = false;
+          msg.reasoningApprox = false;
+          msg.contentApprox = false;
+          msg.finishReason = '';
+          msg.usage = null;
+          msg.usageDegraded = false;
+          msg.timingsDegraded = false;
+          msg.tps = null;
+          msg.contentTps = null;
+          msg.reasoningTps = null;
+          msg.reasoningTokens = 0;
+          msg.contentTokens = 0;
+          msg.ttftMs = 0;
+          msg.thinkingFirstMs = 0;
+          finalTimings = null;
+          controller = new AbortController();
+          meter = core.createSpeedMeter();
+          startedAt = performance.now();
+          stream.controller = controller;
+          stream.meter = meter;
+          stream.startedAt = startedAt;
+          stream.reader = null;
+          renderMessages();
+          updateComposer();
         }
-      };
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        handleEvents(parser.push(decoder.decode(value, { stream: true })));
+        try {
+          let res = await postChat(attemptBody);
+          if (res.status === 400) {
+            const err400 = await res.text().catch(() => '');
+            let retry = false;
+            if (attemptBody.timings_per_token && /timings_per_token/i.test(err400)) {
+              // 旧版引擎不认识 timings_per_token：去掉该字段重试一次，自动走客户端滑窗估算
+              delete attemptBody.timings_per_token;
+              msg.timingsDegraded = true;
+              retry = true;
+            }
+            if (attemptBody.stream_options && /stream_options|include_usage/i.test(err400)) {
+              // 旧版引擎不支持 stream_options：去掉后重试一次，结束时改用 timings.prompt_n/cache_n 兜底基线
+              delete attemptBody.stream_options;
+              msg.usageDegraded = true;
+              retry = true;
+            }
+            if ((attemptBody.chat_template_kwargs || attemptBody.reasoning_effort !== undefined) && /chat_template_kwargs|reasoning_effort|reasoning|template|template_kwargs/i.test(err400)) {
+              // 模板不支持所选思考字段：按契约降级为 auto（不带任何思考字段）重试一次，并在消息元信息标注
+              delete attemptBody.chat_template_kwargs;
+              delete attemptBody.reasoning_effort;
+              msg.thinkingDegraded = true;
+              msg.thinkingDegradedReason = '模型模板不接受所选思考字段，已按模板默认降级重试一次';
+              msg.thinkingLevel = 'auto';
+              msg.thinkingEffort = '';
+              msg.thinkingDisabledForModel = true;
+              retry = true;
+            }
+            if (retry) res = await postChat(attemptBody);
+            else throw new Error(parseErrorJson(err400, 400));
+          }
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(parseErrorJson(errText, res.status));
+          }
+          if (!res.body) throw new Error('服务没有返回内容流');
+
+          const reader = res.body.getReader();
+          stream.reader = reader;
+          const decoder = new TextDecoder('utf-8');
+          const parser = core.createSseParser();
+          const handleEvents = (events) => {
+            for (const ev of events) {
+              if (ev.kind === 'error') throw new Error(ev.message);
+              if (ev.kind === 'chunk') {
+                if (ev.reasoning) msg.reasoning = (msg.reasoning || '') + ev.reasoning;
+                if (ev.content) msg.content += ev.content;
+                if (ev.timings) finalTimings = ev.timings;
+                if (ev.usage) msg.usage = ev.usage;
+                if (ev.finishReason) msg.finishReason = ev.finishReason;
+                syncStatsToMsg(msg, meter.ingest({
+                  content: ev.content,
+                  reasoning: ev.reasoning,
+                  timings: ev.timings
+                }, performance.now()), startedAt);
+                if (ev.content || ev.reasoning || ev.timings) scheduleStreamRender();
+                // 流式期间尽早识别退化的思考（如整屏重复斜杠），立刻断开连接并重试，避免耗尽输出上限。
+                const newContent = isAppend ? msg.content.slice(appendBaseContent.length) : msg.content;
+                if (!newContent.trim() && msg.reasoning) {
+                  const deg = core.detectDegenerateReasoning(msg.reasoning);
+                  if (deg.degenerate) {
+                    const err = new Error('检测到思考内容异常重复：' + deg.reason);
+                    err.name = 'DegenerateReasoningError';
+                    throw err;
+                  }
+                }
+              }
+            }
+          };
+          // eslint-disable-next-line no-constant-condition
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            handleEvents(parser.push(decoder.decode(value, { stream: true })));
+          }
+          handleEvents(parser.push(decoder.decode()));
+          handleEvents(parser.flush());
+          if (stream.reader === reader) stream.reader = null;
+          const newContent = isAppend ? msg.content.slice(appendBaseContent.length) : msg.content;
+          const recover = core.shouldAutoRecoverTurn({
+            finishReason: msg.finishReason,
+            content: newContent,
+            reasoning: msg.reasoning,
+            stopped: msg.stopped,
+            error: msg.error,
+            autoRetried: attempt > 0
+          });
+          if (recover && attempt === 0) {
+            autoRecoverReason = recover;
+            continue;
+          }
+          break;
+        } catch (err) {
+          if (err && err.name === 'DegenerateReasoningError') {
+            try {
+              if (stream.reader && typeof stream.reader.cancel === 'function') await stream.reader.cancel();
+            } catch {
+              /* 忽略 */
+            }
+            try {
+              controller.abort();
+            } catch {
+              /* 忽略 */
+            }
+            stream.reader = null;
+            if (msg.stopped) break;
+            if (attempt === 0) {
+              autoRecoverReason = 'degenerate_reasoning';
+              continue;
+            }
+            msg.error = '检测到思考内容持续异常重复，已停止生成；请重试或关闭思考后再试。';
+            break;
+          }
+          if (err && err.name === 'AbortError') msg.stopped = true;
+          else msg.error = (err && err.message) || String(err);
+          break;
+        }
       }
-      handleEvents(parser.push(decoder.decode()));
-      handleEvents(parser.flush());
-    } catch (err) {
-      if (err && err.name === 'AbortError') msg.stopped = true;
-      else msg.error = (err && err.message) || String(err);
     } finally {
       cancelStreamRenderTimer();
       const endPhase = meter.snapshot().phase;
@@ -7001,6 +7572,12 @@
       else openAgentMenu();
     });
     els.agentMenu.addEventListener('click', (e) => {
+      const openLib = e.target.closest('[data-open-skills]');
+      if (openLib) {
+        closeAgentMenu();
+        openSkillModal();
+        return;
+      }
       const manage = e.target.closest('[data-manage-agents]');
       if (manage) {
         closeAgentMenu();
@@ -8803,11 +9380,13 @@
   async function init() {
     bindEvents();
     bindV313Events();
+    bindSkillEvents();
 
     api.onState((s) => applyState(s));
     api.onLog((entry) => appendLog(entry));
     api.onLogsCleared(() => loadLogs([]));
 
+    await loadInstalledSkills();
     loadCustomAgents();
     const savedAgent = storageGet(STORAGE_AGENT) || 'general';
     activeAgentId = agentById(savedAgent).id;

@@ -40,6 +40,12 @@ contextBridge.exposeInMainWorld('launcher', {
       return () => ipcRenderer.removeListener('hf:progress', listener);
     }
   },
+  skills: {
+    list: () => ipcRenderer.invoke('skills:list'),
+    importUrl: (payload) => ipcRenderer.invoke('skills:importUrl', payload),
+    importText: (payload) => ipcRenderer.invoke('skills:importText', payload),
+    remove: (id) => ipcRenderer.invoke('skills:remove', id)
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

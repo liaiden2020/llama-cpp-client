@@ -569,6 +569,80 @@
     };
   }
 
+  /**
+   * 思考退化检测（v3.5）：
+   * 模型偶尔会陷入重复字符/短片段循环（例如整屏 `/`），继续生成只会耗尽输出上限。
+   * 只看非空白字符，并在足够长的样本上判定，避免误伤 `...` / Markdown 分隔线等正常标点。
+   */
+  function detectDegenerateReasoning(text) {
+    const s = String(text == null ? '' : text).replace(/\s+/g, '');
+    if (s.length < 100) return { degenerate: false, reason: '' };
+    const tail = s.slice(-260);
+    let run = 1;
+    let maxRun = 1;
+    let runChar = tail[0] || '';
+    for (let i = 1; i < tail.length; i++) {
+      if (tail[i] === tail[i - 1]) {
+        run += 1;
+        if (run > maxRun) {
+          maxRun = run;
+          runChar = tail[i];
+        }
+      } else {
+        run = 1;
+      }
+    }
+    if (maxRun >= 60) {
+      return { degenerate: true, reason: `同一字符「${runChar}」连续重复 ${maxRun} 次` };
+    }
+    const chars = Array.from(tail);
+    const distinct = new Set(chars);
+    if (chars.length >= 160 && distinct.size <= 3) {
+      return { degenerate: true, reason: `最近 160+ 字符只有 ${distinct.size} 种字符` };
+    }
+    // 2–8 字符的短单元循环（如 "/ / /"、"哈/"、"abcdabcd..."）
+    for (let unit = 1; unit <= 8; unit++) {
+      const need = unit * 24;
+      if (tail.length < need) continue;
+      const last = tail.slice(-need);
+      let loop = true;
+      for (let i = unit; i < last.length; i++) {
+        if (last[i] !== last[i - unit]) {
+          loop = false;
+          break;
+        }
+      }
+      if (loop) {
+        return { degenerate: true, reason: `短片段「${last.slice(0, unit)}」循环重复 ≥ 24 次` };
+      }
+    }
+    return { degenerate: false, reason: '' };
+  }
+
+  /**
+   * 是否应自动关闭思考并重试一次（v3.5）：
+   * - 思考内容明显退化重复且没有正文 → degenerate_reasoning
+   * - 输出预算全部耗在思考上、finish_reason=length 且没有正文 → thinking_budget
+   * - 用户主动停止、已有报错、已重试过一次 → 不自动重试
+   */
+  function shouldAutoRecoverTurn(input) {
+    const o = input && typeof input === 'object' ? input : {};
+    if (o.stopped || o.error || o.autoRetried) return null;
+    const hasContent = !!String(o.content == null ? '' : o.content).trim();
+    const hasReasoning = !!String(o.reasoning == null ? '' : o.reasoning).trim();
+    if (hasContent) return null;
+    const deg = detectDegenerateReasoning(o.reasoning);
+    if (deg.degenerate && hasReasoning) return 'degenerate_reasoning';
+    if (o.finishReason === 'length' && hasReasoning) return 'thinking_budget';
+    return null;
+  }
+
+  function recoveryNoteText(reason) {
+    if (reason === 'thinking_budget') return '思考耗尽了单次输出上限，已自动关闭思考重试一次';
+    if (reason === 'degenerate_reasoning') return '检测到思考内容异常重复，已自动关闭思考重试一次';
+    return '';
+  }
+
   // ------------------------------------------------------------------
   // 轻量 Markdown → HTML（所有原文先转义，杜绝 HTML 注入）
   // ------------------------------------------------------------------
@@ -725,6 +799,9 @@
     createSpeedMeter,
     parseSsePayload,
     createSseParser,
+    detectDegenerateReasoning,
+    shouldAutoRecoverTurn,
+    recoveryNoteText,
     inlineMarkdown,
     renderMarkdown
   };

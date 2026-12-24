@@ -18,9 +18,13 @@ launcher/
 │  ├─ main.js                主进程：窗口、设置校验与持久化、llama 子进程管理、日志、IPC、冒烟
 │  ├─ preload.js             contextBridge 暴露 window.launcher（无 Node 集成）
 │  ├─ main/
-│  │  └─ hf-service.js       Hugging Face 搜索 / 镜像 / 代理 / 预检 / 断点续传下载
+│  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / 代理 / 预检 / 断点续传下载
+│  │  └─ skill-store.js      聊天技能存储：读取 catalog、从 URL/文本导入 SKILL.md、去重与移除（不执行脚本）
 │  ├─ shared/
-│  │  └─ model-doctor.js     GGUF 头解析、架构白名单、分片合并、PLE/mmproj 诊断
+│  │  ├─ model-doctor.js     GGUF 头解析、架构白名单、分片合并、PLE/mmproj 诊断
+│  │  └─ skill-pack.js       SKILL.md frontmatter 解析、字段归一化、GitHub raw URL 解析与限制
+│  ├─ skills/
+│  │  └─ catalog.js          22 个内置精选技能（中文蒸馏聊天指令、来源/许可/建议/图标）与技能分类
 │  ├─ renderer/
 │  │  ├─ index.html          标题栏、可折叠侧栏、对话 / 智能体 / 模型三工作区、抽屉与弹窗
 │  │  ├─ style.css           石墨 / 冷雾白 / 青瓷 / 月白主题与各组件样式
@@ -122,6 +126,8 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **AI 优化提示词**：离线五段式（角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式）与在线润色共用预览态；「采用此版本」只回填不自动保存；每次异步请求递增 `seq`，并结合弹窗生命周期丢弃迟到响应。
 - **提示词工坊**：`prompt-studio.js` 纯函数识别 6 个领域并生成恰好 3 组 × 5 选项；画面 / 视频类输出中文分镜描述、60-30-10 配色、英文 Prompt 与负面词；笑话类输出受众 / 三段反转 / 禁忌清单，并可由用户点击「让模型生成」调用本地模型输出正文。
+- **v3.5 思考自动保护**：`chat-core.js` 新增 `detectDegenerateReasoning`（连续同字符 ≥60 / 最近 160+ 字符 ≤3 种 / 2–8 字符循环 ≥24 次；去空白后 ≥100 字符才判定）、`shouldAutoRecoverTurn`、`recoveryNoteText`；`app.js` 的 `runCompletion` 最多尝试 2 次，第 2 次移除原思考字段并优先发 `enable_thinking:false`（不支持再 `low`/auto），重置正文/思考/usage/finishReason/统计/计时器，展示「思考 已自动关闭」与 `.msg-recovery-note`；`stopGeneration` 先置 `msg.stopped=true` 再 `reader.cancel()` + `controller.abort()`，避免取消与 `AbortError` 竞态。
+- **v3.5 聊天技能库**：`catalog.js` + `skill-pack.js` + `skill-store.js` + IPC `skills:list/importUrl/importText/remove`；`#skillModal` 提供分类筛选、查看指令/来源、URL 或粘贴导入、二次确认移除；聊天菜单按 `AgentCore.SKILL_CATEGORIES` 分组（通用助手置顶 + 5 个类目，共 35 项）。所有技能只作为提示词注入，不执行外部脚本；导入写入 `userData/skills.json`。
 - **v3.2 对话底栏与元信息**：思考强度四档 + 跟随常驻底栏/抽屉/智能体弹窗；思考/正文分段实时 tok/s（服务端 `timings_per_token` 优先，2s 无值切 `≈` 滑窗，结束校准）；上下文用量条（`conv.ctxBaseline`、80% 黄 / 95% 或预留超限红、四段 tooltip）；宽屏单行、`<1100px` 两行，警告条独立换行不隐藏；`#genParams` 为 sr-only 保留更新与读屏。
 - **HF 预览弹窗**：`#repoModal` 默认放大、手柄拖拽、双击/按钮最大化还原、按视口夹紧持久化（`llamaLauncher.modalSize.repoModal`）与键盘调整；`#diagModal` 保持原尺寸边界。
 
@@ -158,6 +164,10 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
 | `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
+| `test-v35-recovery.js` | 单测 | v3.5 思考退化检测、自动恢复决策与恢复提示文案（8 项） |
+| `test-v35-skills.js` | 单测 | v3.5 内置技能目录、字段归一化、SKILL.md 解析/限长/GitHub raw 解析、技能存储导入/去重/持久化/移除/安全拒绝（8 项） |
+| `test-e2e-v35.js` | Mock E2E | v3.5 专项：思考预算/斜杠退化自动重试、正常不重试、手动停止、技能菜单分组、技能注入、技能库弹窗、URL 导入/移除回退、900×760 窄屏（10 项，隔离 userData + 随机 Mock 端口） |
+| `test-e2e-v35-real.js` | 真实模型 E2E | 隔离 userData 连接本机 19931 的真实 Q4_K_M，验证 `auto / maxTokens=2048` 问候请求与界面（运行前需自行启动隔离 router） |
 | `test-hf-service.js` | 单测 | HF 镜像 / 代理 / 预检 / 断点续传（13 项） |
 | `test-model-doctor.js` | 单测 | GGUF 头解析、架构识别、PLE / mmproj / 分片（12 项） |
 | `test-e2e-thinking-v32.js` / `speed` / `context` / `repo-modal` / `layout` | Mock E2E | v3.2 T1-1～T1-5 隔离 Mock E2E（临时 userData + 随机 Mock 端口，不触碰 9931 / 真实配置） |
@@ -176,6 +186,9 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v3.5 方案与测试清单](docs/v3.5-思考退化保护与聊天技能库方案.md)
+- [v3.5 验收记录](docs/v3.5-验收记录.md)
+- [v3.4 验收记录](docs/v3.4-智能体体验优化验收记录.md)
 - [QA 测试报告 v3.2.0](docs/QA测试报告-v3.2.0.md)
 - [v3.2 功能完善任务清单](docs/v3.2-功能完善任务清单.md)（含 T1-1～T1-5 验收记录、T0 PoC 记录）
 - [v3.1.3 推理提速与参数调节及提示词工坊方案](docs/v3.1.3-推理提速与参数调节及提示词工坊方案.md)

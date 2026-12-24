@@ -3,6 +3,41 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.5.0] — 2026-12-25
+
+**思考退化 / 耗尽输出上限自动保护重试、停止生成强化与聊天技能库（22 个权威技能 + 分类 + 导入）**
+
+### 修复：思考区斜杠墙 / 跑满输出上限 / 停止后状态异常
+
+- **根因（已证实部分）**：真实设置 `maxTokens=2048` 与 `thinkingLevel` 缺失迁移为 `auto` 叠加——Qwen4 模板在 `auto` 下默认 `effort=high`，一旦思考耗满 2048 tokens 就没有正文；v3.4 缺少流式退化早停与自动降级重试。真实日志显示一次请求 `n_gen=2048、release n_tokens=2121` 仍无正文。隔离环境同参数多次未能复现整屏 `/`，其唯一触发原因如实标为未确证。
+- **流式退化早停**：`chat-core.js` 新增 `detectDegenerateReasoning`（连续同字符 ≥60、最近 160+ 字符 ≤3 种、2–8 字符循环 ≥24 次；去空白后 ≥100 字符才判定）、`shouldAutoRecoverTurn`、`recoveryNoteText`。`runCompletion` 在无正文且思考退化时立即断开连接并重试。
+- **自动关闭思考重试一次**：`finish_reason=length` 且无正文，或检测到退化思考时，第 2 次尝试移除原思考字段，优先发 `chat_template_kwargs:{enable_thinking:false}`（不支持显式关闭再降级 `low` / auto）；重置思考、正文、usage、finishReason、统计与计时器；消息 chip 显示「思考 已自动关闭」，正文下方显示 `.msg-recovery-note` 中文恢复提示；恢复成功后不再显示截断条。
+- **停止生成强化**：`stopGeneration` 先置 `msg.stopped=true`、清除截断与恢复提示，再 `reader.cancel()` + `controller.abort()` 并立即刷新；修复 `reader.cancel()` 使挂起 `read()` 正常返回 `done` 时被误判为正常结束或触发自动重试的竞态。退化 catch 也尊重 `stopped`。
+- 保留既有思考契约：`off` 只发 `enable_thinking:false`，`low/medium/high` 只发顶层 `reasoning_effort`，`auto` 不发思考字段，不发数字思考预算；400 降级仅修改当前尝试体。
+
+### 新增：聊天技能库、分类与导入
+
+- **22 个内置权威技能（中文蒸馏聊天指令）**，来源为 [anthropics/skills](https://github.com/anthropics/skills)、[obra/superpowers](https://github.com/obra/superpowers)（MIT）、[vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills)（MIT）、[mattpocock/skills](https://github.com/mattpocock/skills)（MIT）、[multica-ai/andrej-karpathy-skills](https://github.com/multica-ai/andrej-karpathy-skills)（MIT）：
+  - 文档与办公 6：Word 文档专家、Excel 表格分析师、PPT 演示设计师、PDF 文档处理、文档共创教练、内部沟通写作；
+  - 编程开发 11：系统化调试、测试驱动开发、需求澄清与设计、实施计划师、完成前验证、前端设计总监、Web 应用测试、MCP 服务构建、React 性能实践、Karpathy 编码准则、对话转需求规格；
+  - 视觉设计 4：视觉海报设计、品牌视觉规范、主题配色工坊、Web 界面规范审查；
+  - 模型与工具 1：技能制作工坊。
+- **聊天技能菜单分组**：通用助手置顶 + 文档与办公 / 编程开发 / 视觉设计 / 学习与创作 / 模型与工具；内置智能体与技能统一分组，合计 35 项；技能项带「技能」徽标，来源与许可可见；底部新增「技能库与导入（已安装 N 个聊天技能）」入口。
+- **技能库弹窗 `#skillModal`**：统计摘要、分类筛选与计数、查看实际注入的指令与来源、来源链接、二次确认移除；智能体页顶栏也有「技能库 / 导入」按钮。
+- **导入 SKILL.md**：支持 GitHub blob/tree 链接自动转 raw、`raw.githubusercontent.com`、普通 http(s) 直链或直接粘贴文本；主进程拉取（15 秒超时、200KB 上限、检测 HTML 页面误抓、拒绝非法协议），解析 frontmatter（引号与 `|`/`>` 块），正文截 5000 字、名称 24 字、简介 80 字；导入保存到 `userData/skills.json`（原子写入、同源/同名去重），不执行技能脚本。
+- **移除与回退**：外部导入技能可移除（内置不可移除）；移除当前或会话引用的技能后自动回退「通用助手」，避免悬空 `agentId`。
+- **安全与诚实边界**：技能只是提示词，不执行脚本/二进制；UI 明示来源、许可与「仅作为提示词使用，不执行技能脚本」。900×760 窄屏下菜单与弹窗均不溢出。
+
+### 质量验证（2026-12-25）
+
+- 新增单测：`test-v35-recovery.js` 8/8、`test-v35-skills.js` 8/8；既有单测全部通过（chat-core 33、thinking 16、agent-core 19、chat-core-v33 7、formal-v313 7、model-doctor 12、prompt-studio 12、hf-service 13、models-preset 10）。
+- 新增专项 E2E：`test-e2e-v35.js` **10/10**（思考预算恢复、斜杠退化早停重试、正常不重试、手动停止与恢复发送、菜单分组、技能注入、技能库弹窗、URL 导入/移除回退、900px 窄屏、零异常）。
+- 回归：v3.1.2 29/29、v3.1.3 29/29、v3.3 10/10、v3.2 思考 10/10、v3.2 上下文 9/9、v3.4 14/14 全部通过。
+- 真实隔离模型（Q4_K_M，端口 19931）：直接关闭思考请求 HTTP 200 / 11.59 秒 / 80 tokens 正文；真实 Electron 应用 9.40 秒完成问候，思考 69 tokens、无错误无截断。
+- 打包：`LlamaLauncher-Setup-3.5.0.exe`（145,281,858 字节 / 138.6 MB，SHA256 `9826D9D79C8B01364D6CF6701BAB6F4F8B72BF634B66C53DDE4F7FA97357DF1B`）；源码隔离冒烟 PASS；独立目录安装版隔离冒烟 PASS（`version=3.5.0`、`isPackaged=true`、`about=v3.5.0`、真实 settings 与模型目录零污染）。修复了关于面板静态版本占位仍为 v3.4.0 的问题。
+- 隔离 router（PID 14164）已 `taskkill /T /F`，端口 19931 与 llama/electron 进程均清零；真实 9931 与真实 settings 全程未改动。
+- 文档：[v3.5 方案与测试清单](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md)、[v3.5 验收记录](launcher/docs/v3.5-验收记录.md)。
+
 ## [v3.4.0] — 2026-12-24
 
 **聊天图片识别、模型·思考合并入口、聊天框下方技能入口与智能体体验专项修复（合并 v3.3 + v3.4）**

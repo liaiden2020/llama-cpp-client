@@ -15,6 +15,7 @@ const { spawn, execFile, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const Doc = require('./shared/model-doctor');
 const { createHfService } = require('./main/hf-service');
+const { createSkillStore } = require('./main/skill-store');
 const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-preset');
 
 const APP_NAME = 'Llama 启动台';
@@ -1279,7 +1280,28 @@ function loadChatImage(imageId) {
 }
 
 function registerIpc() {
-  ipcMain.handle('app:info', () => buildInfo());
+  let skillStore = null;
+function getSkillStore() {
+  if (!skillStore) skillStore = createSkillStore({ userDataDir: app.getPath('userData') });
+  return skillStore;
+}
+
+ipcMain.handle('app:info', () => buildInfo());
+ipcMain.handle('skills:list', () => getSkillStore().listSkills());
+ipcMain.handle('skills:importUrl', async (_e, payload) => {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  return getSkillStore().installFromUrl(p.url, { category: p.category });
+});
+ipcMain.handle('skills:importText', async (_e, payload) => {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  return getSkillStore().installFromText(p.text, {
+    category: p.category,
+    sourceUrl: p.sourceUrl || '',
+    author: p.author || '',
+    license: p.license || ''
+  });
+});
+ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
   ipcMain.handle('app:copyText', (_e, text) => {
     clipboard.writeText(String(text == null ? '' : text));
     return true;
