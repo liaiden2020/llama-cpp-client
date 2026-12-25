@@ -657,7 +657,7 @@
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.6.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.6.1</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -838,7 +838,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.6.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.6.1</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
             <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
@@ -1016,11 +1016,11 @@
           <div class="rp-field">
             <label class="rp-label" for="rpLoadMode">模型载入方式（-lm）</label>
             <select class="select" id="rpLoadMode">
-              <option value="auto">auto · 跟随 llama 默认（显存装不下的部分内存映射）</option>
-              <option value="none">none · 常驻内存（模型比显存大时更快更稳）</option>
-              <option value="mmap">mmap · 显存装不下的部分按需映射</option>
+              <option value="mmap+mlock">mmap+mlock · 锁定内存（推荐：防止模型页被换出掉速）</option>
+              <option value="auto">auto · 跟随 llama 默认（等同普通 mmap，不锁定）</option>
+              <option value="mmap">mmap · 按需映射（不锁定）</option>
             </select>
-            <div class="rp-tip">模型比显存大时，显存装不下的权重默认按需从硬盘读（mmap），内存紧张时生成会明显掉速；改为「常驻内存（none）」会整块读入内存，生成速度稳定（需要足够内存）。</div>
+            <div class="rp-tip">模型比显存大时，显存装不下的权重走内存映射（mmap）按需从硬盘读，内存紧张时会明显掉速；「锁定内存（mmap+mlock）」把映射的模型页锁在物理内存里防止被换出，实测 24.7–25.9 tok/s；内存不够时会自动退回普通 mmap。none / mlock 实测输出退化为整屏斜杠，不提供。</div>
           </div>
 
           <details class="rp-advanced">

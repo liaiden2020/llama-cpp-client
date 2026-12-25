@@ -46,7 +46,7 @@ const DEFAULT_SETTINGS = {
   parallelSlots: 1, // 并发槽位（-1 自动，或 1–64；单用户默认 1 独占 KV 缓存，避免 4 槽均分上下文）
   flashAttn: 'on', // on | auto | off
   kvCacheType: 'f16', // f16 | q8_0 | q4_0
-  loadMode: 'auto', // auto | none | mmap（对应 llama -lm；none = 显存装不下的权重整块常驻内存，避免 mmap 页缓存被挤出后落盘拖慢）
+  loadMode: 'mmap+mlock', // auto | mmap+mlock | mmap（对应 llama -lm；mmap+mlock = mmap 映射 + 锁定内存，防止模型页被换出后掉速；none/mlock 在本机实测输出退化，不提供）
   threads: -1, // 生成线程（-1 自动，或 1–128）
   threadsBatch: 0, // 批处理线程（0 默认，或 1–256）
   batchSize: 2048, // 逻辑批大小 32–32768
@@ -118,7 +118,7 @@ function validateSettingsPatch(patch) {
   }
   if ('loadMode' in patch) {
     const v = String(patch.loadMode == null ? '' : patch.loadMode).trim().toLowerCase();
-    if (!['auto', 'none', 'mmap'].includes(v)) return fail('模型载入方式仅支持 auto、none（常驻内存）或 mmap');
+    if (!['auto', 'mmap+mlock', 'mmap'].includes(v)) return fail('模型载入方式仅支持 auto、mmap+mlock（锁定内存）或 mmap');
     value.loadMode = v;
   }
   if ('threads' in patch) {
@@ -1545,7 +1545,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     if ('flashAttn' in validated.value) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
     if ('loadMode' in validated.value) {
       const lm = settings.loadMode;
-      parts.push(lm === 'none' ? '模型载入方式已设为：常驻内存（none）' : lm === 'mmap' ? '模型载入方式已设为：内存映射（mmap）' : '模型载入方式已设为：自动（auto）');
+      parts.push(lm === 'mmap+mlock' ? '模型载入方式已设为：锁定内存（mmap+mlock）' : lm === 'mmap' ? '模型载入方式已设为：仅内存映射（mmap）' : '模型载入方式已设为：自动（auto）');
     }
     if ('temperature' in validated.value) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
     if ('thinkingLevel' in validated.value) {

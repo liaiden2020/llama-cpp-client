@@ -8778,7 +8778,7 @@
     let body = '模型加载耗时主要取决于模型体积与硬盘读取速度；生成速度会受显存容量、内存余量与后台程序影响。';
     if (mfi && Number(mfi.size) > 0 && hw && Number(hw.ramTotalBytes) > 0 && Number(mfi.size) > Number(hw.ramTotalBytes) * 0.9) {
       body =
-        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重默认走内存映射（mmap）按需从硬盘读取，页缓存被后台程序挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。请把下方「模型载入方式」改为「常驻内存（none）」并保存重启：显存装不下的权重会整块读入内存，本机实测生成稳定在 31–32 tok/s，不会随页缓存波动；若内存不足再改回自动/内存映射。';
+        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重走内存映射（mmap）按需从硬盘读取，后台程序多、页缓存被挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。建议保持「模型载入方式」为「锁定内存（mmap+mlock）」：把映射的模型页锁在物理内存里不被换出，安静环境实测 24.7–25.9 tok/s；内存余量不足时 llama 会警告并自动退回普通 mmap，不会报错（代价是内存紧张时可能变慢）。注意：本机实测 none / mlock 两种模式生成速度虽达 32+ tok/s，但输出退化为整屏斜杠，不可用，故不提供。';
     }
     el.hidden = false;
     el.textContent = `本机参考：${parts.join(' · ')}。${body}`;
@@ -8791,7 +8791,7 @@
     ensureSelectOption(els.rpParallelSlots, src.parallelSlots != null ? src.parallelSlots : 1);
     ensureSelectOption(els.rpFlashAttn, src.flashAttn || 'on');
     ensureSelectOption(els.rpKvCacheType, src.kvCacheType || 'f16');
-    if (els.rpLoadMode) ensureSelectOption(els.rpLoadMode, src.loadMode || (runParamsDraft && runParamsDraft.loadMode) || 'auto');
+    if (els.rpLoadMode) ensureSelectOption(els.rpLoadMode, src.loadMode || (runParamsDraft && runParamsDraft.loadMode) || 'mmap+mlock');
     if (els.rpThreads) els.rpThreads.value = String(src.threads != null ? src.threads : -1);
     if (els.rpTemp) els.rpTemp.value = String(src.temperature != null ? src.temperature : 0.7);
     if (els.rpTopP) els.rpTopP.value = String(src.topP != null ? src.topP : 0.95);
@@ -8822,7 +8822,7 @@
     if (els.rpParallelSlots && document.activeElement !== els.rpParallelSlots) ensureSelectOption(els.rpParallelSlots, s.parallelSlots);
     if (els.rpFlashAttn && document.activeElement !== els.rpFlashAttn) ensureSelectOption(els.rpFlashAttn, s.flashAttn);
     if (els.rpKvCacheType && document.activeElement !== els.rpKvCacheType) ensureSelectOption(els.rpKvCacheType, s.kvCacheType);
-    if (els.rpLoadMode && document.activeElement !== els.rpLoadMode) ensureSelectOption(els.rpLoadMode, s.loadMode || 'auto');
+    if (els.rpLoadMode && document.activeElement !== els.rpLoadMode) ensureSelectOption(els.rpLoadMode, s.loadMode || 'mmap+mlock');
     put(els.rpThreads, s.threads);
     put(els.rpTemp, s.temperature);
     put(els.rpTopP, s.topP);
@@ -8861,8 +8861,8 @@
     if (!['on', 'auto', 'off'].includes(flashAttn)) return fail('Flash Attention 仅支持 on / auto / off');
     const kvCacheType = val(els.rpKvCacheType) || 'f16';
     if (!['f16', 'q8_0', 'q4_0'].includes(kvCacheType)) return fail('KV 缓存精度仅支持 f16 / q8_0 / q4_0');
-    const loadMode = val(els.rpLoadMode) || 'auto';
-    if (!['auto', 'none', 'mmap'].includes(loadMode)) return fail('模型载入方式仅支持 auto / none（常驻内存）/ mmap');
+    const loadMode = val(els.rpLoadMode) || 'mmap+mlock';
+    if (!['auto', 'mmap+mlock', 'mmap'].includes(loadMode)) return fail('模型载入方式仅支持 auto / mmap+mlock（锁定内存）/ mmap');
     const threads = intIn(val(els.rpThreads) || '-1', 1, 128, true);
     if (threads === null) return fail('CPU 线程数需为 -1（自动）或 1–128');
     const hwCores = hardwareInfo && Number(hardwareInfo.physicalCores);

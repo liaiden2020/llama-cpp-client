@@ -3,6 +3,38 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.6.1] — 2026-12-25
+
+**修复：32GB 内存 + 16GB 显存机器上 Qwen4-35B-A3B 生成 tok/s 掉到个位数 — 模型载入方式新增「锁定内存（mmap+mlock）」并设为默认，撤销 none / mlock**
+
+### 现象与根因
+
+- 现象：同一台机器（Ryzen 7 5700X / 32GB RAM / Intel Arc A770 16GB）对话生成先不到 10 tok/s，之后回升到 23 左右；此前可达 20+。
+- 根因：模型 32.76 GiB 远超 16GB 显存，显存装不下的权重（MoE 专家 override ≈ 9.5GB + per-layer embedding ≈ 11GB）走 mmap 按需读盘。页缓存被后台程序挤掉后，每生成一个 token 都要回读 SSD → 3.5–13 tok/s；页缓存回暖又回到 22–25 tok/s，所以表现为「先慢后快」。llama 日志本身也提示 `tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance`。
+- 实测否决的替代路线：
+  - `-lm none`：直连 31.4–33.2 tok/s、应用内曾测 20.9–23.2 tok/s，但五类提示词（数学 / 代码 / 短文 / 故事 / 思考）复检 **10/10 全部退化为整屏斜杠**（内容为 `////…`）——再次证实 v3.6.0 的研究结论，不能作为提速手段。
+  - `-lm mlock`：32.6–33.3 tok/s，同样 **5/5 斜杠退化**。
+  - `-lzm off`（PLE 常驻）：32GB 机器内存不够，首请求超时、次请求 9.74 tok/s。
+
+### 修复
+
+- 新增「模型载入方式（-lm）」运行参数，只提供 `mmap+mlock`（默认）/ `auto` / `mmap`，**不提供** none / mlock。
+- `-lm mmap+mlock`：沿用 mmap 数据路径（输出正确），并把映射的模型页锁在物理内存中不被换出。安静环境直连 5 条提示词 24.7–25.9 tok/s 全对；应用内（隔离 userData、真实配置）23.22 / 23.75 tok/s、输出正常；加载后 llama 工作集 ≈23.2GB。
+- 内存余量不足时 llama 会给出 mlock 警告并自动退回普通 mmap（不会中断加载，代价是内存紧张时可能变慢）。
+- 运行参数抽屉：性能提示改为推荐「锁定内存（mmap+mlock）」；「模型载入方式」默认 `mmap+mlock`。
+- 真实配置已设 `"loadMode": "mmap+mlock"`（备份 `settings.json.bak-20261225-loadmode`）。
+
+### 代价与边界
+
+- mlock 生效时会锁定约 23GB 物理内存，其他程序可用内存变少；要留更多内存给后台程序时，把「模型载入方式」改回 auto / mmap。
+- 生成速度仍受可用内存、上下文长度与后台程序影响。
+
+### 验证
+
+- 单测 `test-unit-formal-v313.js` 7 通过 / 0 失败。
+- 证据目录 `qa-results/v3.6.0/perf-diag/`：`slash-check-{none,none2,mlock,auto,mmapmlock}.json`、`app-verify-mmap+mlock/`、`app-verify-none/`。
+- 安装包 `LlamaLauncher-Setup-3.6.1.exe`（145,290,957 字节，SHA256 `EB44B764F4BFEDCC21839871F985CD27286FE9046B4207970AC1A6C3916046A3`）；全新目录静默安装（`D:\AISHEN\pkg-qa\pkg361`，13.9 秒、130 个文件）→ 安装版隔离冒烟 PASS（`version=3.6.1`、`isPackaged=true`、`about=v3.6.1`、真实配置未变）→ 静默卸载后目录/注册表/桌面快捷方式清理干净；证据 `qa-results/v3.6.1/packaging/`。
+
 ## [v3.6.0] — 2026-12-25
 
 **「学习与创作」技能库补齐、模型加载/预热体验与质量中性性能优化**
