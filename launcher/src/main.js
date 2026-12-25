@@ -46,6 +46,7 @@ const DEFAULT_SETTINGS = {
   parallelSlots: 1, // 并发槽位（-1 自动，或 1–64；单用户默认 1 独占 KV 缓存，避免 4 槽均分上下文）
   flashAttn: 'on', // on | auto | off
   kvCacheType: 'f16', // f16 | q8_0 | q4_0
+  loadMode: 'auto', // auto | none | mmap（对应 llama -lm；none = 显存装不下的权重整块常驻内存，避免 mmap 页缓存被挤出后落盘拖慢）
   threads: -1, // 生成线程（-1 自动，或 1–128）
   threadsBatch: 0, // 批处理线程（0 默认，或 1–256）
   batchSize: 2048, // 逻辑批大小 32–32768
@@ -68,7 +69,7 @@ const DEFAULT_SETTINGS = {
 // 影响 llama serve 进程命令行的键：仅当这些键变化且子进程在跑时才重启服务
 // 采样类参数（temperature/topP/topK/repeatPenalty/maxTokens/thinkingLevel）随每次请求透传，绝不重启服务
 const SERVER_SETTING_KEYS = [
-  'ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType',
+  'ctxSize', 'parallelSlots', 'gpuLayers', 'flashAttn', 'kvCacheType', 'loadMode',
   'threads', 'threadsBatch', 'batchSize', 'ubatchSize', 'reasoningPreserve'
 ];
 
@@ -114,6 +115,11 @@ function validateSettingsPatch(patch) {
     const v = String(patch.kvCacheType == null ? '' : patch.kvCacheType).trim().toLowerCase();
     if (!['f16', 'q8_0', 'q4_0'].includes(v)) return fail('KV 缓存精度仅支持 f16、q8_0 或 q4_0');
     value.kvCacheType = v;
+  }
+  if ('loadMode' in patch) {
+    const v = String(patch.loadMode == null ? '' : patch.loadMode).trim().toLowerCase();
+    if (!['auto', 'none', 'mmap'].includes(v)) return fail('模型载入方式仅支持 auto、none（常驻内存）或 mmap');
+    value.loadMode = v;
   }
   if ('threads' in patch) {
     const n = intOk(patch.threads, (x) => x === -1 || (x >= 1 && x <= 128));
@@ -990,6 +996,10 @@ function buildServeArgs(port, modelsPresetPath = '') {
   if (settings.kvCacheType && settings.kvCacheType !== 'f16') {
     args.push('-ctk', String(settings.kvCacheType), '-ctv', String(settings.kvCacheType));
   }
+  // 显存装不下的权重默认走 mmap（按需从硬盘读）；none 整块载入内存，避免页缓存被挤出后逐 token 落盘拖慢（MoE 模型尤甚）
+  if (settings.loadMode && settings.loadMode !== 'auto') {
+    args.push('-lm', String(settings.loadMode));
+  }
   if (settings.threads > 0) args.push('-t', String(settings.threads));
   if (settings.threadsBatch > 0) args.push('-tb', String(settings.threadsBatch));
   if (settings.batchSize !== 2048) args.push('-b', String(settings.batchSize));
@@ -1533,6 +1543,10 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       parts.push(g === 'auto' ? 'GPU 层数已设为：自动' : g === 'all' ? 'GPU 层数已设为：全部' : `GPU 层数已设为 ${g}`);
     }
     if ('flashAttn' in validated.value) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
+    if ('loadMode' in validated.value) {
+      const lm = settings.loadMode;
+      parts.push(lm === 'none' ? '模型载入方式已设为：常驻内存（none）' : lm === 'mmap' ? '模型载入方式已设为：内存映射（mmap）' : '模型载入方式已设为：自动（auto）');
+    }
     if ('temperature' in validated.value) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
     if ('thinkingLevel' in validated.value) {
       const lv = settings.thinkingLevel;
@@ -1549,7 +1563,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
 
     if (serverChanged) {
       pushLog(
-        `服务端推理参数已更新：ctx=${settings.ctxSize > 0 ? settings.ctxSize : `原生(${resolveEffectiveCtxSize()})`}，np=${settings.parallelSlots}，ngl=${settings.gpuLayers}，fa=${settings.flashAttn}，kv=${settings.kvCacheType}，threads=${settings.threads}`,
+        `服务端推理参数已更新：ctx=${settings.ctxSize > 0 ? settings.ctxSize : `原生(${resolveEffectiveCtxSize()})`}，np=${settings.parallelSlots}，ngl=${settings.gpuLayers}，fa=${settings.flashAttn}，kv=${settings.kvCacheType}，lm=${settings.loadMode}，threads=${settings.threads}`,
         'sys'
       );
       if (child) {

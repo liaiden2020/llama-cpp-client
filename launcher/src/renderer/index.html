@@ -1013,6 +1013,16 @@
             </div>
           </div>
 
+          <div class="rp-field">
+            <label class="rp-label" for="rpLoadMode">模型载入方式（-lm）</label>
+            <select class="select" id="rpLoadMode">
+              <option value="auto">auto · 跟随 llama 默认（显存装不下的部分内存映射）</option>
+              <option value="none">none · 常驻内存（模型比显存大时更快更稳）</option>
+              <option value="mmap">mmap · 显存装不下的部分按需映射</option>
+            </select>
+            <div class="rp-tip">模型比显存大时，显存装不下的权重默认按需从硬盘读（mmap），内存紧张时生成会明显掉速；改为「常驻内存（none）」会整块读入内存，生成速度稳定（需要足够内存）。</div>
+          </div>
+
           <details class="rp-advanced">
             <summary>高级 CPU 选项</summary>
             <div class="rp-field rp-adv-inner">
