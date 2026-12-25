@@ -361,7 +361,7 @@
   let stream = null; // { convId, msg, controller, meter, startedAt, appendPrefixTokens }
   // v3.6：质量中性性能优化——模型加载后一次性长 prefill 预热（不污染对话与 KV 缓存）
   const warmedModels = new Set();
-  const warmupInFlight = new Map(); // modelId -> Promise<void>
+  const warmupInFlight = new Map(); // modelId -> Promise<{ ok: boolean }>
   const modelLoadTrackers = new Map(); // modelId -> token（避免重复后台等待）
   let streamWaitTicker = 0;
   // v3.2 T1-3：上下文上限缓存（服务就绪 / 模型切换 / 保存运行参数后刷新）与草稿 debounce 定时器
@@ -2914,8 +2914,8 @@
         body: JSON.stringify(wb),
         signal: wc.signal
       })
-        .then((res) => res.text().catch(() => ''))
-        .catch(() => '')
+        .then((res) => res.text().catch(() => '').then(() => ({ ok: !!res.ok })))
+        .catch(() => ({ ok: false }))
         .finally(() => {
           clearTimeout(timer);
           warmedModels.add(modelId);
@@ -2982,8 +2982,9 @@
     const warmT0 = performance.now();
     startStreamWaitTicker();
     scheduleStreamRender();
-    await warmModel(base, modelId, signal, warmOpts);
-    msg.warmMs = Math.max(0, Math.round(performance.now() - warmT0));
+    const warmRes = await warmModel(base, modelId, signal, warmOpts);
+    // BUG-LOAD-001：预热失败（含 20s 超时被中断）时不计入「预热耗时」，避免把等待超时显示成「预热 20.0s」
+    msg.warmMs = warmRes && warmRes.ok ? Math.max(0, Math.round(performance.now() - warmT0)) : 0;
     msg.stage = '';
     msg.stageStartedAt = 0;
     stopStreamWaitTicker();
@@ -4864,8 +4865,10 @@
         reasoningEffort: baseBody.reasoning_effort || ''
       });
       if (msg.stopped) prepOk = false;
-      else if ((msg.loadMs || 0) > 0 || (msg.warmMs || 0) > 0) {
-        // 加载/预热不计入生成速度与首字延迟，统计只反映真实推理阶段
+      else {
+        // 加载/预热不计入生成速度与首字延迟，统计只反映真实推理阶段。
+        // BUG-LOAD-001：预热超时（warmMs=0 不计显示）时同样要在这里归零计时，
+        // 否则 20s 的等待会被算进「首字」。
         meter = core.createSpeedMeter();
         startedAt = performance.now();
         stream.meter = meter;
@@ -8778,7 +8781,7 @@
     let body = '模型加载耗时主要取决于模型体积与硬盘读取速度；生成速度会受显存容量、内存余量与后台程序影响。';
     if (mfi && Number(mfi.size) > 0 && hw && Number(hw.ramTotalBytes) > 0 && Number(mfi.size) > Number(hw.ramTotalBytes) * 0.9) {
       body =
-        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重走内存映射（mmap）按需从硬盘读取，后台程序多、页缓存被挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。建议保持「模型载入方式」为「锁定内存（mmap+mlock）」：把映射的模型页锁在物理内存里不被换出，安静环境实测 24.7–25.9 tok/s；内存余量不足时 llama 会警告并自动退回普通 mmap，不会报错（代价是内存紧张时可能变慢）。注意：本机实测 none / mlock 两种模式生成速度虽达 32+ tok/s，但输出退化为整屏斜杠，不可用，故不提供。';
+        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重走内存映射（mmap）按需从硬盘读取，因此首次加载约 45–100 秒（SSD 冷读，系统缓存较热时约 15–45 秒），后台程序多、页缓存被挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。建议保持 Flash Attention on / 8 线程 / lazy auto 等默认参数，并把「模型载入方式」保持为「锁定内存（mmap+mlock）」：把映射的模型页锁在物理内存里不被换出，安静环境实测 24.7–25.9 tok/s；内存余量不足时 llama 会警告并自动退回普通 mmap，不会报错（代价是内存紧张时可能变慢）。聊天时关闭游戏或大内存程序。注意：本机实测 none / mlock 两种模式生成速度虽达 32+ tok/s，但输出退化为整屏斜杠，不可用，故不提供。';
     }
     el.hidden = false;
     el.textContent = `本机参考：${parts.join(' · ')}。${body}`;

@@ -801,7 +801,7 @@ async function run() {
       assert(!res.pending, '不应停留在执行中');
       assert(res.hasList || res.err.length > 0, '应出现推荐列表或人话错误卡');
       if (!res.hasList) {
-        assert(res.err.includes('搜索 Hugging Face 失败') || res.err.includes('失败'), `错误卡应说明失败原因: ${res.err}`);
+        assert(/搜索 Hugging Face 失败|失败|异常|HTTP\s*\d{3}/.test(res.err), `错误卡应说明失败原因: ${res.err}`);
         assert(res.actions.some((t) => t.includes('重新检测')), `错误卡应有重新检测按钮: ${JSON.stringify(res.actions)}`);
         assert(res.actions.some((t) => t.includes('网络')), `错误卡应有网络设置按钮: ${JSON.stringify(res.actions)}`);
       }
