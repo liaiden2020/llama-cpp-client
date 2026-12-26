@@ -4,15 +4,15 @@
 
 本地优先 · 数据不出本机 · 一键启动 · 对话 / 智能体 / 提示词工坊 / 模型体检 / 在线模型库
 
-[![Release](https://img.shields.io/badge/release-v3.6.2-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2)
+[![Release](https://img.shields.io/badge/release-v3.7.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4b5563?style=flat-square)](#安装与快速开始)
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新版本 v3.6.2 已发布**：修复 32GB 内存 + 16GB 显存机器上大模型生成 tok/s 掉到个位数——运行参数新增「模型载入方式（-lm）」，默认「锁定内存（mmap+mlock）」（实测应用内 22.26 / 24.31 tok/s、直连 24.7–25.9 tok/s）；修复预热 20 秒超时后性能元信息仍显示「预热 20.0s」，补回运行参数大模型冷加载提示；QA 用例 52/52 通过。  
-> 安装包下载：[Releases · v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0) · [v3.5.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0)  
-> 本地未发布：**v3.7.0 引擎更新中心**（2026-12-26 本地构建，尚未推送 GitHub）——新增 llama.cpp 版本探测与状态卡、一键升级闭环（下载/校验/暂存解压/停服备份/替换/重启冒烟/失败自动回滚）、手动 zip 导入、回滚管理（最多 5 份备份）、客户端自身更新提示与关于入口；真机完成 b13605→b13721 升级（4.8s）与两步确认回滚，真实 Q4_K_M 对话 20.5 tok/s；全量回归 31 套 354 项 0 失败；QA 67/67 通过、19/19 验收通过、37 个风险机制全部已验证、准出结论 go（离线）。详见 [v3.7.0 验收记录](launcher/docs/v3.7.0-验收记录.md)。  
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.7.0：[验收记录](launcher/docs/v3.7.0-验收记录.md) ｜ v3.6.3：[验收记录](launcher/docs/v3.6.3-验收记录.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) · [验收记录](launcher/docs/v3.6.2-验收记录.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
+> **最新版本 v3.7.0 已发布**：新增「引擎更新中心」——设置内查看 llama.cpp 版本/来源/备份容量，一键检查更新与升级（SHA256 校验、停服备份、重启冒烟、失败自动回滚），支持手动导入官方 zip、回滚历史备份（最多 5 份）与客户端自身更新提示；真机完成 b13605→b13721 升级（4.8s）与两步确认回滚，真实 Q4_K_M 对话 20.5 tok/s；全量回归 31 套 354 项 0 失败；QA 67/67 通过、19/19 验收通过、准出结论 go。  
+> 安装包下载：[Releases · v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0) · [v3.5.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0)  
+> v3.6.3 稳固补丁未单独发布，已并入 v3.7.0；v3.7.0 安装包为累积升级包，从 v3.6.0 或更早版本可直接覆盖安装。
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) ｜ v3.6.3：[验收记录](launcher/docs/v3.6.3-验收记录.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) · [验收记录](launcher/docs/v3.6.2-验收记录.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -226,8 +226,8 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
-| **v3.7.0**（本地构建，未发布） | 2026-12-26 | 引擎更新中心：设置内版本探测/状态卡与检查更新（gzip、分页、20s 总时限、说明清洗）；一键升级闭环（下载/取消续传/SHA256 校验/暂存解压/停服备份/原子替换/重启探活/失败自动回滚）；手动 zip 导入（错误包拒绝、合法包导入）；自定义/外部引擎与生成中预检拦截；回滚两步确认与最多 5 份备份；客户端更新提示、关于入口与两步确认回滚。真机升级 b13721 4.8s + Q4_K_M 20.5 tok/s + 回滚 b13605 通过；全量回归 31 套 354 项 0 失败；v3.7.0 安装包 145,310,874 字节且安装/卸载冒烟 PASS |
-| **v3.6.3**（本地构建，未发布） | 2026-12-26 | 稳固补丁：P0 加载失败/超时/停止/单流分支实测 7/7，RM-LOAD-001 转已验证（29/29）；`mmap+mlock` 内存不足回退真机复现（中文 warn 日志 + 错误 toast + 不中断 + 设置不变）；预热超时 20→30 秒、冷加载文案 45–150 / 15–45 秒、预热 3–20 秒、运行参数保存 toast 只列变更字段、技能导入超时/网络中文提示、混合选择提示被拒文件；全量回归 22 套 0 失败、真机 23.3 / 23.9 tok/s；QA 55/55 通过、准出 go（离线）；安装包 `LlamaLauncher-Setup-3.6.3.exe`（145,292,599 字节，SHA256 `422C0495…FCFB79`），未发布 |
+| **v3.7.0**（已发布） | 2026-12-26 | 引擎更新中心：设置内版本探测/状态卡与检查更新（gzip、分页、20s 总时限、说明清洗）；一键升级闭环（下载/取消续传/SHA256 校验/暂存解压/停服备份/原子替换/重启探活/失败自动回滚）；手动 zip 导入（错误包拒绝、合法包导入）；自定义/外部引擎与生成中预检拦截；回滚两步确认与最多 5 份备份；客户端更新提示、关于入口与两步确认回滚。真机升级 b13721 4.8s + Q4_K_M 20.5 tok/s + 回滚 b13605 通过；全量回归 31 套 354 项 0 失败；v3.7.0 安装包 145,310,874 字节且安装/卸载冒烟 PASS |
+| **v3.6.3**（本地构建，已并入 v3.7.0） | 2026-12-26 | 稳固补丁：P0 加载失败/超时/停止/单流分支实测 7/7，RM-LOAD-001 转已验证（29/29）；`mmap+mlock` 内存不足回退真机复现（中文 warn 日志 + 错误 toast + 不中断 + 设置不变）；预热超时 20→30 秒、冷加载文案 45–150 / 15–45 秒、预热 3–20 秒、运行参数保存 toast 只列变更字段、技能导入超时/网络中文提示、混合选择提示被拒文件；全量回归 22 套 0 失败、真机 23.3 / 23.9 tok/s；QA 55/55 通过、准出 go（离线）；安装包 `LlamaLauncher-Setup-3.6.3.exe`（145,292,599 字节，SHA256 `422C0495…FCFB79`），未发布 |
 | **v3.6.2**（已发布） | 2026-12-26 | 回归修复：补回运行参数「大模型」冷加载提示（首次 45–100 秒、lazy auto / Flash Attention on / 8 线程、关闭游戏或大内存程序）；修复预热 20 秒超时后性能元信息仍显示「预热 20.0s」；模型猎手离线错误卡用例断言口径修正。全量自动化回归 0 失败、真机 22.26 / 24.31 tok/s；安装包 `LlamaLauncher-Setup-3.6.2.exe` 全新目录安装 → 安装版冒烟 → 卸载清理 PASS；QA 用例 52/52 通过 |
 | **v3.6.1**（已并入 v3.6.2 发布） | 2026-12-25 | 修复 32GB 内存 + 16GB 显存机器上 Qwen4-35B-A3B 生成 tok/s 掉到个位数：运行参数新增「模型载入方式（-lm）」，默认 `mmap+mlock`（mmap 数据路径 + 锁定映射页防换出，安静环境实测 24.7–25.9 tok/s、应用内 23.22/23.75 tok/s，输出正常）；实测 `none` / `mlock` 会输出整屏斜杠，不提供；安装包 `LlamaLauncher-Setup-3.6.1.exe` 干净安装冒烟 PASS |
 | **v3.6.0**（已发布） | 2026-12-25 | 「学习与创作」技能库补齐 8 个权威开源技能（内置 30 个、菜单 43 项）；加载/预热分阶段提示与一次性聊天式同 system prompt 预热（不降质，真实首轮 `cache_n=57`、`predicted_tps=22.29`）；加载/预热耗时单列；线程超物理核心警示并拦截保存；运行参数新增本机模型/显存/内存/物理核心参考 |

@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v3.7.0`（本地构建，未发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v3.7.0`（已发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -193,6 +193,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v3.7.0 Release 正文](docs/v3.7.0-Release正文.md)
 - [v3.7.0 验收记录](docs/v3.7.0-验收记录.md)（引擎更新中心；在线 QA 报告与追踪表链接见文内）
 - [v3.6 方案（性能优化与学习创作技能库）](docs/v3.6-性能优化与学习创作技能库方案.md)
 - [v3.6 验收记录](docs/v3.6-验收记录.md)

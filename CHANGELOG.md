@@ -3,7 +3,7 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
-## [v3.7.0] — 2026-12-26（本地构建，未发布）
+## [v3.7.0] — 2026-12-26
 
 **引擎更新中心：llama.cpp 版本探测与状态卡、一键升级闭环（校验/备份/替换/重启冒烟/失败自动回滚）、手动 zip 导入、回滚管理、客户端自身更新提示**
 
@@ -24,10 +24,10 @@
 - 全量自动化回归 **31 套 / 354 项 / 0 失败**（9 个既有单测 134 用例 + 19 套既有 E2E 179 项 + v3.7 单元 20 + Mock E2E 14 + 真机 7）。
 - 安装包 `LlamaLauncher-Setup-3.7.0.exe`（145,310,874 字节，SHA256 `CC82CFD0DB44263F7F299085E2A8D8D1D34C3C6E79D756732F3BBD373B580077`）：构建一致性 allOk=true；源码隔离冒烟 PASS（port 64358）；全新目录静默安装 exit 0 / 14.4s / 130 文件 / 458,350,047 字节；安装版隔离冒烟 PASS（version=3.7.0、packaged=true、about=v3.7.0）；静默卸载 exit 0 / 4.4s 无残留。
 - 受控 QA 收口：67 条用例全部通过（67/67）、19 项验收全部通过（19/19，阻断 12/12）、37 个风险机制 37/37 已验证、10 条缺陷全部关闭且开放 0 条、开放问题 0 条；准出结论 **go（离线准出）**。
-- 证据目录 `qa-results/v3.7/`、`qa-results/v3.7.0/`；验收记录见 `launcher/docs/v3.7.0-验收记录.md`；在线 QA 报告 <https://bytedance.larkoffice.com/docx/HxPAd1Jusog5m6x0MavcWP8znGd>、追踪表 <https://my.feishu.cn/sheets/X1UJsUgIrh2YaCt4MiKco8aWnoh>。
-- **未发布**：仅本地构建与本地 Git 提交，未推送 GitHub、未打 tag、未创建 Release；发布动作待作者确认。
+- 证据目录 `qa-results/v3.7/`、`qa-results/v3.7.0/`；Release 正文见 `launcher/docs/v3.7.0-Release正文.md`，验收记录见 `launcher/docs/v3.7.0-验收记录.md`；在线 QA 报告 <https://bytedance.larkoffice.com/docx/HxPAd1Jusog5m6x0MavcWP8znGd>、追踪表 <https://my.feishu.cn/sheets/X1UJsUgIrh2YaCt4MiKco8aWnoh>。
+- **已发布**：GitHub Release [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0)，随 Release 提供 `LlamaLauncher-Setup-3.7.0.exe` 与 `SHA256SUMS.txt`；v3.6.3 未单独发布，已并入 v3.7.0。
 
-## [v3.6.3] — 2026-12-26（本地构建，未发布）
+## [v3.6.3] — 2026-12-26（本地构建，已并入 v3.7.0）
 
 **稳固补丁：补齐 P0 加载失败/超时/停止分支实测与 mmap+mlock 内存不足回退验证，7 个开放问题全部定稿或修复**
 
