@@ -18,7 +18,9 @@
 - 全量自动化回归：v3.6 E2E 7/7、v3.5 10/10、v3.4 14/14（C9b 通过）、v3.3 10/10、v3.2 T1-1/T1-2/T1-3 10/7/9、v3.6 运行参数 E2E 17/17（RP-003c 通过）、v3.6 加载/预热边界 E2E 17/17（L005-B2 通过）、TC-SKILL-007 6/6、TC-RP-006 白盒 13/13、TC-SKILL-005 边界 9/9、载入方式专项 12/12、9 个单测 134/134；隔离冒烟 PASS（端口 53169）。
 - 真机抽检（隔离 userData，v3.6.2 win-unpacked，`-lm mmap+mlock`）：模型就绪 9.3 秒，请求 1 正文 22.26 tok/s、请求 2 正文 24.31 tok/s，回复正常。
 - 安装包 `LlamaLauncher-Setup-3.6.2.exe`（145,291,030 字节，SHA256 `C1745F25984886C0968391935ED0D3F4539AFAF3CE458FFE124AF6B8FB216986`）：全新目录静默安装 12.8 秒、130 个文件 / 458,238,975 字节，15 秒后不变；安装版隔离冒烟 PASS（version=3.6.2、isPackaged=true、about=v3.6.2、真实 settings 未变、退出后端口释放）；静默卸载后安装目录 / 卸载注册表项 / 桌面快捷方式清零。
+- 受控 QA 收口：52 条用例全部通过（52/52，失败 0 / 待确认 0 / 未执行 0）、15 项验收全部通过（15/15，阻断项 9/9）、8 条已确认缺陷全部关闭且开放缺陷 0 条；准出结论「有条件放行」（已知限制与开放问题不阻断发布）。
 - 证据目录 `qa-results/v3.6.2/`（`fix-verify-20261226/round-summary.json` 与 `packaging/`）。
+- 已发布：推送 GitHub `main`、tag `v3.6.2` 并创建 Release [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2)（`LlamaLauncher-Setup-3.6.2.exe` + `SHA256SUMS.txt`）；Release 正文见 `launcher/docs/v3.6.2-Release正文.md`。v3.6.1 未单独发布，已并入本版。
 
 ## [v3.6.1] — 2026-12-25
 
@@ -50,7 +52,7 @@
 
 - 单测 `test-unit-formal-v313.js` 7 通过 / 0 失败。
 - 证据目录 `qa-results/v3.6.0/perf-diag/`：`slash-check-{none,none2,mlock,auto,mmapmlock}.json`、`app-verify-mmap+mlock/`、`app-verify-none/`。
-- 安装包 `LlamaLauncher-Setup-3.6.1.exe`（145,290,957 字节，SHA256 `EB44B764F4BFEDCC21839871F985CD27286FE9046B4207970AC1A6C3916046A3`）；全新目录静默安装（`D:\AISHEN\pkg-qa\pkg361`，13.9 秒、130 个文件）→ 安装版隔离冒烟 PASS（`version=3.6.1`、`isPackaged=true`、`about=v3.6.1`、真实配置未变）→ 静默卸载后目录/注册表/桌面快捷方式清理干净；证据 `qa-results/v3.6.1/packaging/`。
+- 安装包 `LlamaLauncher-Setup-3.6.1.exe`（145,290,957 字节，SHA256 `EB44B764F4BFEDCC21839871F985CD27286FE9046B4207970AC1A6C3916046A3`）；全新目录静默安装（`D:\AISHEN\pkg-qa\pkg361`，13.9 秒、130 个文件）→ 安装版隔离冒烟 PASS（`version=3.6.1`、`isPackaged=true`、`about=v3.6.1`、真实配置未变）→ 静默卸载后目录/注册表/桌面快捷方式清理干净；证据 `qa-results/v3.6.1/packaging/`。v3.6.1 未单独对外发布，修复内容已随 v3.6.2 Release 一并发布。
 
 ## [v3.6.0] — 2026-12-25
 
@@ -291,7 +293,10 @@
 
 ---
 
-[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.4.0...HEAD
+[Unreleased]: https://github.com/liaiden2020/llama-cpp-client/compare/v3.6.2...HEAD
+[v3.6.2]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2
+[v3.6.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0
+[v3.5.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0
 [v3.4.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.4.0
 [v3.2.0]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.2.0
 [v3.1.3]: https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.1.3
