@@ -63,7 +63,10 @@ const DEFAULT_SETTINGS = {
   autoStart: true, // 客户端启动时自动拉起 llama 服务
   hfRoute: 'auto', // auto | mirror | official | custom
   hfCustomMirror: '', // 自定义镜像站地址
-  hfProxy: '', // 可选 HTTP 代理，如 http://127.0.0.1:7890
+  hfProxy: '', // 兼容别名：v3.8 起由 netProxy 同步写入，保证 HF 模型下载沿用同一代理
+  netProxy: '', // v3.8 统一 HTTP 代理（模型下载与引擎更新共用；留空为直连）
+  engineDownloadSource: 'official', // v3.8 引擎下载源：official（GitHub 官方直连）| custom（自定义加速源优先，失败自动回退官方）
+  engineCustomSource: '', // v3.8 自定义引擎加速源前缀（https；本机调试允许 http://127.0.0.1 / localhost；支持 {url} 占位符）
   hfToken: '' // 可选 HF Access Token，提升接口限流额度
 };
 
@@ -202,12 +205,40 @@ function validateSettingsPatch(patch) {
     if (cm && !/^https?:\/\/[^\s]+$/i.test(cm)) return fail('自定义镜像地址需以 http:// 或 https:// 开头');
     value.hfCustomMirror = cm.slice(0, 300);
   }
-  if ('hfProxy' in patch) {
-    const px = String(patch.hfProxy || '').trim();
+  if ('hfProxy' in patch || 'netProxy' in patch) {
+    const raw = 'netProxy' in patch ? patch.netProxy : patch.hfProxy;
+    const px = String(raw || '').trim();
     if (px && !/^https?:\/\/[^\s]+$/i.test(px) && !/^[a-zA-Z0-9.-]+:[0-9]{2,5}$/.test(px)) {
       return fail('代理地址格式示例：http://127.0.0.1:7890');
     }
+    // v3.8：统一代理写入 netProxy，并同步旧键 hfProxy 供模型下载复用
     value.hfProxy = px.slice(0, 300);
+    value.netProxy = px.slice(0, 300);
+  }
+  if ('engineDownloadSource' in patch) {
+    if (!['official', 'custom'].includes(patch.engineDownloadSource)) return fail('引擎下载源选项无效');
+    value.engineDownloadSource = patch.engineDownloadSource;
+  }
+  if ('engineCustomSource' in patch) {
+    const raw = String(patch.engineCustomSource || '').trim();
+    let cs = '';
+    if (raw) {
+      if (!/^https?:\/\/[^\s]+$/i.test(raw)) return fail('自定义加速源需以 https:// 开头，例如 https://gh-proxy.com');
+      let u;
+      try {
+        u = new URL(raw.includes('{url}') ? raw.replace('{url}', 'placeholder') : raw);
+      } catch {
+        return fail('自定义加速源地址格式无效');
+      }
+      const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+      const local = host === 'localhost' || host === '::1' || host === '0.0.0.0' || /^127(?:\.\d{1,3}){3}$/.test(host);
+      if (u.password) return fail('自定义加速源地址不应包含账号密码');
+      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
+        return fail('自定义加速源仅允许 https://（本机调试允许 http://127.0.0.1 或 localhost）');
+      }
+      cs = raw.replace(/\/+$/, '');
+    }
+    value.engineCustomSource = cs.slice(0, 300);
   }
   if ('hfToken' in patch) {
     const tk = String(patch.hfToken || '').trim();
@@ -229,8 +260,11 @@ function sanitizeSettings(raw) {
     if (key === 'port' || key === 'modelsDir' || key === 'llamaExe') continue;
     if (!(key in src)) continue;
     const r = validateSettingsPatch({ [key]: src[key] });
-    if (r.ok && key in r.value) out[key] = r.value[key];
+    if (r.ok && key in r.value) Object.assign(out, r.value);
   }
+  // v3.8：旧版只有 hfProxy 时，上面的 hfProxy 校验已把同一值同步到 netProxy；新键 netProxy 排在 hfProxy 之后会覆盖
+  // 自定义下载源未填写地址时回退官方直连，避免无效配置导致无源可用
+  if (out.engineDownloadSource === 'custom' && !out.engineCustomSource) out.engineDownloadSource = 'official';
   // 旧配置兼容：settings.json 只有 thinkingMode（default/off）时迁移为 thinkingLevel
   if ((src.thinkingLevel === undefined || src.thinkingLevel === null || src.thinkingLevel === '') && 'thinkingMode' in src) {
     const legacy = validateSettingsPatch({ thinkingMode: src.thinkingMode });
@@ -1562,6 +1596,9 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     }
     const prev = { ...settings };
     const next = { ...settings, ...validated.value };
+    if (next.engineDownloadSource === 'custom' && !next.engineCustomSource) {
+      return { ok: false, message: '开启自定义加速源前请先填写加速源地址（https:// 开头）', info: buildInfo() };
+    }
     const changed = Object.keys(validated.value).filter((k) => next[k] !== prev[k]);
     if (!changed.length) return { ok: true, message: '', info: buildInfo() };
 
@@ -1605,8 +1642,11 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       parts.push('生成采样参数已更新（下次提问立即生效，无需重启）');
     }
     if (changed.includes('systemPrompt')) parts.push('系统提示词已更新（新会话或下次提问生效）');
-    if (['autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].some((k) => changed.includes(k))) {
-      parts.push('设置已保存');
+    if (['autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'netProxy', 'hfToken'].some((k) => changed.includes(k))) {
+      parts.push('模型下载与网络设置已保存');
+    }
+    if (['engineDownloadSource', 'engineCustomSource'].some((k) => changed.includes(k))) {
+      parts.push('引擎下载源设置已保存（下次下载生效）');
     }
     if (!parts.length) parts.push('设置已保存');
     let message = parts.join(' · ');

@@ -658,7 +658,7 @@
           <button class="set-nav-item" type="button" data-set="engine" role="tab" aria-selected="false" id="setNavEngine">引擎更新<span class="set-nav-dot" id="engineNavDot" hidden title="发现新版本"></span></button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.7.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.8.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -785,11 +785,27 @@
           </section>
 
           <section class="set-section" data-set="network" hidden>
-            <h3 class="set-title">Hugging Face 下载与网络</h3>
-            <p class="field-tip net-intro">默认「自动优选」会优先走国内镜像 hf-mirror.com，通常无需特殊网络即可搜索和下载模型；接口偶发 429 限流时会自动换线路重试。</p>
+            <h3 class="set-title">网络与下载</h3>
+            <p class="field-tip net-intro">这里的 HTTP 代理对模型检索/下载与引擎更新检查/下载同时生效；引擎包下载源可单独配置。无论使用哪个下载源，引擎包都会强制校验 GitHub 官方 SHA256。</p>
             <div class="field">
               <div class="field-head">
-                <label class="field-label" for="selectHfRoute">下载线路</label>
+                <label class="field-label" for="selectEngineSource">引擎包下载源</label>
+              </div>
+              <select class="select" id="selectEngineSource">
+                <option value="official">GitHub 官方直连（默认）</option>
+                <option value="custom">自定义加速源（优先加速源，失败自动回退官方）</option>
+              </select>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputEngineCustomSource">自定义加速源地址</label>
+              </div>
+              <input class="input input-wide mono" id="inputEngineCustomSource" type="text" placeholder="例如 https://gh-proxy.com（仅示例，不默认启用）" spellcheck="false" autocomplete="off" />
+              <div class="field-tip">前缀方式：加速源地址 + 原始 GitHub 下载地址，也支持 <span class="mono">{url}</span> 占位符；仅允许 <span class="mono">https://</span>（本机调试允许 http://127.0.0.1 或 localhost）。加速源只负责传输字节，下载完成后仍用 GitHub 官方摘要校验，不一致会立即丢弃并回退官方源。</div>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="selectHfRoute">模型下载线路（Hugging Face）</label>
               </div>
               <select class="select" id="selectHfRoute">
                 <option value="auto">自动优选（推荐：镜像优先，失败自动回退官方）</option>
@@ -806,10 +822,10 @@
             </div>
             <div class="field">
               <div class="field-head">
-                <label class="field-label" for="inputHfProxy">HTTP 代理（可选）</label>
+                <label class="field-label" for="inputHfProxy">HTTP 代理（可选，模型下载与引擎更新共用）</label>
               </div>
               <input class="input input-wide mono" id="inputHfProxy" type="text" placeholder="例如 http://127.0.0.1:7890（如果你自己有代理软件可填）" spellcheck="false" autocomplete="off" />
-              <div class="field-tip">填写后，模型检索、预检与文件下载都会通过该代理发出；留空为直连。</div>
+              <div class="field-tip">填写后，模型检索、预检与文件下载，以及引擎更新检查与引擎包下载都会通过该代理发出；留空为直连（不自动读取系统代理）。</div>
             </div>
             <div class="field">
               <div class="field-head">
@@ -839,7 +855,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.7.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.8.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
@@ -856,6 +872,11 @@
                 <span class="eng-check-hint" id="engineCheckHint"></span>
                 <button class="btn btn-mini" id="btnEngineCheck" type="button">检查更新</button>
               </div>
+            </div>
+
+            <div class="eng-net-row">
+              <span class="eng-net-summary" id="engineNetSummary">下载源：GitHub 官方直连 · 代理：直连</span>
+              <button class="link-btn" id="btnEngineGoNet" type="button">下载源与代理设置</button>
             </div>
 
             <div class="eng-card eng-current">

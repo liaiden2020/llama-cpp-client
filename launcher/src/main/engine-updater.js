@@ -31,6 +31,19 @@ const MAX_ZIP_BYTES = 512 * 1024 * 1024;
 const MAX_JSON_BYTES = 8 * 1024 * 1024; // 响应体上限（压缩后 8MB / 解压后 16MB）
 const MAX_JSON_DECODED_BYTES = 16 * 1024 * 1024;
 const REQUIRED_FILES = ['llama.exe', 'llama-server.exe'];
+// v3.8 下载器默认阈值（可被 deps.downloadTuning 覆盖，用于隔离测试）
+const DEFAULT_DOWNLOAD_TUNING = {
+  connectTimeoutMs: 30000,
+  stallTimeoutMs: 20000,
+  lowSpeedWindowMs: 12000,
+  // 官方直连基线 13–19 KB/s：20 KB/s 可在 12 秒窗口识别慢线并触发回退/提示；
+  // 自定义加速源实测会波动到 20–60 KB/s，单独放宽到 8 KB/s，避免接近完成时被误判低速而丢弃进度
+  lowSpeedMinBps: 20 * 1024,
+  customLowSpeedMinBps: 8 * 1024,
+  connectTimeoutMs: 30000,
+  maxAttempts: 3,
+  retryBackoffMs: [1000, 2500]
+};
 
 const isEngineFile = (name) => /\.(exe|dll)$/i.test(name) || name === 'LICENSE-LLVM-OpenMP';
 
@@ -46,6 +59,60 @@ function fmtBytes(n) {
   if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB`;
   if (v >= 1024) return `${Math.round(v / 1024)} KB`;
   return `${v} B`;
+}
+
+function fmtSpeed(bps) {
+  const v = Number(bps) || 0;
+  if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB/s`;
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB/s`;
+  return `${Math.round(v)} B/s`;
+}
+
+/** 下载重试分类：只有网络类/临时服务端错误才自动重试，摘要不符与 4xx 明确拒绝不重试 */
+function isRetryableDownloadError(e) {
+  const code = String((e && e.code) || '');
+  if (['LOW_SPEED', 'DOWNLOAD_STALLED', 'DOWNLOAD_ABORTED', 'DOWNLOAD_INCOMPLETE', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'EPIPE', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ERR_STREAM_PREMATURE_CLOSE', 'RATE_LIMITED'].includes(code)) return true;
+  const status = Number(e && e.status) || 0;
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
+function isLocalHostname(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return h === 'localhost' || h === '::1' || h === '0.0.0.0' || /^127(?:\.\d{1,3}){3}$/.test(h);
+}
+
+/** 校验并规范化自定义加速源前缀：仅允许 https（本机调试允许 http://localhost / 127.x） */
+function normalizeCustomSource(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (!/^https?:\/\/[^\s]+$/i.test(s)) return '';
+  let u;
+  try {
+    u = new URL(s.includes('{url}') ? s.replace('{url}', 'placeholder') : s);
+  } catch {
+    return '';
+  }
+  if (u.password) return '';
+  if (u.protocol === 'http:' && !isLocalHostname(u.hostname)) return '';
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+  return s.replace(/\/+$/, '');
+}
+
+function buildMirrorUrl(prefix, officialUrl) {
+  const p = normalizeCustomSource(prefix);
+  const official = String(officialUrl || '');
+  const officialOk = /^https:\/\//i.test(official) || (() => {
+    // 仅测试/本机调试：允许 http://127.x / localhost 的“官方地址”以便隔离 Mock 验证加速源逻辑
+    try {
+      const u = new URL(official);
+      return u.protocol === 'http:' && isLocalHostname(u.hostname);
+    } catch {
+      return false;
+    }
+  })();
+  if (!p || !officialOk) return '';
+  if (p.includes('{url}')) return p.replace('{url}', officialUrl);
+  return `${p}/${officialUrl}`;
 }
 
 function mapNetError(e) {
@@ -238,11 +305,15 @@ async function openResponse(urlStr, opts = {}, maxHops = 5) {
 
 function httpStatusError(status, bodyText, what) {
   const body = String(bodyText || '');
-  if (status === 403 && /rate limit/i.test(body)) return codedError('RATE_LIMITED', `${what}失败：GitHub 接口触发限流（HTTP 403），请稍后再试`);
-  if (status === 404) return codedError('NOT_FOUND', `${what}失败：资源不存在（HTTP 404）`);
-  if (status === 403) return codedError('FORBIDDEN', `${what}失败：GitHub 拒绝访问（HTTP 403）`);
-  if (status >= 500) return codedError('UPSTREAM', `${what}失败：GitHub 服务异常（HTTP ${status}）`);
-  return codedError('HTTP_ERROR', `${what}失败（HTTP ${status}）`);
+  let err;
+  if (status === 403 && /rate limit/i.test(body)) err = codedError('RATE_LIMITED', `${what}失败：GitHub 接口触发限流（HTTP 403），请稍后再试`);
+  else if (status === 429) err = codedError('RATE_LIMITED', `${what}失败：请求过于频繁（HTTP 429），请稍后再试`);
+  else if (status === 404) err = codedError('NOT_FOUND', `${what}失败：资源不存在（HTTP 404）`);
+  else if (status === 403) err = codedError('FORBIDDEN', `${what}失败：GitHub 拒绝访问（HTTP 403）`);
+  else if (status >= 500) err = codedError('UPSTREAM', `${what}失败：服务端异常（HTTP ${status}）`);
+  else err = codedError('HTTP_ERROR', `${what}失败（HTTP ${status}）`);
+  err.status = status;
+  return err;
 }
 
 async function fetchJson(url, opts = {}) {
@@ -407,6 +478,7 @@ function createEngineUpdater(deps) {
   const cacheDir = path.join(userDataDir, 'engine-cache');
   const backupsDir = path.join(userDataDir, 'engine-backups');
   const stateFile = path.join(userDataDir, 'engine-state.json');
+  const tuning = Object.assign({}, DEFAULT_DOWNLOAD_TUNING, deps.downloadTuning || {});
 
   let busy = false;
   let stage = 'idle'; // idle | checking | upgrading | rolling-back
@@ -431,13 +503,34 @@ function createEngineUpdater(deps) {
     return String(deps.ghApiBase || process.env.LLAMA_LAUNCHER_GH_API || DEFAULT_API_BASE).replace(/\/+$/, '');
   }
 
-  function proxyUrl() {
+  function getSettingsSafe() {
     try {
-      const s = deps.getSettings ? deps.getSettings() || {} : {};
-      return s.hfProxy || '';
+      return (deps.getSettings && deps.getSettings()) || {};
     } catch {
-      return '';
+      return {};
     }
+  }
+
+  function proxyUrl() {
+    const s = getSettingsSafe();
+    // v3.8：统一使用 netProxy；旧配置只有 hfProxy 时自动兼容
+    if (s.netProxy !== undefined && s.netProxy !== null) return String(s.netProxy || '').trim();
+    return String(s.hfProxy || '').trim();
+  }
+
+  function downloadSources(asset) {
+    const s = getSettingsSafe();
+    const mode = s.engineDownloadSource === 'custom' ? 'custom' : 'official';
+    const out = [];
+    if (mode === 'custom') {
+      const prefix = normalizeCustomSource(s.engineCustomSource);
+      if (prefix) {
+        const u = buildMirrorUrl(prefix, asset.url);
+        if (u && u !== asset.url) out.push({ id: 'custom', label: '自定义加速源', url: u });
+      }
+    }
+    out.push({ id: 'official', label: 'GitHub 官方', url: asset.url });
+    return out;
   }
 
   function loadPersisted() {
@@ -687,6 +780,13 @@ function createEngineUpdater(deps) {
 
   async function downloadAsset(asset, partPath, opts) {
     fs.mkdirSync(path.dirname(partPath), { recursive: true });
+    const tune = Object.assign({}, tuning, opts.tuning || {});
+    const connectTimeoutMs = Number(tune.connectTimeoutMs) || 30000;
+    const stallTimeoutMs = Math.max(100, Number(tune.stallTimeoutMs) || 20000);
+    const lowSpeedWindowMs = Math.max(100, Number(tune.lowSpeedWindowMs) || 12000);
+    const lowSpeedMinBps = opts.sourceKind === 'custom'
+      ? Math.max(1, Number(tune.customLowSpeedMinBps) || 8 * 1024)
+      : Math.max(1, Number(tune.lowSpeedMinBps) || 20 * 1024);
     let offset = 0;
     try {
       offset = fs.statSync(partPath).size;
@@ -698,12 +798,12 @@ function createEngineUpdater(deps) {
       offset = 0;
     }
     if (asset.size && offset === asset.size) {
-      if (opts.onProgress) opts.onProgress({ received: offset, total: asset.size, percent: 100 });
+      if (opts.onProgress) opts.onProgress({ received: offset, total: asset.size, percent: 100, speedBps: 0 });
       return { bytes: offset, resumed: true };
     }
     const headers = { Accept: 'application/octet-stream' };
     if (offset > 0) headers.Range = `bytes=${offset}-`;
-    const { res } = await openResponse(asset.url, { headers, proxyUrl: opts.proxyUrl, timeoutMs: 30000 });
+    const { res } = await openResponse(asset.url, { headers, proxyUrl: opts.proxyUrl, timeoutMs: connectTimeoutMs });
     const status = res.statusCode || 0;
     if (status === 416) {
       try {
@@ -741,11 +841,17 @@ function createEngineUpdater(deps) {
       let cancelling = false;
       let lastEmit = 0;
       let cancelTimer = null;
+      const dlStart = Date.now();
+      let lastDataAt = dlStart;
+      let winStartAt = dlStart;
+      let winStartBytes = received;
       const emitDl = (force) => {
         const now = Date.now();
         if (!force && now - lastEmit < 180) return;
         lastEmit = now;
-        if (opts.onProgress) opts.onProgress({ received, total, percent: total ? Math.min(100, Math.round((received / total) * 100)) : 0 });
+        const sec = Math.max(0.2, (now - dlStart) / 1000);
+        const speedBps = Math.max(0, Math.round((received - startOffset) / sec));
+        if (opts.onProgress) opts.onProgress({ received, total, percent: total ? Math.min(100, Math.round((received / total) * 100)) : 0, speedBps });
       };
       const stopTimer = () => {
         if (cancelTimer) {
@@ -768,7 +874,20 @@ function createEngineUpdater(deps) {
           } catch {
             /* 忽略 */
           }
-          reject(err);
+          // 等写流关闭后再 reject：Windows 上避免下一次续传立即打开同一 .part 文件发生冲突
+          let rejected = false;
+          const rejectNow = () => {
+            if (rejected) return;
+            rejected = true;
+            reject(err);
+          };
+          try {
+            stream.once('close', rejectNow);
+          } catch {
+            rejectNow();
+          }
+          const fallback = setTimeout(rejectNow, 200);
+          if (fallback.unref) fallback.unref();
         } else {
           resolve(val);
         }
@@ -807,6 +926,7 @@ function createEngineUpdater(deps) {
           cancelNow();
           return;
         }
+        lastDataAt = Date.now();
         received += chunk.length;
         emitDl(false);
       };
@@ -841,8 +961,32 @@ function createEngineUpdater(deps) {
         done(null, { bytes: received, resumed: append });
       });
       cancelTimer = setInterval(() => {
-        if (opts.isCancelled && opts.isCancelled()) cancelNow();
-      }, 200);
+        if (settled) return;
+        if (opts.isCancelled && opts.isCancelled()) {
+          cancelNow();
+          return;
+        }
+        if (cancelling) return;
+        const now = Date.now();
+        // 停滞检测：无论连接保持多久，只要长时间没有新数据就释放 UI 并保留进度
+        if (now - lastDataAt >= stallTimeoutMs) {
+          done(codedError('DOWNLOAD_STALLED', `下载停滞：${Math.round(stallTimeoutMs / 1000)} 秒没有收到新数据（已保留 ${fmtBytes(received)}，可重试续传）`));
+          return;
+        }
+        // 持续低速检测：滑动窗口内平均速度低于阈值即中止，避免慢速连接无限挂起
+        const winElapsed = now - winStartAt;
+        if (winElapsed >= lowSpeedWindowMs) {
+          const delta = received - winStartBytes;
+          const bps = delta / (winElapsed / 1000);
+          if (bps < lowSpeedMinBps) {
+            const shownKbps = (Math.floor((bps / 1024) * 10) / 10).toFixed(1);
+            done(codedError('LOW_SPEED', `下载速度过低：最近 ${(lowSpeedWindowMs / 1000).toFixed(1)} 秒平均 ${shownKbps} KB/s，低于 ${fmtSpeed(lowSpeedMinBps)} 最低要求（已保留 ${fmtBytes(received)}，可重试续传）`));
+            return;
+          }
+          winStartAt = now;
+          winStartBytes = received;
+        }
+      }, 250);
       res.pipe(stream);
       emitDl(true);
     });
@@ -1125,6 +1269,152 @@ function createEngineUpdater(deps) {
     }
   }
 
+  function sleepCancelable(ms, isCancelled) {
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      const timer = setInterval(() => {
+        if ((isCancelled && isCancelled()) || Date.now() - t0 >= ms) {
+          clearInterval(timer);
+          resolve();
+        }
+      }, 80);
+    });
+  }
+
+  /**
+   * v3.8 在线下载：按设置生成下载源顺序（自定义加速源优先 → 官方兜底），
+   * 每个来源内对可重试错误自动退避重试并续传 .part；任何来源完成后都强制用 GitHub 官方 SHA256 校验。
+   */
+  async function downloadAndVerifyAsset(asset, ctx, bumpPercent) {
+    const settings = getSettingsSafe();
+    const sources = downloadSources(asset);
+    if (settings.engineDownloadSource === 'custom' && !normalizeCustomSource(settings.engineCustomSource)) {
+      log('[引擎更新] 自定义加速源地址无效或未配置，已回退 GitHub 官方直连', 'warn');
+    }
+    const maxAttempts = Math.max(1, Number(tuning.maxAttempts) || 1);
+    const backoffs = Array.isArray(tuning.retryBackoffMs) && tuning.retryBackoffMs.length ? tuning.retryBackoffMs : [1000];
+    log(`[引擎更新] 下载源顺序：${sources.map((x) => x.label).join(' → ')}${proxyUrl() ? '（已配置代理）' : '（直连）'}`, 'sys');
+
+    let lastErr = null;
+    for (let si = 0; si < sources.length; si++) {
+      const src = sources[si];
+      const partPath = src.id === 'official' ? `${ctx.finalZip}.part` : `${ctx.finalZip}.${src.id}.part`;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        if (cancelRequested) throw codedError('CANCELLED', '已取消下载');
+        const existingBytes = (() => {
+          try {
+            return fs.statSync(partPath).size;
+          } catch {
+            return 0;
+          }
+        })();
+        emitProgress({
+          phase: 'downloading',
+          label: attempt === 1 ? `正在通过${src.label}下载引擎包 ${asset.tag}…` : `${src.label}下载异常，正在第 ${attempt}/${maxAttempts} 次重试…`,
+          percent: bumpPercent(2),
+          received: existingBytes,
+          total: Number(asset.size) || 0,
+          detail: existingBytes ? `从 ${fmtBytes(existingBytes)} 处续传` : '',
+          speedBps: 0,
+          source: src.id,
+          sourceLabel: src.label,
+          attempt,
+          maxAttempts
+        });
+        try {
+          const dl = await downloadAsset(Object.assign({}, asset, { url: src.url }), partPath, {
+            proxyUrl: proxyUrl(),
+            tuning,
+            sourceKind: src.id === 'custom' ? 'custom' : 'official',
+            isCancelled: () => cancelRequested,
+            onProgress: (p) => {
+              const ratio = p.total ? Math.min(1, p.received / p.total) : 0;
+              emitProgress({
+                phase: 'downloading',
+                label: `正在通过${src.label}下载引擎包 ${asset.tag}…`,
+                percent: bumpPercent(Math.round(2 + ratio * 54)),
+                received: p.received,
+                total: p.total || Number(asset.size) || 0,
+                detail: p.total ? `${fmtBytes(p.received)} / ${fmtBytes(p.total)}` : fmtBytes(p.received),
+                speedBps: p.speedBps || 0,
+                source: src.id,
+                sourceLabel: src.label,
+                attempt,
+                maxAttempts
+              });
+            }
+          });
+          if (dl.cancelled) throw codedError('CANCELLED', '已取消下载');
+          emitProgress({ phase: 'verifying', label: `正在校验 ${src.label} 下载文件的 SHA256…`, percent: bumpPercent(58), sourceLabel: src.label });
+          const digest = await sha256File(partPath);
+          if (digest !== asset.digest) {
+            fs.rmSync(partPath, { force: true });
+            throw codedError(
+              'DIGEST_MISMATCH',
+              `SHA256 校验失败：${src.label} 下载文件（${digest.slice(0, 12)}…）与 GitHub 官方摘要（${asset.digest.slice(0, 12)}…）不一致，已丢弃该来源文件`
+            );
+          }
+          ctx.zipSha256 = digest;
+          ctx.partPath = partPath;
+          return partPath;
+        } catch (e) {
+          if (e && e.code === 'CANCELLED') throw e;
+          lastErr = e || new Error('下载失败');
+          const retryable = isRetryableDownloadError(lastErr);
+          log(`[引擎更新] ${src.label}下载失败（第 ${attempt}/${maxAttempts} 次）：${lastErr.message || lastErr}`, 'warn');
+          if (lastErr.code === 'DIGEST_MISMATCH') {
+            log(`[引擎更新] ${src.label}文件与官方摘要不一致，已丢弃该来源文件${si < sources.length - 1 ? '，将切换下一个下载源' : ''}`, 'warn');
+            break;
+          }
+          if (!retryable || attempt >= maxAttempts) break;
+          const waitMs = Math.max(0, Number(backoffs[Math.min(attempt - 1, backoffs.length - 1)]) || 1000);
+          emitProgress({
+            phase: 'downloading',
+            label: `${src.label}下载异常，${(waitMs / 1000).toFixed(1)} 秒后自动重试（第 ${attempt + 1}/${maxAttempts} 次）…`,
+            percent: bumpPercent(2),
+            received: existingBytes,
+            total: Number(asset.size) || 0,
+            detail: lastErr.message || '',
+            speedBps: 0,
+            source: src.id,
+            sourceLabel: src.label,
+            attempt: attempt + 1,
+            maxAttempts
+          });
+          await sleepCancelable(waitMs, () => cancelRequested);
+        }
+      }
+      if (si < sources.length - 1) {
+        const nextSrc = sources[si + 1];
+        const reason = lastErr && lastErr.message ? lastErr.message : '下载失败';
+        log(`[引擎更新] ${src.label}未能完成下载，自动切换到${nextSrc.label}：${reason}`, 'warn');
+        emitProgress({
+          phase: 'downloading',
+          label: `${src.label}不可用，正在切换到${nextSrc.label}…`,
+          percent: bumpPercent(2),
+          received: 0,
+          total: Number(asset.size) || 0,
+          detail: reason,
+          speedBps: 0,
+          source: nextSrc.id,
+          sourceLabel: nextSrc.label,
+          attempt: 1,
+          maxAttempts
+        });
+        await sleepCancelable(400, () => cancelRequested);
+        if (cancelRequested) throw codedError('CANCELLED', '已取消下载');
+      }
+    }
+    const err = lastErr || codedError('DOWNLOAD_FAILED', '下载失败');
+    const tips = {
+      LOW_SPEED: '可点击「一键升级」重试、在「网络与下载」配置加速源，或手动导入 zip',
+      DOWNLOAD_STALLED: '可点击「一键升级」重试（将续传已下载部分），或手动导入 zip'
+    };
+    const tip = tips[err.code] ? `；${tips[err.code]}` : '';
+    const suffix = sources.length > 1 ? '（已尝试所有下载源）' : '';
+    throw codedError(err.code || 'DOWNLOAD_FAILED', `${err.message || '下载失败'}${suffix}${tip}`);
+  }
+
   // ------------------------------------------------------------------
   // 升级主流程
   // ------------------------------------------------------------------
@@ -1183,6 +1473,7 @@ function createEngineUpdater(deps) {
         ctx.zipSha256 = digest;
       } else {
         ctx.finalZip = path.join(cacheDir, asset.name || `llama-${asset.tag}-bin-win-vulkan-x64.zip`);
+        const cacheZipName = path.basename(ctx.finalZip);
         ctx.partPath = `${ctx.finalZip}.part`;
         let cachedOk = false;
         if (fs.existsSync(ctx.finalZip)) {
@@ -1191,38 +1482,24 @@ function createEngineUpdater(deps) {
           if (!cachedOk) fs.rmSync(ctx.finalZip, { force: true });
         }
         if (!cachedOk) {
-          emitProgress({ phase: 'downloading', label: `正在下载引擎包 ${asset.tag}…`, percent: nextPercent(2), received: 0, total: Number(asset.size) || 0 });
-          const dl = await downloadAsset(asset, ctx.partPath, {
-            proxyUrl: proxyUrl(),
-            isCancelled: () => cancelRequested,
-            onProgress: (p) => {
-              const ratio = p.total ? Math.min(1, p.received / p.total) : 0;
-              emitProgress({
-                phase: 'downloading',
-                label: `正在下载引擎包 ${asset.tag}…`,
-                percent: nextPercent(Math.round(2 + ratio * 54)),
-                received: p.received,
-                total: p.total || Number(asset.size) || 0,
-                detail: p.total ? `${fmtBytes(p.received)} / ${fmtBytes(p.total)}` : fmtBytes(p.received)
-              });
-            }
-          });
-          if (dl.cancelled) throw codedError('CANCELLED', '已取消下载');
-          emitProgress({ phase: 'verifying', label: '正在校验 SHA256…', percent: nextPercent(58) });
-          const digest = await sha256File(ctx.partPath);
-          if (digest !== asset.digest) {
-            fs.rmSync(ctx.partPath, { force: true });
-            throw codedError(
-              'DIGEST_MISMATCH',
-              `SHA256 校验失败：下载文件（${digest.slice(0, 12)}…）与发布摘要（${asset.digest.slice(0, 12)}…）不一致，已丢弃损坏文件`
-            );
-          }
+          // 下载 + 重试/换源 + 官方 SHA256 校验（见 downloadAndVerifyAsset）
+          const usedPart = await downloadAndVerifyAsset(asset, ctx, nextPercent);
           try {
             fs.rmSync(ctx.finalZip, { force: true });
-            fs.renameSync(ctx.partPath, ctx.finalZip);
-          } catch {
-            ctx.finalZip = ctx.partPath;
+            fs.renameSync(usedPart, ctx.finalZip);
             ctx.partPath = '';
+          } catch {
+            ctx.finalZip = usedPart;
+            ctx.partPath = '';
+          }
+          // 成功后清理其它来源残留的 .part（失败的来源不污染下次续传）
+          try {
+            for (const name of fs.readdirSync(cacheDir)) {
+              if (name === cacheZipName || name === path.basename(usedPart)) continue;
+              if (name.startsWith(cacheZipName + '.') && name.endsWith('.part')) fs.rmSync(path.join(cacheDir, name), { force: true });
+            }
+          } catch {
+            /* 忽略清理失败 */
           }
           zipPath = ctx.finalZip;
         } else {
@@ -1595,5 +1872,9 @@ module.exports = {
   parseBuild,
   cleanReleaseNotes,
   isEngineFile,
+  normalizeCustomSource,
+  buildMirrorUrl,
+  isRetryableDownloadError,
+  DEFAULT_DOWNLOAD_TUNING,
   MAX_BACKUPS
 };

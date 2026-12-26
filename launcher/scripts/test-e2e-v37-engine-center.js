@@ -725,7 +725,7 @@ async function main() {
       await h1.click('#btnEngineCheck');
       await h1.cdp.waitFor(`(() => { const m = document.getElementById('engineLatestMeta').textContent || ''; return m.includes(${JSON.stringify(mock.slowDigest.slice(0, 12))}) && !document.getElementById('btnEngineCheck').disabled; })()`, { timeout: 15000, label: '慢速资产检查完成' });
       await h1.click('#btnEngineUpgrade');
-      await h1.cdp.waitFor(`(() => { const w = document.getElementById('engineProgressWrap'); return w && !w.hidden && (document.getElementById('engineProgressLabel').textContent || '').includes('正在下载') && !document.getElementById('btnEngineCancel').hidden && !document.getElementById('btnEngineCancel').disabled; })()`, { timeout: 15000, label: '进入下载并可取消' });
+      await h1.cdp.waitFor(`(() => { const w = document.getElementById('engineProgressWrap'); return w && !w.hidden && (document.getElementById('engineProgressLabel').textContent || '').includes('下载引擎包') && !document.getElementById('btnEngineCancel').hidden && !document.getElementById('btnEngineCancel').disabled; })()`, { timeout: 15000, label: '进入下载并可取消' });
       await sleep(500);
       const mid = await h1.snap();
       assert(mid.cancelShown === true && mid.cancelDisabled === false, `下载阶段取消按钮不可用: ${JSON.stringify({ shown: mid.cancelShown, disabled: mid.cancelDisabled, label: mid.progressLabel })}`);

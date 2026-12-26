@@ -246,6 +246,8 @@
     selectHfRoute: $('selectHfRoute'),
     inputHfMirror: $('inputHfMirror'),
     inputHfProxy: $('inputHfProxy'),
+    selectEngineSource: $('selectEngineSource'),
+    inputEngineCustomSource: $('inputEngineCustomSource'),
     inputHfToken: $('inputHfToken'),
     btnHfNetSave: $('btnHfNetSave'),
     btnHfNetTest: $('btnHfNetTest'),
@@ -325,6 +327,8 @@
     // 引擎更新中心（v3.7）
     setNavEngine: $('setNavEngine'),
     engineNavDot: $('engineNavDot'),
+    engineNetSummary: $('engineNetSummary'),
+    btnEngineGoNet: $('btnEngineGoNet'),
     btnEngineCheck: $('btnEngineCheck'),
     engineCheckHint: $('engineCheckHint'),
     engineCurrentTag: $('engineCurrentTag'),
@@ -5856,15 +5860,21 @@
     const s = (info && info.settings) || {};
     if (els.selectHfRoute) els.selectHfRoute.value = s.hfRoute || 'auto';
     if (els.inputHfMirror) els.inputHfMirror.value = s.hfCustomMirror || '';
-    if (els.inputHfProxy) els.inputHfProxy.value = s.hfProxy || '';
+    if (els.inputHfProxy) els.inputHfProxy.value = s.netProxy || s.hfProxy || '';
+    if (els.selectEngineSource) els.selectEngineSource.value = s.engineDownloadSource || 'official';
+    if (els.inputEngineCustomSource) els.inputEngineCustomSource.value = s.engineCustomSource || '';
     if (els.inputHfToken) els.inputHfToken.value = s.hfToken || '';
   }
 
   async function saveHfSettingsAndTest() {
+    const proxyVal = els.inputHfProxy ? els.inputHfProxy.value.trim() : '';
     const payload = {
       hfRoute: els.selectHfRoute ? els.selectHfRoute.value : 'auto',
       hfCustomMirror: els.inputHfMirror ? els.inputHfMirror.value.trim() : '',
-      hfProxy: els.inputHfProxy ? els.inputHfProxy.value.trim() : '',
+      hfProxy: proxyVal,
+      netProxy: proxyVal,
+      engineDownloadSource: els.selectEngineSource ? els.selectEngineSource.value : 'official',
+      engineCustomSource: els.inputEngineCustomSource ? els.inputEngineCustomSource.value.trim() : '',
       hfToken: els.inputHfToken ? els.inputHfToken.value.trim() : ''
     };
     try {
@@ -7645,10 +7655,12 @@
     if (service.status !== 'running') applyOfflineModelFallback();
     const n = Array.isArray(m.groups) && m.groups.length ? m.groups.length : m.files.length;
 
-    // HF 网络设置（避免覆盖正在编辑的字段）
+    // 网络与下载设置（避免覆盖正在编辑的字段）
     if (els.selectHfRoute && document.activeElement !== els.selectHfRoute) els.selectHfRoute.value = s.hfRoute || 'auto';
     if (els.inputHfMirror && document.activeElement !== els.inputHfMirror) els.inputHfMirror.value = s.hfCustomMirror || '';
-    if (els.inputHfProxy && document.activeElement !== els.inputHfProxy) els.inputHfProxy.value = s.hfProxy || '';
+    if (els.inputHfProxy && document.activeElement !== els.inputHfProxy) els.inputHfProxy.value = s.netProxy || s.hfProxy || '';
+    if (els.selectEngineSource && document.activeElement !== els.selectEngineSource) els.selectEngineSource.value = s.engineDownloadSource || 'official';
+    if (els.inputEngineCustomSource && document.activeElement !== els.inputEngineCustomSource) els.inputEngineCustomSource.value = s.engineCustomSource || '';
     if (els.inputHfToken && document.activeElement !== els.inputHfToken) els.inputHfToken.value = s.hfToken || '';
 
     // llama.exe
@@ -7732,6 +7744,14 @@
     return fmtBytes(Number(n) || 0);
   }
 
+  function fmtEngSpeed(bps) {
+    const v = Number(bps) || 0;
+    if (v <= 0) return '';
+    if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + ' MB/s';
+    if (v >= 1024) return (v / 1024).toFixed(1) + ' KB/s';
+    return Math.round(v) + ' B/s';
+  }
+
   function engineIsGenerating() {
     return !!(stream || toolRunning);
   }
@@ -7752,6 +7772,16 @@
     const local = st && st.local;
     const busy = !!(st && st.busy) || engineActionBusy;
     const prog = engineProgressState || (busy && st && st.progress) || null;
+
+    // 下载源 / 代理摘要（v3.8）
+    if (els.engineNetSummary) {
+      const s = (info && info.settings) || {};
+      const customOn = s.engineDownloadSource === 'custom' && !!s.engineCustomSource;
+      const srcText = customOn ? '自定义加速源（失败回退官方）' : 'GitHub 官方直连';
+      const proxyOn = !!String(s.netProxy || s.hfProxy || '').trim();
+      els.engineNetSummary.textContent = '下载源：' + srcText + ' · 代理：' + (proxyOn ? '已配置' : '直连');
+      els.engineNetSummary.title = customOn ? ('自定义加速源：' + s.engineCustomSource) : '官方直连（可在「网络与下载」中配置加速源或代理）';
+    }
 
     // 当前引擎卡
     if (local) {
@@ -7837,7 +7867,12 @@
       els.engineProgressPct.textContent = pct + '%';
       els.engineProgressFill.style.width = pct + '%';
       els.engineProgressWrap.classList.toggle('is-error', prog.phase === 'failed' || prog.phase === 'rolled-back' || prog.phase === 'rollback-failed');
-      els.engineProgressDetail.textContent = prog.detail || '';
+      const pd = [];
+      if (prog.sourceLabel) pd.push(prog.sourceLabel);
+      if (prog.attempt && prog.maxAttempts) pd.push('第 ' + prog.attempt + '/' + prog.maxAttempts + ' 次');
+      if (prog.detail) pd.push(prog.detail);
+      if (prog.speedBps) pd.push(fmtEngSpeed(prog.speedBps));
+      els.engineProgressDetail.textContent = pd.join(' · ');
     }
 
     // 结果横幅
@@ -8191,6 +8226,12 @@
   function bindEngineEvents() {
     if (!els.btnEngineCheck) return;
     els.btnEngineCheck.addEventListener('click', () => checkEngineUpdate(true));
+    if (els.btnEngineGoNet) {
+      els.btnEngineGoNet.addEventListener('click', () => {
+        openSettings(false);
+        setSettingsSection('network');
+      });
+    }
     els.btnEngineUpgrade.addEventListener('click', () => startEngineUpgrade());
     els.btnEngineCancel.addEventListener('click', () => cancelEngineAction());
     els.btnEngineCancelImport.addEventListener('click', () => cancelEngineAction());
