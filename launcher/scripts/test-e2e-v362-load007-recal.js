@@ -28,7 +28,7 @@ const QWEN4_TEMPLATE = `{%- set reasoning_effort = reasoning_effort | default(no
 
 const MODEL_NAMES = [
   'ErrWarmModel',   // 预热返回 HTTP 500
-  'HangWarmModel',  // 预热挂起 25s（客户端 20s 超时）
+  'HangWarmModel',  // 预热挂起 42s（v3.6.3 起客户端 30s 超时）
   'OtherModel',     // 对照组：正常预热
   'LoadStopModel',  // 加载阶段被停止
   'WarmStopModel',  // 预热阶段被停止
@@ -149,7 +149,7 @@ function startMockServer(port, state) {
             return;
           }
           if (rec.kind === 'hang') {
-            const hangMs = cfg.warmHangMs || 25000;
+            const hangMs = cfg.warmHangMs || 42000;
             setTimeout(() => {
               rec.respondedAt = Date.now();
               sendJson(200, { id: 'chatcmpl-warmup', object: 'chat.completion', model, choices: [{ index: 0, message: { role: 'assistant', content: '' }, finish_reason: 'length' }], timings: { prompt_n: 220, predicted_n: 1, predicted_per_second: 0 } });
@@ -308,7 +308,7 @@ class Harness {
       },
       cfg: {
         ErrWarmModel: { warm: 'http500', warmDelayMs: 260 },
-        HangWarmModel: { warm: 'hang', warmHangMs: 25000 },
+        HangWarmModel: { warm: 'hang', warmHangMs: 42000 },
         WarmStopModel: { warmDelayMs: 4000 },
         ConcModel: { warmDelayMs: 2500 },
         ShareModel: { loadDelayMs: 600, warmDelayMs: 3500 },

@@ -163,12 +163,13 @@ function startSkillServer() {
     });
 
     // ---------- 6. 挂起 15s 超时（实测等待） ----------
-    await check('S005-06 挂起 >15s：AbortController 15 秒中止并返回中文前缀错误，无新增', async () => {
+    await check('S005-06 挂起 >15s：AbortController 15 秒中止并返回中文超时原因（v3.6.3 起不再出现英文 This operation was aborted），无新增', async () => {
       const t0 = Date.now();
       const r = await storeA.installFromUrl(`${base}/hang/SKILL.md`, { category: 'dev' });
       const elapsedMs = Date.now() - t0;
       assert.equal(r.ok, false);
-      assert.ok(String(r.error).startsWith('下载 SKILL.md 失败：'), r.error);
+      assert.equal(r.error, '下载 SKILL.md 失败：下载超时（15 秒未响应），请检查网络或链接后重试');
+      assert(!/aborted|This operation/i.test(String(r.error)), `错误文案不应含英文原生原因: ${r.error}`);
       assert.ok(elapsedMs >= 14500 && elapsedMs <= 18500, `耗时异常 ${elapsedMs}ms`);
       assert.equal(fs.existsSync(A.storeFile), false);
       assert.equal(storeA.listSkills().importedCount, 0);

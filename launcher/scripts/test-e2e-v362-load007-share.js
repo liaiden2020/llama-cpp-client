@@ -26,7 +26,7 @@ const QWEN4_TEMPLATE = `{%- set reasoning_effort = reasoning_effort | default(no
 
 const MODEL_NAMES = [
   'ErrWarmModel',   // 预热返回 HTTP 500
-  'HangWarmModel',  // 预热挂起 25s（客户端 20s 超时）
+  'HangWarmModel',  // 预热挂起 42s（v3.6.3 起客户端 30s 超时）
   'OtherModel',     // 对照组：正常预热
   'LoadStopModel',  // 加载阶段被停止
   'WarmStopModel',  // 预热阶段被停止
@@ -306,7 +306,7 @@ class Harness {
       },
       cfg: {
         ErrWarmModel: { warm: 'http500', warmDelayMs: 260 },
-        HangWarmModel: { warm: 'hang', warmHangMs: 25000 },
+        HangWarmModel: { warm: 'hang', warmHangMs: 42000 },
         WarmStopModel: { warmDelayMs: 4000 },
         ConcModel: { warmDelayMs: 2500 },
         ShareModel: { loadDelayMs: 600, warmDelayMs: 3500 },
@@ -563,7 +563,7 @@ async function run() {
     await sleep(250);
 
     // ============================================================
-    // TC-LOAD-005 预热失败/20s 超时降级
+    // TC-LOAD-005 预热失败/30s 超时降级（v3.6.3：客户端预热超时上限由 20s 调为 30s，见 Q-LOAD-004）
     // ============================================================
     await h.check('L005-A1 场景A（预热 HTTP 500）：预热阶段出现→仍发出真实对话并得到回复、无错误无卡死', async () => {
       await newChatWithModel(h, 'ErrWarmModel', '预热返回 500 也要正常回答');
@@ -606,8 +606,8 @@ async function run() {
       return `ErrWarmModel 第二轮预热 +0；OtherModel 首轮预热 ${w3} 次，perf=${m3.perf}`;
     });
 
-    await h.check('L005-B1 场景B（预热挂起 25s，客户端 20s 超时）：阶段可见→约 20s 松开→真实对话与回复正常', async () => {
-      await newChatWithModel(h, 'HangWarmModel', '预热挂起超过 20 秒也要能回答');
+    await h.check('L005-B1 场景B（预热挂起 42s，客户端 30s 超时）：阶段可见→约 30s 松开→真实对话与回复正常', async () => {
+      await newChatWithModel(h, 'HangWarmModel', '预热挂起超过 30 秒也要能回答');
       const beforeChat = h.chats('HangWarmModel').length;
       const beforeWarm = h.warms('HangWarmModel').length;
       const tSend = Date.now();
@@ -617,7 +617,7 @@ async function run() {
       await sleep(1700);
       const detail = await h.cdp.eval(`document.querySelector('.msg-assistant.is-streaming .stream-load-hint')?.textContent || ''`);
       await h.cdp.shot(path.join(SHOTS, '02-load005b-hang-warmup-stage.png'));
-      await waitUntil(() => h.chats('HangWarmModel').length > beforeChat, 26000, 100, '20s 超时后真实对话请求发出');
+      await waitUntil(() => h.chats('HangWarmModel').length > beforeChat, 36000, 100, '30s 超时后真实对话请求发出');
       const w = h.warms('HangWarmModel')[beforeWarm];
       const tChat = h.chats('HangWarmModel')[beforeChat].at - w.at;
       await waitUntil(async () => !(await h.cdp.eval(isStreamingExpr)), 8000, 80, '挂起场景回复结束');
@@ -626,12 +626,12 @@ async function run() {
       h.obs.l005b = { stage, detail, clientAborted: w.clientAborted, abortedAfterMs: w.clientAborted ? w.closedAt - w.at : null, chatAfterWarmMs: tChat, perf: m.perf, modelAfter: m.model };
       await h.cdp.shot(path.join(SHOTS, '03-load005b-hang-reply.png'));
       assert(stage.includes('正在预热模型'), `应显示预热阶段: ${stage}`);
-      assert(detail.includes('已等待') && /约 3–10 秒/.test(detail), `预热阶段说明应含已等待秒数: ${detail}`);
+      assert(detail.includes('已等待') && /约 3–20 秒/.test(detail), `预热阶段说明应含已等待秒数与 3–20 秒估计: ${detail}`);
       assert(w && w.kind === 'hang', '应发出 1 次挂起预热请求');
       assert.equal(h.warms('HangWarmModel').length, beforeWarm + 1, '应只尝试预热 1 次');
-      assert(w.clientAborted, '客户端应在 20s 超时后主动断开挂起的预热连接');
-      assert(w.closedAt - w.at >= 19000 && w.closedAt - w.at <= 21500, `预热连接应在约 20s 断开，实际 ${w.closedAt - w.at}ms`);
-      assert(tChat >= 19000 && tChat <= 22500, `真实对话请求应在约 20s 后发出，实际 ${tChat}ms`);
+      assert(w.clientAborted, '客户端应在 30s 超时后主动断开挂起的预热连接');
+      assert(w.closedAt - w.at >= 29000 && w.closedAt - w.at <= 31500, `预热连接应在约 30s 断开，实际 ${w.closedAt - w.at}ms`);
+      assert(tChat >= 29000 && tChat <= 33000, `真实对话请求应在约 30s 后发出，实际 ${tChat}ms`);
       assert(m.text.includes('Mock v3.6 扩展回答'), `应显示真实回复: ${JSON.stringify(m.text)}`);
       assert(!m.error, `不应显示错误: ${m.error}`);
       assert(!m.wait && !m.streaming, '气泡不应停留在等待阶段');
@@ -639,10 +639,10 @@ async function run() {
       return `预热阶段可见(已等待 ${detail.match(/已等待 \d+s/)?.[0] || '?'})；预热连接 ${w.closedAt - w.at}ms 断开；真实请求于预热发出后 ${tChat}ms 发出；恢复回复；perf=${m.perf}`;
     });
 
-    // 注：本检查按 TC-LOAD-005 预期「性能元信息不出现虚假『预热 20s』」保持严格断言。
-    // 实测挂起预热在 20s 被客户端超时断开后仍写入 msg.warmMs≈20000，perf 会显示「预热 20.0s」；
+    // 注：本检查按 TC-LOAD-005 预期「性能元信息不出现虚假『预热 30s』」保持严格断言。
+    // 挂起预热在 30s 被客户端超时断开后不得写成真实预热耗时（warmMs=0 不计显示）；
     // 若该断言失败，属于产品行为与用例预期的差异（缺陷候选），不得通过放宽断言掩盖。
-    await h.check('L005-B2 场景B预期核对：性能元信息不应出现「预热 20s」；warmedModels 记录该模型（再发不重复预热）', async () => {
+    await h.check('L005-B2 场景B预期核对：性能元信息不应出现「预热 30s」；warmedModels 记录该模型（再发不重复预热）', async () => {
       const m = await h.cdp.eval(lastAssistantExpr());
       const p = parsePerf(m.perf);
       const warmBefore2 = h.warms('HangWarmModel').length;
@@ -653,7 +653,7 @@ async function run() {
       h.obs.l005b.second = { warmDelta: h.warms('HangWarmModel').length - warmBefore2, perf: m2.perf };
       assert(m2.text.includes('Mock v3.6 扩展回答') && !m2.error, `第二条消息应正常回复: ${JSON.stringify(m2)}`);
       assert.equal(h.warms('HangWarmModel').length, warmBefore2, '超时后 warmedModels 应已记录该模型，第二条消息不再预热');
-      assert(!p.hasWarm, `用例预期：性能元信息不出现虚假「预热 20s」，实际 perf=「${m.perf}」（warmMs=${p.warm}s）`);
+      assert(!p.hasWarm, `用例预期：性能元信息不出现虚假「预热 30s」，实际 perf=「${m.perf}」（warmMs=${p.warm}s）`);
       return `pref 含预热=${p.hasWarm}（warm=${p.warm}s）；第二轮预热 +0`;
     });
 

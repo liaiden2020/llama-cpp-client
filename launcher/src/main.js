@@ -291,6 +291,16 @@ const baseUrl = (port) => `http://${HOST}:${port}`;
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const stripAnsi = (s) => String(s).replace(ANSI_RE, '');
 
+// v3.6.3：mmap+mlock 内存不足时 llama.cpp（src/llama-mmap.cpp raw_lock/grow_to）会锁定失败并置 failed_already，自动退回普通 mmap，不中断服务。
+// 真实日志有三种形态：① 第 2 次 VirtualLock 仍失败 →「warning: failed to VirtualLock N-byte buffer …」；
+// ② 首次 VirtualLock 失败后调大工作集也失败 →「warning: SetProcessWorkingSetSize failed: …」（真机复现于内存被占用 16GB 时）；
+// ③「warning: GetProcessWorkingSetSize failed: …」。三者都表示 mlock 未生效，统一识别。
+// 每个服务进程只提示一次：补一条中文警告日志 + 通知渲染层弹一次提示（不打断对话）。
+const LOCK_FALLBACK_RE = /failed to VirtualLock|(?:Get|Set)ProcessWorkingSetSize failed/i;
+const LOCK_FALLBACK_HINT =
+  '⚠ 内存不足：模型未能全部锁定在物理内存（mmap+mlock 已自动回退为普通 mmap，服务不会中断），生成速度可能下降。建议关闭占用内存的大程序后重启服务，或在「运行参数 → 模型载入方式」临时改用「仅内存映射（mmap）」以消除该警告。';
+let lockFallbackNotified = false;
+
 function ensureLogFile() {
   if (logFile) return;
   try {
@@ -1072,12 +1082,21 @@ async function startServer() {
     return currentState();
   }
 
+  lockFallbackNotified = false;
   child = proc;
   setState({ pid: proc.pid });
   pushLog(`已创建进程 PID ${proc.pid}，等待服务就绪…`, 'sys');
 
-  attachLineReader(proc.stdout, (line) => pushLog(line, classifyLlamaLine(line)));
-  attachLineReader(proc.stderr, (line) => pushLog(line, classifyLlamaLine(line)));
+  const onLlamaLine = (line) => {
+    if (LOCK_FALLBACK_RE.test(line) && !lockFallbackNotified) {
+      lockFallbackNotified = true;
+      pushLog(LOCK_FALLBACK_HINT, 'warn');
+      if (win && !win.isDestroyed()) win.webContents.send('llama:lock-fallback', { time: Date.now(), text: LOCK_FALLBACK_HINT });
+    }
+    pushLog(line, classifyLlamaLine(line));
+  };
+  attachLineReader(proc.stdout, onLlamaLine);
+  attachLineReader(proc.stderr, onLlamaLine);
 
   proc.on('error', (err) => {
     pushLog(`进程错误：${err.message}`, 'error');
@@ -1533,22 +1552,34 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     settings = next;
     saveSettings();
 
+    // v3.6.3（Q-RP-001）：提示只列出本次实际发生变化的字段（changed），避免把未变更字段也写进 toast；
+    // 并补齐此前缺失的线程数 / 批处理线程数 / 批大小 / 物理批大小 / KV 缓存精度 / 历史思考保留文案。
     const parts = [];
-    if ('ctxSize' in validated.value) {
+    if (changed.includes('ctxSize')) {
       parts.push(settings.ctxSize > 0 ? `上下文长度已设为 ${settings.ctxSize}` : `上下文已设为跟随模型原生（当前生效 ${resolveEffectiveCtxSize()}）`);
     }
-    if ('parallelSlots' in validated.value) parts.push(`并发槽位已设为 ${settings.parallelSlots}`);
-    if ('gpuLayers' in validated.value) {
+    if (changed.includes('parallelSlots')) parts.push(`并发槽位已设为 ${settings.parallelSlots}`);
+    if (changed.includes('gpuLayers')) {
       const g = settings.gpuLayers;
       parts.push(g === 'auto' ? 'GPU 层数已设为：自动' : g === 'all' ? 'GPU 层数已设为：全部' : `GPU 层数已设为 ${g}`);
     }
-    if ('flashAttn' in validated.value) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
-    if ('loadMode' in validated.value) {
+    if (changed.includes('flashAttn')) parts.push(`Flash Attention 已设为 ${settings.flashAttn}`);
+    if (changed.includes('kvCacheType')) parts.push(`KV 缓存精度已设为 ${settings.kvCacheType}`);
+    if (changed.includes('loadMode')) {
       const lm = settings.loadMode;
       parts.push(lm === 'mmap+mlock' ? '模型载入方式已设为：锁定内存（mmap+mlock）' : lm === 'mmap' ? '模型载入方式已设为：仅内存映射（mmap）' : '模型载入方式已设为：自动（auto）');
     }
-    if ('temperature' in validated.value) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
-    if ('thinkingLevel' in validated.value) {
+    if (changed.includes('threads')) {
+      parts.push(settings.threads === -1 ? '生成线程数已设为：自动' : `生成线程数已设为 ${settings.threads}`);
+    }
+    if (changed.includes('threadsBatch')) {
+      parts.push(settings.threadsBatch === 0 ? '批处理线程数已设为：默认' : `批处理线程数已设为 ${settings.threadsBatch}`);
+    }
+    if (changed.includes('batchSize')) parts.push(`批大小已设为 ${settings.batchSize}`);
+    if (changed.includes('ubatchSize')) parts.push(`物理批大小已设为 ${settings.ubatchSize}`);
+    if (changed.includes('reasoningPreserve')) parts.push(settings.reasoningPreserve ? '历史思考保留已开启' : '历史思考保留已关闭');
+    if (changed.includes('temperature')) parts.push(`温度已设为 ${settings.temperature.toFixed(2)}`);
+    if (changed.includes('thinkingLevel')) {
       const lv = settings.thinkingLevel;
       const label = lv === 'auto' ? '跟随模板' : lv === 'off' ? '不思考' : lv === 'low' ? '低' : lv === 'medium' ? '中' : '高';
       parts.push(`全局默认思考强度已设为「${label}」（新会话生效，无需重启）`);
@@ -1556,10 +1587,12 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     if (['topP', 'topK', 'repeatPenalty', 'maxTokens'].some((k) => changed.includes(k))) {
       parts.push('生成采样参数已更新（下次提问立即生效，无需重启）');
     }
-    if (['systemPrompt', 'autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].some((k) => changed.includes(k))) {
+    if (changed.includes('systemPrompt')) parts.push('系统提示词已更新（新会话或下次提问生效）');
+    if (['autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'hfToken'].some((k) => changed.includes(k))) {
       parts.push('设置已保存');
     }
-    let message = parts.join(' · ') || '已保存';
+    if (!parts.length) parts.push('设置已保存');
+    let message = parts.join(' · ');
 
     if (serverChanged) {
       pushLog(

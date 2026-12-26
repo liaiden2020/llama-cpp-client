@@ -465,7 +465,10 @@
     els.toast.classList.toggle('is-error', !!isError);
     els.toast.classList.add('is-show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove('is-show'), 2600);
+    // v3.6.3：较长提示（如 mlock 回退建议、混合选择被拒原因）多停留一会儿，避免读不完
+    const len = String(message).length;
+    const dur = len > 48 ? Math.min(7000, 2600 + (len - 48) * 60) : 2600;
+    toastTimer = setTimeout(() => els.toast.classList.remove('is-show'), dur);
   }
 
   async function copyText(text) {
@@ -2877,10 +2880,14 @@
   }
 
   /**
-   * 质量中性预热：用同一 system prompt + 约 250 tokens 普通文本走一次 /v1/chat/completions（max_tokens=1 后丢弃）。
+   * 质量中性预热：用同一 system prompt + 约 250 tokens 普通文本走一次 /v1/chat/completions（max_tokens=1：采样 1 token 并丢弃，不进入对话）。
    * cache_prompt=true 让引擎复用系统提示的 KV 前缀（后续真实请求命中前缀缓存，首字更快）；
    * 不修改权重、采样、上下文或思考设置。同一模型本次会话只预热一次；多个入口共享同一个 in-flight Promise。
+   * v3.6.3（Q-LOAD-002）：对外口径统一为「采样 1 token 并丢弃，不进入对话」——真实模型可能仍采样出 1 个 token（如前缀「好的」），
+   * 但该响应不会写入会话或随后的对话请求体；v3.6.3（Q-LOAD-004）：超时上限 30 秒（真机 35B-A3B 预热实测 19.2 秒，留足余量）。
    */
+  const WARMUP_TIMEOUT_MS = 30000;
+
   function warmModel(base, modelId, signal, warmOpts) {
     if (warmedModels.has(modelId)) return Promise.resolve();
     let p = warmupInFlight.get(modelId);
@@ -2907,7 +2914,7 @@
         } catch {
           /* 忽略 */
         }
-      }, 20000);
+      }, WARMUP_TIMEOUT_MS);
       p = fetch(base + '/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Launcher-Warmup': '1' },
@@ -2983,7 +2990,7 @@
     startStreamWaitTicker();
     scheduleStreamRender();
     const warmRes = await warmModel(base, modelId, signal, warmOpts);
-    // BUG-LOAD-001：预热失败（含 20s 超时被中断）时不计入「预热耗时」，避免把等待超时显示成「预热 20.0s」
+    // BUG-LOAD-001：预热失败（含 30s 超时被中断）时不计入「预热耗时」，避免把等待超时显示成「预热 30.0s」
     msg.warmMs = warmRes && warmRes.ok ? Math.max(0, Math.round(performance.now() - warmT0)) : 0;
     msg.stage = '';
     msg.stageStartedAt = 0;
@@ -4295,14 +4302,15 @@
     if (stage !== 'loading' && stage !== 'warming') return null;
     const sec = msg.stageStartedAt ? Math.max(0, Math.round((Date.now() - msg.stageStartedAt) / 1000)) : 0;
     if (stage === 'loading') {
+      // v3.6.3（Q-LOAD-003）：经验区间按真机实测放宽上界（35B-A3B 冷加载实测 121.4 秒、预热 19.2 秒）
       return {
         title: '正在加载模型…',
-        detail: `已等待 ${sec}s · 首次冷加载约 45–100 秒（SSD 冷读），系统缓存较热时约 15–45 秒；加载完成后会自动预热一次再开始回答。加载期间运行游戏或大内存程序会明显拖慢速度。`
+        detail: `已等待 ${sec}s · 首次冷加载约 45–150 秒（SSD 冷读，视模型体积与硬盘速度而定），系统缓存较热时约 15–45 秒；加载完成后会自动预热一次再开始回答。加载期间运行游戏或大内存程序会明显拖慢速度。`
       };
     }
     return {
       title: '正在预热模型…',
-      detail: `模型已就绪，正在预热一次（约 3–10 秒，已等待 ${sec}s）… 预热只发送一次 max_tokens=1 的长文本请求并复用系统提示前缀，不改变模型、采样或上下文，可让首轮回复更快、tok/s 更稳定。`
+      detail: `模型已就绪，正在预热一次（约 3–20 秒，已等待 ${sec}s）… 预热只发送一次 max_tokens=1 的长文本请求（采样 1 个 token 并立即丢弃，不进入对话）并复用系统提示前缀，不改变模型、采样或上下文，可让首轮回复更快、tok/s 更稳定。`
     };
   }
 
@@ -4505,7 +4513,8 @@
     scheduleContextMeterUpdate(0);
   }
 
-  function addAttachmentFiles(files) {
+  function addAttachmentFiles(files, rejected) {
+    const rejectedList = Array.isArray(rejected) ? rejected.filter(Boolean).map(String) : [];
     let added = 0;
     let addedImages = 0;
     let skipped = 0;
@@ -4554,17 +4563,24 @@
     updateComposer();
     scheduleContextMeterUpdate(0);
     const visionState = addedImages ? modelVisionState(selectedModel) : null;
+    // v3.6.3（TC-CHAT-005 观察项②）：混合选择合法与非法文件时，把被拒文件与原因一并提示，不再静默丢弃
+    const rejectedNote = rejectedList.length
+      ? `；另有 ${rejectedList.length} 个未添加：${rejectedList.slice(0, 3).join('；')}${rejectedList.length > 3 ? ` 等 ${rejectedList.length} 个` : ''}`
+      : '';
+    const hasRejected = rejectedList.length > 0;
     if (addedImages && isToolAgent(chatAgent())) {
-      toast('当前技能是内置工具，不支持图片附件；请移除图片，或切换到通用助手等对话技能', true);
+      toast('当前技能是内置工具，不支持图片附件；请移除图片，或切换到通用助手等对话技能' + rejectedNote, true);
       return;
     }
     if (visionState === false) {
-      toast('当前模型未启用视觉输入（未加载 mmproj），请切换支持视觉的模型', true);
+      toast('当前模型未启用视觉输入（未加载 mmproj），请切换支持视觉的模型' + rejectedNote, true);
       return;
     }
-    if (tooMany) toast(`最多添加 ${MAX_ATTACHMENTS} 个附件`, true);
-    else if (added) toast(addedImages ? `已添加 ${added} 个附件（图片 ${addedImages} 张），发送时会随消息一起提交` : `已添加 ${added} 个附件，发送时会作为上下文一并提交`);
-    else if (skipped) toast('没有可添加的图片或文本文件', true);
+    if (tooMany) toast(`最多添加 ${MAX_ATTACHMENTS} 个附件${rejectedNote}`, true);
+    else if (added) {
+      const okText = addedImages ? `已添加 ${added} 个附件（图片 ${addedImages} 张），发送时会随消息一起提交` : `已添加 ${added} 个附件，发送时会作为上下文一并提交`;
+      toast(okText + rejectedNote, hasRejected);
+    } else if (skipped || hasRejected) toast('没有可添加的图片或文本文件' + rejectedNote, true);
   }
 
   async function pickAttachments() {
@@ -4584,8 +4600,9 @@
         return;
       }
       const list = Array.isArray(r.files) ? r.files : [];
+      const rejected = Array.isArray(r.errors) ? r.errors : [];
       if (!list.length) return;
-      addAttachmentFiles(list);
+      addAttachmentFiles(list, rejected);
     } catch (err) {
       toast(`添加失败：${(err && err.message) || err}`, true);
     }
@@ -4868,7 +4885,7 @@
       else {
         // 加载/预热不计入生成速度与首字延迟，统计只反映真实推理阶段。
         // BUG-LOAD-001：预热超时（warmMs=0 不计显示）时同样要在这里归零计时，
-        // 否则 20s 的等待会被算进「首字」。
+        // 否则 30s 的预热超时等待会被算进「首字」。
         meter = core.createSpeedMeter();
         startedAt = performance.now();
         stream.meter = meter;
@@ -8781,7 +8798,7 @@
     let body = '模型加载耗时主要取决于模型体积与硬盘读取速度；生成速度会受显存容量、内存余量与后台程序影响。';
     if (mfi && Number(mfi.size) > 0 && hw && Number(hw.ramTotalBytes) > 0 && Number(mfi.size) > Number(hw.ramTotalBytes) * 0.9) {
       body =
-        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重走内存映射（mmap）按需从硬盘读取，因此首次加载约 45–100 秒（SSD 冷读，系统缓存较热时约 15–45 秒），后台程序多、页缓存被挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。建议保持 Flash Attention on / 8 线程 / lazy auto 等默认参数，并把「模型载入方式」保持为「锁定内存（mmap+mlock）」：把映射的模型页锁在物理内存里不被换出，安静环境实测 24.7–25.9 tok/s；内存余量不足时 llama 会警告并自动退回普通 mmap，不会报错（代价是内存紧张时可能变慢）。聊天时关闭游戏或大内存程序。注意：本机实测 none / mlock 两种模式生成速度虽达 32+ tok/s，但输出退化为整屏斜杠，不可用，故不提供。';
+        '模型体积接近或超过物理内存：无法整块常驻显存，显存装不下的权重走内存映射（mmap）按需从硬盘读取，因此首次加载约 45–150 秒（SSD 冷读，视模型体积与硬盘速度而定，系统缓存较热时约 15–45 秒），后台程序多、页缓存被挤出后生成速度会明显下降（同一台机器实测可从 24+ 跌到 8–13 tok/s）。建议保持 Flash Attention on / 8 线程 / lazy auto 等默认参数，并把「模型载入方式」保持为「锁定内存（mmap+mlock）」：把映射的模型页锁在物理内存里不被换出，安静环境实测 24.7–25.9 tok/s；内存余量不足时 llama 会警告并自动退回普通 mmap，不会报错（代价是内存紧张时可能变慢）。聊天时关闭游戏或大内存程序。注意：本机实测 none / mlock 两种模式生成速度虽达 32+ tok/s，但输出退化为整屏斜杠，不可用，故不提供。';
     }
     el.hidden = false;
     el.textContent = `本机参考：${parts.join(' · ')}。${body}`;
@@ -9788,6 +9805,12 @@
     api.onState((s) => applyState(s));
     api.onLog((entry) => appendLog(entry));
     api.onLogsCleared(() => loadLogs([]));
+    // v3.6.3：mmap+mlock 内存不足时 llama 自动回退普通 mmap，主进程识别日志后弹一次提示
+    if (typeof api.onLockFallback === 'function') {
+      api.onLockFallback((evt) => {
+        toast((evt && evt.text) || '内存不足：未能锁定模型内存（已自动回退为普通 mmap），生成速度可能下降', true);
+      });
+    }
 
     await loadInstalledSkills();
     loadCustomAgents();

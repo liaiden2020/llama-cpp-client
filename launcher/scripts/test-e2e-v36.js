@@ -585,7 +585,7 @@ async function run() {
       const title = await h.cdp.waitFor(`(() => { const t = document.querySelector('.msg-assistant .stream-wait-hint'); return t && t.textContent.includes('正在加载模型') ? t.textContent : ''; })()`, { timeout: 4000, interval: 60, label: '加载阶段可见' });
       const detail = await h.cdp.eval(`document.querySelector('.msg-assistant .stream-load-hint')?.textContent || ''`);
       assert(title.includes('正在加载模型'), `应显示加载标题: ${title}`);
-      assert(/已等待 \d+s/.test(detail) && detail.includes('45–100 秒'), `加载提示应含已等待秒数与耗时估计: ${detail}`);
+      assert(/已等待 \d+s/.test(detail) && detail.includes('45–150 秒'), `加载提示应含已等待秒数与耗时估计: ${detail}`);
       await h.cdp.shot(path.join(SHOTS, '05-loading-stage.png'));
       await h.cdp.waitFor(`window.__reqBodies.length > ${beforeChat} && !document.querySelector('.msg-assistant.is-streaming')`, { timeout: 12000, label: '加载+预热+回复完成' });
       await sleep(250);

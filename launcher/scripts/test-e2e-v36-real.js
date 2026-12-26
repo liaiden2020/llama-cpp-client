@@ -577,10 +577,10 @@ async function run() {
       assert.equal(out.router.initialStatus === 'unloaded' || out.router.unloadedBeforeTest === true, true, `初始状态=${out.router.initialStatus}`);
       return `initialStatus=${out.router.initialStatus}${out.router.unloadedBeforeTest ? '（测试前主动 unload）' : ''}；模型清单=${out.router.initialModelIds.join(',')}`;
     });
-    await check('T2 首轮加载阶段可见：正在加载模型… + 已等待 Ns + 45–100 秒估计 + 截图', async () => {
+    await check('T2 首轮加载阶段可见：正在加载模型… + 已等待 Ns + 45–150 秒估计 + 截图', async () => {
       assert(loadingFirst, '未观察到「正在加载模型…」阶段');
       assert(/已等待\s*\d+s/.test(`${loadingFirst.detail} ${loadingFirst.detailLatest || ''}`), `加载提示缺少已等待秒数: ${JSON.stringify(loadingFirst)}`);
-      assert(`${loadingFirst.detail} ${loadingFirst.detailLatest || ''}`.includes('45–100 秒'), `加载提示缺少 45–100 秒估计: ${loadingFirst.detail}`);
+      assert(`${loadingFirst.detail} ${loadingFirst.detailLatest || ''}`.includes('45–150 秒'), `加载提示缺少 45–150 秒估计: ${loadingFirst.detail}`);
       assert(loadingFirst.shot, '缺少加载阶段截图');
       return `首次可见于 +${loadingFirst.relMs}ms；detail=${(loadingFirst.detailLatest || loadingFirst.detail).slice(0, 96)}…`;
     });
@@ -595,7 +595,7 @@ async function run() {
       assert(warmFirst, '未观察到「正在预热模型…」阶段');
       const d = `${warmFirst.detail} ${warmFirst.detailLatest || ''}`;
       assert(d.includes('不改变模型、采样或上下文'), `预热提示缺少质量中性说明: ${warmFirst.detail}`);
-      assert(/约 3–10 秒/.test(d), `预热提示缺少时长估计: ${warmFirst.detail}`);
+      assert(/约 3–20 秒/.test(d), `预热提示缺少时长估计: ${warmFirst.detail}`);
       assert(warmFirst.shot, '缺少预热阶段截图');
       return `首次可见于 +${warmFirst.relMs}ms（发送后）；detail=${d.slice(0, 90)}…`;
     });

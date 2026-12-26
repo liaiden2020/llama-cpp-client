@@ -570,7 +570,7 @@ async function run() {
     await h.launchSession('e', [F.okBmp, F.fakePng]);
     server = await startMockServer(h.llamaPort, h.mockState);
     await boot(h, server, 'VisModel');
-    await h.check('E 混合选择 ok.bmp + fake.png：合法项被加入、非法项被拒（观察：被拒原因未在提示中体现）', async () => {
+    await h.check('E 混合选择 ok.bmp + fake.png：合法项被加入、非法项被拒并在 toast 中提示被拒文件与原因（v3.6.3 修复观察项②）', async () => {
       await h.click('#btnAttach');
       const toast = await waitToast(h, '已添加 1 个附件');
       await sleep(200);
@@ -580,8 +580,10 @@ async function run() {
       await h.cdp.shot(path.join(SHOTS, '06-mixed-pick.png'));
       assert.equal(chips.chips.length, 1, `只应加入合法项: ${JSON.stringify(chips.chips)}`);
       assert.equal(chips.chips[0].name, 'ok.bmp');
-      assert.equal(t.text, '已添加 1 个附件（图片 1 张），发送时会随消息一起提交');
-      return `待发列表=[${chips.chips.map((x) => x.name).join(',')}]；toast「${t.text}」；被拒原因是否提示=${/格式无效|不受支持|fake\.png/.test(t.text)}（观察项）`;
+      assert.equal(t.text, '已添加 1 个附件（图片 1 张），发送时会随消息一起提交；另有 1 个未添加：fake.png：图片格式无效或不受支持（仅支持 PNG / JPG / WebP / GIF / BMP）');
+      assert.equal(t.show, true, 'toast 应处于显示态');
+      assert(/fake\.png/.test(t.text) && /图片格式无效或不受支持/.test(t.text), `toast 应提示被拒文件与原因: ${t.text}`);
+      return `待发列表=[${chips.chips.map((x) => x.name).join(',')}]；toast「${t.text}」；被拒原因是否提示=${/格式无效|不受支持|fake\.png/.test(t.text)}`;
     });
     server.close(); server = null; await h.closeWindow();
 

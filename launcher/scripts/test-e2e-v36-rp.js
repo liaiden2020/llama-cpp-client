@@ -423,7 +423,7 @@ async function sessionA() {
     await closeDrawer(h);
 
     // ---------- TC-RP-003 ----------
-    await check('RP-003a 小模型 4.7GB：本机参考含显存/内存/物理核心，无 45–100 秒冷加载提示', async () => {
+    await check('RP-003a 小模型 4.7GB：本机参考含显存/内存/物理核心，无 45–150 秒冷加载提示', async () => {
       await pickModel(h, 'RPSmall47');
       await pressEsc(h);
       await openDrawer(h);
@@ -434,7 +434,7 @@ async function sessionA() {
       for (const k of ['本机参考', '参考模型体积 4.7GB', '显存 16GB', '内存 31.9GB', 'CPU 物理核心 8 核', '模型加载耗时主要取决于模型体积与硬盘读取速度']) {
         assert(s.perfText.includes(k), `rpPerfNote 应包含「${k}」: ${s.perfText}`);
       }
-      assert(!s.perfText.includes('45–100 秒'), `4.7GB 小模型不应出现 45–100 秒提示: ${s.perfText}`);
+      assert(!s.perfText.includes('45–150 秒'), `4.7GB 小模型不应出现 45–150 秒提示: ${s.perfText}`);
       assert(!s.perfText.includes('模型体积接近或超过物理内存'), `4.7GB 小模型不应命中大模型分支: ${s.perfText}`);
       await h.cdp.shot(path.join(SHOTS, '01-rp003-note-4.7gb.png'));
       await closeDrawer(h);
@@ -449,20 +449,20 @@ async function sessionA() {
       const s = await snap(h);
       obs.noteMid = { perfHidden: s.perfHidden, perfText: s.perfText };
       assert(s.perfText.includes('参考模型体积 24.0GB') && s.perfText.includes('显存 16GB') && s.perfText.includes('内存 31.9GB') && s.perfText.includes('CPU 物理核心 8 核'), `24GB 基础字段缺失: ${s.perfText}`);
-      assert(!s.perfText.includes('45–100 秒'), `24GB 未超过 0.9×RAM(28.7GB)，按当前实现不应出现 45–100 秒提示: ${s.perfText}`);
+      assert(!s.perfText.includes('45–150 秒'), `24GB 未超过 0.9×RAM(28.7GB)，按当前实现不应出现 45–150 秒提示: ${s.perfText}`);
       await h.cdp.shot(path.join(SHOTS, '02-rp003-note-24gb.png'));
       await closeDrawer(h);
-      return '24GB 样本仅展示基础本机参考，未出现 45–100 秒提示（符合 size > ram×0.9 阈值）';
+      return '24GB 样本仅展示基础本机参考，未出现 45–150 秒提示（符合 size > ram×0.9 阈值）';
     });
 
-    await check('RP-003c 大模型 34GB（>0.9×RAM）：出现 45–100 秒冷加载提示及 mmap/lazy auto/FA on/8 线程/关闭大内存程序建议', async () => {
+    await check('RP-003c 大模型 34GB（>0.9×RAM）：出现 45–150 秒冷加载提示及 mmap/lazy auto/FA on/8 线程/关闭大内存程序建议', async () => {
       await pickModel(h, 'RPBig34');
       await pressEsc(h);
       await openDrawer(h);
       await h.cdp.waitFor(`document.getElementById('rpPerfNote').textContent.includes('参考模型体积 34.0GB')`, { timeout: 8000, label: 'rpPerfNote 体积 34.0GB' });
       const s = await snap(h);
       obs.noteBig = { perfHidden: s.perfHidden, perfText: s.perfText };
-      for (const k of ['本机参考', '参考模型体积 34.0GB', '显存 16GB', '内存 31.9GB', 'CPU 物理核心 8 核', '模型体积接近或超过物理内存', '首次加载约 45–100 秒', 'mmap', 'lazy auto', 'Flash Attention on', '8 线程', '关闭游戏或大内存程序']) {
+      for (const k of ['本机参考', '参考模型体积 34.0GB', '显存 16GB', '内存 31.9GB', 'CPU 物理核心 8 核', '模型体积接近或超过物理内存', '首次加载约 45–150 秒', 'mmap', 'lazy auto', 'Flash Attention on', '8 线程', '关闭游戏或大内存程序']) {
         assert(s.perfText.includes(k), `大模型分支文案缺少「${k}」: ${s.perfText}`);
       }
       await h.cdp.shot(path.join(SHOTS, '03-rp003-note-34gb.png'));
@@ -612,7 +612,8 @@ async function sessionA() {
       const saved = JSON.parse(h.readSettingsFile());
       obs.threads8 = { toast: toast.text, settingsThreads: saved.threads, saveLabel: s.saveLabel };
       assert.strictEqual(saved.threads, 8, `threads=8 应保存成功，实际 ${saved.threads}`);
-      assert(toast.text.includes('生成线程数已设为 8') || toast.text.includes('8'), `应给出保存成功提示: ${toast.text}`);
+      assert(toast.text.includes('生成线程数已设为 8'), `toast 应含「生成线程数已设为 8」: ${toast.text}`);
+      assert(!toast.text.includes('上下文长度已设为'), `仅 threads 变更时不应列出未变更字段: ${toast.text}`);
       await h.cdp.shot(path.join(SHOTS, '05-rp006-threads8-saved.png'));
       return `threads=8 保存成功；toast=${toast.text}`;
     });
@@ -736,7 +737,10 @@ async function sessionB() {
       const saved = JSON.parse(h.readSettingsFile());
       obs.samplingSaved = { toast: toast.text, toastShow: toast.show, settings: { temperature: saved.temperature, maxTokens: saved.maxTokens, thinkingLevel: saved.thinkingLevel, ctxSize: saved.ctxSize, threads: saved.threads }, pidBefore, pidAfter: info.state.pid, status: info.state.status };
       assert(toast.text.includes('温度已设为 0.90'), `toast 应含「温度已设为 0.90」: ${toast.text}`);
-      assert(toast.text.includes('生成采样参数已更新'), `toast 应含采样更新提示: ${toast.text}`);
+      // v3.6.3（Q-RP-001）：只列实际变更字段：本次 temperature 0.7→0.9 与 maxTokens 256→2048 变化 → 列温度与采样参数，
+      // 不列未变的上下文长度 / 线程数 / 思考强度等字段
+      assert(toast.text.includes('生成采样参数已更新'), `maxTokens 256→2048 变化应含采样参数更新提示: ${toast.text}`);
+      assert(!toast.text.includes('上下文长度已设为') && !toast.text.includes('生成线程数已设为') && !toast.text.includes('思考强度已设为'), `未变更字段不应出现在 toast: ${toast.text}`);
       assert(!toast.text.includes('服务重启中'), `仅采样保存不应提示服务重启: ${toast.text}`);
       assert.strictEqual(saved.temperature, 0.9, 'settings.temperature 应为 0.9');
       assert.strictEqual(saved.maxTokens, 2048, 'settings.maxTokens 应为 2048');
@@ -816,6 +820,8 @@ async function sessionB() {
       const saved = JSON.parse(h.readSettingsFile());
       obs.threadsRestart = { pidBefore, pidAfter, cmd3, toast: toast.text, settingsThreads: saved.threads };
       assert(toast.text.includes('服务重启中'), `threads 变更 toast 应含「服务重启中」: ${toast.text}`);
+      assert(toast.text.includes('生成线程数已设为 4'), `threads 变更 toast 应含「生成线程数已设为 4」: ${toast.text}`);
+      assert(!toast.text.includes('上下文长度已设为'), `仅 threads 变更不应列出未变更的上下文长度: ${toast.text}`);
       assert.strictEqual(saved.threads, 4, 'settings.threads 应为 4');
       assert(cmd3.includes('-t 4'), `新子进程命令行应含 -t 4: ${cmd3}`);
       assert(cmd3.includes('-c 32768'), `新子进程命令行应保留 -c 32768: ${cmd3}`);

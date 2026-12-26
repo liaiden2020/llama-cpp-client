@@ -16,6 +16,20 @@ const {
   MAX_IMPORT_BYTES
 } = require('../shared/skill-pack');
 
+/**
+ * v3.6.3（Q-SKILL-002）：把导入技能时 fetch 抛出的原生英文错误（如「This operation was aborted」）
+ * 统一映射为可读中文原因，保留「下载 SKILL.md 失败：」前缀便于界面与测试识别。
+ */
+function classifyImportFetchError(err, ac) {
+  const raw = String((err && err.message) || err || '').trim();
+  const aborted = !!(ac && ac.signal && ac.signal.aborted) || (err && err.name === 'AbortError') || /aborted|timeout|timed ?out/i.test(raw);
+  if (aborted) return '下载超时（15 秒未响应），请检查网络或链接后重试';
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|socket hang up|UND_ERR_/i.test(raw)) {
+    return '无法连接目标服务器，请检查网络或链接后重试';
+  }
+  return raw || '未知错误';
+}
+
 function createSkillStore(options = {}) {
   const userDataDir = options.userDataDir;
   if (!userDataDir) throw new Error('skill-store: userDataDir required');
@@ -98,7 +112,7 @@ function createSkillStore(options = {}) {
       });
     } catch (err) {
       clearTimeout(timer);
-      return { ok: false, error: `下载 SKILL.md 失败：${(err && err.message) || err}` };
+      return { ok: false, error: `下载 SKILL.md 失败：${classifyImportFetchError(err, ac)}` };
     }
     clearTimeout(timer);
     if (!res.ok) return { ok: false, error: `下载 SKILL.md 失败：HTTP ${res.status}` };

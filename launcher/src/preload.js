@@ -54,5 +54,6 @@ contextBridge.exposeInMainWorld('launcher', {
   onState: (cb) => ipcRenderer.on('llama:state', (_e, s) => cb(s)),
   onLog: (cb) => ipcRenderer.on('llama:log', (_e, l) => cb(l)),
   onLogsCleared: (cb) => ipcRenderer.on('llama:logs-cleared', () => cb()),
+  onLockFallback: (cb) => ipcRenderer.on('llama:lock-fallback', (_e, payload) => cb(payload)),
   onMaximized: (cb) => ipcRenderer.on('win:maximized', (_e, v) => cb(v))
 });
