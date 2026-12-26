@@ -11,7 +11,7 @@
 
 > **最新版本 v3.6.2 已发布**：修复 32GB 内存 + 16GB 显存机器上大模型生成 tok/s 掉到个位数——运行参数新增「模型载入方式（-lm）」，默认「锁定内存（mmap+mlock）」（实测应用内 22.26 / 24.31 tok/s、直连 24.7–25.9 tok/s）；修复预热 20 秒超时后性能元信息仍显示「预热 20.0s」，补回运行参数大模型冷加载提示；QA 用例 52/52 通过。  
 > 安装包下载：[Releases · v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0) · [v3.5.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0)  
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) · [验收记录](launcher/docs/v3.6.2-验收记录.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -238,7 +238,7 @@
 | v2.0.0 | 2026-12-23 | 内嵌聊天客户端 + 设置抽屉 |
 | v1.0.0 | 2026-12-23 | 首个可用版本：llama.cpp b13605 Vulkan x64 一键启动桌面客户端 |
 
-**v3.6.2 测试与质量摘要**：受控 QA 收口 52 条用例全部通过（52/52）、15 项验收全部通过（15/15，阻断项 9/9）、8 条缺陷全部关闭且开放缺陷 0 条；全量自动化回归 v3.6 E2E 7/7、v3.5 10/10、v3.4 14/14、v3.3 10/10、v3.2 T1-1/T1-2/T1-3 10/7/9、运行参数 E2E 17/17、加载/预热边界 E2E 17/17、载入方式专项 12/12、9 个单测 134/134；真机抽检请求 1 正文 22.26 tok/s、请求 2 正文 24.31 tok/s；安装包 `LlamaLauncher-Setup-3.6.2.exe`（145,291,030 字节，SHA256 `C1745F25984886C0968391935ED0D3F4539AFAF3CE458FFE124AF6B8FB216986`）全新目录静默安装 12.8 秒（130 文件）、安装版隔离冒烟 PASS、静默卸载清零。详见 [v3.6.2 Release 正文](launcher/docs/v3.6.2-Release正文.md)。
+**v3.6.2 测试与质量摘要**：受控 QA 收口 52 条用例全部通过（52/52）、15 项验收全部通过（15/15，阻断项 9/9）、8 条缺陷全部关闭且开放缺陷 0 条；全量自动化回归 v3.6 E2E 7/7、v3.5 10/10、v3.4 14/14、v3.3 10/10、v3.2 T1-1/T1-2/T1-3 10/7/9、运行参数 E2E 17/17、加载/预热边界 E2E 17/17、载入方式专项 12/12、9 个单测 134/134；真机抽检请求 1 正文 22.26 tok/s、请求 2 正文 24.31 tok/s；安装包 `LlamaLauncher-Setup-3.6.2.exe`（145,291,030 字节，SHA256 `C1745F25984886C0968391935ED0D3F4539AFAF3CE458FFE124AF6B8FB216986`）全新目录静默安装 12.8 秒（130 文件）、安装版隔离冒烟 PASS、静默卸载清零。详见 [v3.6.2 Release 正文](launcher/docs/v3.6.2-Release正文.md) 与 [v3.6.2 验收记录](launcher/docs/v3.6.2-验收记录.md)。
 
 **v3.6.0 测试与质量摘要**：`test-v35-skills.js` 9/9；v3.6 专项 E2E 7/7；回归 v3.5 E2E 10/10、v3.3 聊天 E2E 10/10、v3.4 智能体 E2E 14/14；真实 Q4_K_M 隔离 19931 加载 67s、聊天式同 system 预热后首条 `prompt_ms=939` / `cache_n=57` / `predicted_tps=22.29`；安装包 `LlamaLauncher-Setup-3.6.0.exe`（145,290,384 字节，SHA256 `B0608DAA31B71077F02D9199A63B035FB6BB9489A2E960AEAC3D9690E75C672E`）源码隔离冒烟与安装版隔离冒烟 PASS（`version=3.6.0`、`isPackaged=true`、真实配置与模型零污染）。详见 [v3.6 验收记录](launcher/docs/v3.6-验收记录.md) 与 [v3.6 方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md)。
 
