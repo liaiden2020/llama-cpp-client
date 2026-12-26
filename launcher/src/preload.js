@@ -46,6 +46,23 @@ contextBridge.exposeInMainWorld('launcher', {
     importText: (payload) => ipcRenderer.invoke('skills:importText', payload),
     remove: (id) => ipcRenderer.invoke('skills:remove', id)
   },
+  engine: {
+    status: () => ipcRenderer.invoke('engine:status'),
+    check: (opts) => ipcRenderer.invoke('engine:check', opts || {}),
+    upgrade: (payload) => ipcRenderer.invoke('engine:upgrade', payload || {}),
+    cancel: () => ipcRenderer.invoke('engine:cancel'),
+    pickZip: () => ipcRenderer.invoke('engine:pickZip'),
+    importZip: (payload) => ipcRenderer.invoke('engine:importZip', payload || {}),
+    rollback: (backupId) => ipcRenderer.invoke('engine:rollback', backupId),
+    checkAppUpdate: () => ipcRenderer.invoke('engine:checkAppUpdate'),
+    openDir: () => ipcRenderer.invoke('engine:openDir'),
+    openBackupsDir: () => ipcRenderer.invoke('engine:openBackupsDir'),
+    onProgress: (cb) => {
+      const listener = (_e, evt) => cb(evt);
+      ipcRenderer.on('engine:progress', listener);
+      return () => ipcRenderer.removeListener('engine:progress', listener);
+    }
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

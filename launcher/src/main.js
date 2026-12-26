@@ -15,6 +15,7 @@ const { spawn, execFile, execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const Doc = require('./shared/model-doctor');
 const { createHfService } = require('./main/hf-service');
+const { createEngineUpdater } = require('./main/engine-updater');
 const { createSkillStore } = require('./main/skill-store');
 const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-preset');
 
@@ -371,6 +372,10 @@ function attachLineReader(stream, onLine) {
 function llamaCandidates() {
   const list = [];
   if (settings.llamaExe) list.push({ exe: settings.llamaExe, source: 'custom' });
+  // v3.7：可通过环境变量指定内置引擎目录（便携部署 / 自动化测试隔离用），优先于默认内置路径
+  if (process.env.LLAMA_LAUNCHER_ENGINE_DIR) {
+    list.push({ exe: path.join(process.env.LLAMA_LAUNCHER_ENGINE_DIR, 'llama.exe'), source: 'bundled' });
+  }
   if (app.isPackaged) {
     list.push({ exe: path.join(process.resourcesPath, 'llama', 'llama.exe'), source: 'bundled' });
   } else {
@@ -1200,6 +1205,18 @@ function killChildSync() {
   child = null;
 }
 
+// v3.7 引擎更新后探活：轮询 /health 直到 ok，或服务进入 error 立即失败
+async function waitForServerHealthy(timeoutMs = 30000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    if (state.status === 'error') return { ok: false, message: state.message || '服务启动失败' };
+    const h = await checkHealth(settings.port, 1000);
+    if (h.ok) return { ok: true };
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return { ok: false, message: `服务健康检查超时（${Math.round(timeoutMs / 1000)}s）` };
+}
+
 // ---------------------------------------------------------------------------
 // 汇总信息
 // ---------------------------------------------------------------------------
@@ -1746,7 +1763,45 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     else win.maximize();
     return win.isMaximized();
   });
-  ipcMain.handle('win:close', () => win && win.close());
+  // v3.7 引擎更新中心：版本探测 / 一键升级 / 取消 / 手动 zip 导入 / 回滚 / 客户端更新提示
+  ipcMain.handle('engine:status', () => getEngineUpdater().getStatus());
+  ipcMain.handle('engine:check', (_e, opts) => getEngineUpdater().check(opts || {}));
+  ipcMain.handle('engine:upgrade', (_e, payload) => getEngineUpdater().upgrade(payload || {}));
+  ipcMain.handle('engine:cancel', () => getEngineUpdater().cancel());
+  ipcMain.handle('engine:pickZip', async () => {
+    // 自动化测试注入：LLAMA_PICK_ZIP 指定固定 zip 路径（与 LLAMA_PICK_FILES 同约定）
+    if (process.env.LLAMA_PICK_ZIP) return process.env.LLAMA_PICK_ZIP;
+    const res = await dialog.showOpenDialog(win, {
+      title: '选择 llama.cpp 引擎压缩包（Windows Vulkan x64）',
+      defaultPath: app.getPath('downloads'),
+      properties: ['openFile'],
+      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }]
+    });
+    if (res.canceled || !res.filePaths.length) return null;
+    return res.filePaths[0];
+  });
+  ipcMain.handle('engine:importZip', (_e, payload) => getEngineUpdater().importZip(payload || {}));
+  ipcMain.handle('engine:rollback', (_e, backupId) => getEngineUpdater().rollback(String(backupId || '')));
+  ipcMain.handle('engine:checkAppUpdate', () => getEngineUpdater().checkAppUpdate());
+  ipcMain.handle('engine:openDir', () => {
+    const r = resolveLlama();
+    if (r) shell.showItemInFolder(r.exe);
+    return !!r;
+  });
+  ipcMain.handle('engine:openBackupsDir', async () => {
+    const dir = path.join(app.getPath('userData'), 'engine-backups');
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return dir;
+  });
+
+  ipcMain.handle('win:close', () => {
+    const updater = getEngineUpdater();
+    if (updater.isMutating()) return { ok: false, blocked: true, message: '正在替换引擎或重启服务，请稍候再关闭' };
+    if (updater.isBusy()) updater.cancel();
+    if (win) win.close();
+    return { ok: true };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1768,6 +1823,51 @@ function getHfService() {
     onFileDownloaded: () => {}
   });
   return hfService;
+}
+
+// ---------------------------------------------------------------------------
+// 引擎更新中心单例（v3.7）
+// ---------------------------------------------------------------------------
+
+let engineUpdater = null;
+function getEngineUpdater() {
+  if (engineUpdater) return engineUpdater;
+  engineUpdater = createEngineUpdater({
+    userDataDir: app.getPath('userData'),
+    ghApiBase: process.env.LLAMA_LAUNCHER_GH_API || undefined,
+    getEngine: () => {
+      const r = resolveLlama();
+      return r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: llamaVersion, tag: buildTag(llamaVersion) } : null;
+    },
+    getServerState: () => ({ ...state, hasChild: !!child }),
+    getSettings: () => settings,
+    getAppVersion: () => app.getVersion(),
+    getBundledDir: () => {
+      const c = llamaCandidates().find((x) => x.source === 'bundled');
+      return c && c.exe ? path.dirname(c.exe) : '';
+    },
+    probeVersion: (exe) => probeLlamaVersion(exe),
+    stopServerForUpdate: async () => {
+      if (!child && !state.external && (state.status === 'stopped' || state.status === 'error')) return true;
+      stopServer();
+      return waitForStatus('stopped', 10000);
+    },
+    startServerForUpdate: async () => {
+      const cur = await startServer();
+      if (cur && cur.status === 'error') throw new Error(cur.message || '服务启动失败');
+      return cur;
+    },
+    waitForHealthy: (timeoutMs) => waitForServerHealthy(timeoutMs || 30000),
+    onEngineChanged: (info) => {
+      if (info && typeof info.version === 'string') llamaVersion = info.version;
+      broadcastState();
+    },
+    log: (msg, level) => pushLog(msg, level || 'sys'),
+    onEvent: (evt) => {
+      if (win && !win.isDestroyed()) win.webContents.send('engine:progress', evt);
+    }
+  });
+  return engineUpdater;
 }
 
 // ---------------------------------------------------------------------------
@@ -1961,11 +2061,29 @@ async function runSmokeTest() {
     const drawer = await js(`({
       open: document.body.dataset.drawer === 'open',
       visible: document.getElementById('settingsDrawer').classList.contains('is-open'),
-      fields: ['inputPort', 'valModelsDir', 'valExe', 'inputCtx', 'selectGpu', 'inputTemp', 'inputSystem', 'toggleAutoStart', 'logView'].every((id) => !!document.getElementById(id))
+      fields: ['inputPort', 'valModelsDir', 'valExe', 'inputCtx', 'selectGpu', 'inputTemp', 'inputSystem', 'toggleAutoStart', 'logView'].every((id) => !!document.getElementById(id)),
+      engineNav: !!document.querySelector('.set-nav-item[data-set="engine"]'),
+      engineFields: ['engineCurrentTag', 'btnEngineCheck', 'btnEngineUpgrade', 'engineBackupList', 'btnAppUpdateCheck'].every((id) => !!document.getElementById(id))
     })`);
     log(`drawer=${JSON.stringify(drawer)}`);
     if (!drawer.open || !drawer.visible || !drawer.fields) throw new Error('settings drawer failed to open');
+    if (!drawer.engineNav || !drawer.engineFields) throw new Error('v3.7 engine update center missing');
     await shoot('-settings');
+    // v3.7 引擎更新中心：切到「引擎更新」分区并读取当前引擎信息
+    await js(`document.querySelector('.set-nav-item[data-set="engine"]').click()`);
+    await sleep(500);
+    const engineUi = await js(`({
+      active: (document.querySelector('.set-nav-item.is-active') || {}).dataset ? document.querySelector('.set-nav-item.is-active').dataset.set : '',
+      sectionShown: !document.querySelector('.set-section[data-set="engine"]').hidden,
+      tag: (document.getElementById('engineCurrentTag').textContent || '').trim(),
+      meta: (document.getElementById('engineCurrentMeta').textContent || '').trim(),
+      dir: (document.getElementById('engineDir').textContent || '').trim()
+    })`);
+    log(`engineUi=${JSON.stringify(engineUi)}`);
+    if (engineUi.active !== 'engine' || !engineUi.sectionShown || !engineUi.tag || engineUi.tag === '未找到' || !engineUi.meta) {
+      throw new Error('engine update center failed to render current engine');
+    }
+    await shoot('-settings-engine');
     await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await sleep(400);
     const drawerClosed = await js(`document.body.dataset.drawer !== 'open'`);
@@ -2086,6 +2204,11 @@ if (!gotLock) {
   app.on('before-quit', () => {
     try {
       if (hfService) hfService.cancelAllDownloads();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (engineUpdater) engineUpdater.cancel();
     } catch {
       /* 忽略 */
     }

@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v3.6.3`（本地构建，未发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v3.7.0`（本地构建，未发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -16,8 +16,9 @@ launcher/
 ├─ docs/                     方案文档、QA 测试报告、历史文档与 screenshots/
 ├─ src/
 │  ├─ main.js                主进程：窗口、设置校验与持久化、llama 子进程管理、日志、IPC、冒烟
-│  ├─ preload.js             contextBridge 暴露 window.launcher（无 Node 集成）
+│  ├─ preload.js             contextBridge 暴露 window.launcher（含 engine 命名空间；无 Node 集成）
 │  ├─ main/
+│  │  ├─ engine-updater.js   v3.7 引擎更新：版本解析/检查更新/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
 │  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / 代理 / 预检 / 断点续传下载
 │  │  └─ skill-store.js      聊天技能存储：读取 catalog、从 URL/文本导入 SKILL.md、去重与移除（不执行脚本）
 │  ├─ shared/
@@ -26,9 +27,9 @@ launcher/
 │  ├─ skills/
 │  │  └─ catalog.js          30 个内置精选技能（中文蒸馏聊天指令、来源/许可/建议/图标）与 6 个技能分类
 │  ├─ renderer/
-│  │  ├─ index.html          标题栏、可折叠侧栏、对话 / 智能体 / 模型三工作区、抽屉与弹窗
+│  │  ├─ index.html          标题栏、可折叠侧栏、对话 / 智能体 / 模型三工作区、设置（含引擎更新中心与关于）、抽屉与弹窗
 │  │  ├─ style.css           石墨 / 冷雾白 / 青瓷 / 月白主题与各组件样式
-│  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型、运行参数、设置
+│  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型、运行参数、设置、引擎更新中心、客户端更新提示与关于
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
 │  │  ├─ agent-core.js       纯函数：内置智能体、分类、覆盖合并、附件上下文、导出
 │  │  └─ prompt-studio.js    纯函数：6 领域提示词工坊的领域识别、3×5 提问、合成模板
@@ -166,6 +167,9 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
 | `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
+| `test-unit-v37-engine-updater.js` | 单测 | v3.7 引擎更新器单元/集成（20 项：版本/检查更新分页与 gzip、说明清洗、下载取消 Range 续传、SHA256 拒绝、暂存解压、停服失败中止、自动回滚、手动导入与空 asset 保护、备份上限、客户端更新持久化、U19/U20 网络健壮性与 20s 总时限） |
+| `test-e2e-v37-engine-center.js` | Mock E2E | v3.7 引擎更新中心专项（14 项：状态卡/检查更新/下载取消/SHA 拒绝/升级成功/回滚/手动导入/客户端更新与关于/预检拦截；隔离 userData + Mock GitHub API，输出 16 张截图） |
+| `test-real-v37-engine-upgrade.js` | 真实升级/回滚 E2E | v3.7 真机升级/回滚（7 项：内置 b13605 → 真实 GitHub 检查 → 升级 b13721/备份/重启探活 → 真实 Q4_K_M 对话 → 两步确认回滚 b13605 → 隔离清理；支持 `LLAMA_REAL_PRESEED_ZIP` 预置已校验官方缓存） |
 | `test-v35-recovery.js` | 单测 | v3.5 思考退化检测、自动恢复决策与恢复提示文案（8 项） |
 | `test-v35-skills.js` | 单测 | v3.5/v3.6 内置技能目录、字段归一化、SKILL.md 解析/限长/GitHub raw 解析、技能存储导入/去重/持久化/移除/安全拒绝（9 项，含 study=8 与 30 技能） |
 | `test-e2e-v35.js` | Mock E2E | v3.5 专项：思考预算/斜杠退化自动重试、正常不重试、手动停止、技能菜单分组、技能注入、技能库弹窗、URL 导入/移除回退、900×760 窄屏（10 项，隔离 userData + 随机 Mock 端口） |
@@ -189,6 +193,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v3.7.0 验收记录](docs/v3.7.0-验收记录.md)（引擎更新中心；在线 QA 报告与追踪表链接见文内）
 - [v3.6 方案（性能优化与学习创作技能库）](docs/v3.6-性能优化与学习创作技能库方案.md)
 - [v3.6 验收记录](docs/v3.6-验收记录.md)
 - [v3.5 方案与测试清单](docs/v3.5-思考退化保护与聊天技能库方案.md)

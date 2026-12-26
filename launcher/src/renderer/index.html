@@ -655,9 +655,10 @@
           <button class="set-nav-item" type="button" data-set="general" role="tab" aria-selected="false">通用</button>
           <button class="set-nav-item" type="button" data-set="network" role="tab" aria-selected="false">下载与网络</button>
           <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
+          <button class="set-nav-item" type="button" data-set="engine" role="tab" aria-selected="false" id="setNavEngine">引擎更新<span class="set-nav-dot" id="engineNavDot" hidden title="发现新版本"></span></button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.6.3</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.7.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -838,10 +839,115 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.6.3</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.7.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
+            <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
-            <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
+            <div class="about-actions">
+              <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
+              <button class="btn btn-mini about-btn" id="btnAboutEngineUpdate" type="button">前往引擎更新中心</button>
+            </div>
+          </section>
+
+          <section class="set-section set-engine" data-set="engine" hidden>
+            <div class="set-head-row">
+              <h3 class="set-title">引擎更新</h3>
+              <div class="eng-head-actions">
+                <span class="eng-check-hint" id="engineCheckHint"></span>
+                <button class="btn btn-mini" id="btnEngineCheck" type="button">检查更新</button>
+              </div>
+            </div>
+
+            <div class="eng-card eng-current">
+              <div class="eng-card-head">
+                <div class="eng-title-wrap">
+                  <span class="eng-kicker">当前内置引擎</span>
+                  <span class="eng-tag mono" id="engineCurrentTag">—</span>
+                </div>
+                <span class="chip is-ok" id="engineSourceChip">内置</span>
+              </div>
+              <div class="eng-meta" id="engineCurrentMeta">正在读取引擎信息…</div>
+              <div class="eng-path mono" id="engineDir" title=""></div>
+              <div class="eng-inline-actions">
+                <button class="link-btn" id="btnEngineOpenDir" type="button">打开引擎目录</button>
+                <button class="link-btn" id="btnEngineOpenBackups" type="button">打开备份目录</button>
+              </div>
+              <div class="eng-blocked" id="engineCustomTip" hidden></div>
+            </div>
+
+            <div class="eng-card eng-update" id="engineUpdateCard" hidden>
+              <div class="eng-card-head">
+                <div class="eng-title-wrap">
+                  <span class="eng-kicker">发现新版本</span>
+                  <span class="eng-tag mono" id="engineLatestTag">—</span>
+                </div>
+                <span class="chip is-warn" id="engineBehindChip" hidden></span>
+              </div>
+              <div class="eng-meta" id="engineLatestMeta"></div>
+              <div class="eng-notes-wrap" id="engineNotesWrap" hidden>
+                <div class="eng-notes-label">更新说明</div>
+                <pre class="eng-notes" id="engineNotes"></pre>
+              </div>
+              <div class="eng-actions">
+                <button class="btn btn-mini is-primary" id="btnEngineUpgrade" type="button">一键升级</button>
+                <button class="btn btn-mini" id="btnEngineCancel" type="button" hidden>取消下载</button>
+                <span class="eng-action-tip" id="engineUpgradeTip"></span>
+              </div>
+            </div>
+
+            <div class="eng-card eng-uptodate" id="engineUpToDateCard" hidden>
+              <span class="eng-ok-mark">✓</span>
+              <div class="eng-uptodate-body">
+                <div class="eng-uptodate-title" id="engineUpToDateTitle">已是最新版本</div>
+                <div class="eng-meta" id="engineUpToDateMeta"></div>
+              </div>
+            </div>
+
+            <div class="eng-progress" id="engineProgressWrap" hidden>
+              <div class="eng-progress-head">
+                <span class="eng-progress-label" id="engineProgressLabel">准备中…</span>
+                <span class="eng-progress-pct mono" id="engineProgressPct">0%</span>
+              </div>
+              <div class="eng-progress-track"><div class="eng-progress-fill" id="engineProgressFill"></div></div>
+              <div class="eng-progress-detail mono" id="engineProgressDetail"></div>
+            </div>
+
+            <div class="eng-result" id="engineResult" hidden></div>
+
+            <div class="field eng-offline">
+              <div class="field-head">
+                <span class="field-label">手动导入升级包</span>
+              </div>
+              <div class="field-row eng-actions">
+                <button class="btn btn-mini" id="btnEngineImportZip" type="button">选择 zip 文件…</button>
+                <button class="btn btn-mini" id="btnEngineCancelImport" type="button" hidden>取消</button>
+                <span class="eng-action-tip" id="engineImportName"></span>
+              </div>
+              <div class="field-tip">无法访问 GitHub 时，可手动下载 <span class="mono">llama-b&lt;构建号&gt;-bin-win-vulkan-x64.zip</span> 后从这里导入；校验、备份、替换与失败自动回滚流程和在线升级一致。</div>
+            </div>
+
+            <div class="field eng-backups-field">
+              <div class="field-head">
+                <span class="field-label">引擎备份</span>
+                <span class="field-side" id="engineBackupCount">0 / 5</span>
+              </div>
+              <div class="eng-backup-list" id="engineBackupList"></div>
+              <div class="field-tip">每次升级前会自动备份旧引擎（最多保留 5 份），点「回滚」可恢复到对应版本。</div>
+            </div>
+
+            <div class="field eng-app-field">
+              <div class="field-head">
+                <span class="field-label">客户端更新</span>
+                <span class="field-side" id="appUpdateStatus">未检查</span>
+              </div>
+              <div class="field-row eng-actions">
+                <button class="btn btn-mini" id="btnAppUpdateCheck" type="button">检查客户端更新</button>
+                <button class="btn btn-mini" id="btnAppUpdateOpen" type="button" hidden>打开发布页 ↗</button>
+              </div>
+              <div class="field-tip" id="appUpdateTip">只查询 GitHub 上的最新正式 Release，不会自动下载或安装。</div>
+            </div>
+
+            <div class="field-tip eng-last-check" id="engineLastCheck">上次检查：尚未检查</div>
           </section>
         </div>
       </div>
