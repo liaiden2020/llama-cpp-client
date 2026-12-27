@@ -1,0 +1,144 @@
+/* ============================================================
+   白瓷书桌 Porcelain Desk · Design Tokens
+   来源：Llama 启动台 UI 定稿 B 方案（2026-12-27）
+   范围：仅浅色主题（本轮不做暗色映射）
+   基准窗口：1440×900 · 最小窗口：1180×720
+   ============================================================ */
+
+:root {
+  /* ---------- Surface / Background ---------- */
+  --pd-bg: #eef2f0;                    /* 页面底色：白瓷 */
+  --pd-library-bg: #f6f9f7;            /* 左侧资料架 */
+  --pd-surface: #fbfcfb;               /* 卡片 / 输入区纸面 */
+  --pd-surface-2: #f5f8f6;             /* 弱底 / hover */
+  --pd-topbar-bg: rgba(251, 252, 251, .94);
+  --pd-peek-bg: rgba(238, 242, 240, .52);
+  --pd-avatar-bg: #dbe5e1;
+  --pd-on-ink: #f7faf8;                /* 深色按钮上的文字 */
+  --pd-on-ink-2: #f6faf8;              /* Logo 上的文字 */
+  --pd-scroll-thumb: #c8d3cf;
+  --pd-white: #ffffff;
+
+  /* ---------- Text ---------- */
+  --pd-ink: #17201e;                   /* 主文字 / 主按钮底 */
+  --pd-ink-2: #3d4a46;                 /* 正文 */
+  --pd-muted: #5d6c67;                 /* 次文字 */
+  --pd-dim: #74827d;                   /* 辅助 / 元信息 */
+
+  /* ---------- Line ---------- */
+  --pd-line: #d6dfdb;
+  --pd-line-2: #bdcbc6;
+
+  /* ---------- Accent：青瓷 ---------- */
+  --pd-jade: #176b5f;
+  --pd-jade-deep: #0e5349;
+  --pd-jade-soft: #dfeee9;
+  --pd-jade-line: #9bc8bc;
+
+  /* ---------- Semantic ---------- */
+  --pd-clay: #a85632;                  /* 暖色提示 */
+  --pd-warn: #795110;
+  --pd-warn-bg: #f6e9cf;
+  --pd-warn-line: #e3cc9d;
+  --pd-bad: #9e3b2e;                   /* 仅用于错误 / 危险 */
+  --pd-bad-bg: #f6ddd7;
+  --pd-bad-line: #e7b8af;
+
+  /* ---------- Typography ---------- */
+  --pd-font-sans: "Noto Sans SC", "Noto Sans CJK SC", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --pd-font-serif: "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", "SimSun", serif;
+  --pd-font-mono: "JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", Consolas, monospace;
+
+  --pd-text-10: 10.5px;
+  --pd-text-11: 11px;
+  --pd-text-115: 11.5px;
+  --pd-text-12: 12px;
+  --pd-text-125: 12.5px;
+  --pd-text-135: 13.5px;
+  --pd-text-14: 14px;
+  --pd-text-15: 15px;
+  --pd-text-16: 16px;
+  --pd-text-17: 17px;
+  --pd-text-18: 18px;
+  --pd-text-20: 20px;
+  --pd-text-22: 22px;
+  --pd-text-27: 27px;
+
+  --pd-leading-tight: 1.28;
+  --pd-leading-snug: 1.55;
+  --pd-leading-base: 1.65;
+  --pd-leading-read: 1.82;
+  --pd-leading-relaxed: 1.75;
+
+  --pd-weight-regular: 400;
+  --pd-weight-medium: 500;
+  --pd-weight-semi: 600;
+  --pd-weight-bold: 700;
+
+  /* ---------- Radius ---------- */
+  --pd-radius-xs: 5px;
+  --pd-radius-sm: 7px;
+  --pd-radius-md: 10px;
+  --pd-radius-lg: 12px;
+  --pd-radius-xl: 14px;
+  --pd-radius-2xl: 16px;
+  --pd-radius-3xl: 17px;
+  --pd-radius-4xl: 18px;
+  --pd-radius-5xl: 20px;
+  --pd-radius-pill: 999px;
+
+  /* ---------- Spacing ---------- */
+  --pd-space-1: 2px;
+  --pd-space-2: 4px;
+  --pd-space-3: 6px;
+  --pd-space-4: 8px;
+  --pd-space-5: 10px;
+  --pd-space-6: 12px;
+  --pd-space-7: 14px;
+  --pd-space-8: 16px;
+  --pd-space-9: 18px;
+  --pd-space-10: 22px;
+  --pd-space-11: 28px;
+
+  /* ---------- Shadow ---------- */
+  --pd-shadow-paper: 0 1px 0 rgba(23, 32, 30, .03), 0 10px 30px rgba(23, 32, 30, .045);
+  --pd-shadow-new: 0 8px 20px rgba(23, 32, 30, .16);
+  --pd-shadow-composer: 0 16px 36px rgba(23, 32, 30, .08);
+  --pd-shadow-sheet: -22px 0 60px rgba(23, 32, 30, .14);
+  --pd-shadow-modal: 0 30px 70px rgba(23, 32, 30, .22);
+  --pd-shadow-pop: 0 20px 50px rgba(23, 32, 30, .16);
+  --pd-focus-ring: 0 0 0 2px rgba(23, 107, 95, .11);
+
+  /* ---------- Layout ---------- */
+  --pd-topbar-h: 60px;
+  --pd-library-w: 244px;
+  --pd-peek-w: 272px;
+  --pd-content-max: 760px;
+  --pd-page-pad-y: 24px;
+  --pd-page-pad-x: 28px;
+  --pd-settings-nav-w: 164px;
+  --pd-settings-peek-w: 250px;
+  --pd-settings-gap: 22px;
+  --pd-sheet-w: 412px;
+  --pd-download-w: 354px;
+  --pd-modal-w: 486px;
+  --pd-cmd-w: 250px;
+
+  /* ---------- Motion / Layer ---------- */
+  --pd-dur-1: 180ms;
+  --pd-dur-2: 200ms;
+  --pd-ease: ease;
+  --pd-z-scrim: 30;
+  --pd-z-pop: 35;
+  --pd-z-overlay: 40;
+}
+
+/* 文本工具类（与定稿一致） */
+.pd-serif { font-family: var(--pd-font-serif); }
+.pd-mono  { font-family: var(--pd-font-mono); font-variant-numeric: tabular-nums; }
+.pd-num   { font-variant-numeric: tabular-nums; }
+
+/* 图标：18 / 15 / 22 三档，颜色继承 currentColor */
+.pd-ic { width: 18px; height: 18px; flex: none; }
+.pd-ic--sm { width: 15px; height: 15px; }
+.pd-ic--lg { width: 22px; height: 22px; }

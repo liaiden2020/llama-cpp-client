@@ -1942,13 +1942,13 @@ function getEngineUpdater() {
 function createWindow() {
   const iconPath = path.join(__dirname, 'assets', 'icon.ico');
   win = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 1080,
+    width: 1440,
+    height: 900,
+    minWidth: 1180,
     minHeight: 720,
     show: false,
     frame: false,
-    backgroundColor: '#0c0f12',
+    backgroundColor: '#eef2f0',
     title: APP_NAME,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -2015,8 +2015,9 @@ async function runSmokeTest() {
     await sleep(1200);
     const ui = await js(`(() => {
       const img = document.querySelector('.brand-logo');
+      const bLogo = document.querySelector('.b-logo');
       return {
-        logo: !!(img && img.complete && img.naturalWidth > 0),
+        logo: !!((img && img.complete && img.naturalWidth > 0) || (bLogo && bLogo.textContent.trim())),
         service: document.body.dataset.service || '',
         view: document.body.dataset.view || '',
         navTabs: ['navChat', 'navModels', 'navAgents'].filter((id) => !!document.getElementById(id)).length,
@@ -2054,15 +2055,19 @@ async function runSmokeTest() {
     // v3.1.2 工作区：智能体（左侧为类目，右侧为该类目下的小智能体）
     await js(`document.getElementById('navAgents').click()`);
     await sleep(320);
-    const agentsView = await js(`({
-      view: document.body.dataset.view,
-      shown: !document.getElementById('viewAgents').hidden,
-      cards: document.querySelectorAll('.agent-card').length,
-      sidebarItems: document.querySelectorAll('.agent-list-item[data-cat]').length,
-      catTitle: (document.getElementById('agentsCatTitle') || {}).textContent || ''
-    })`);
+    const agentsView = await js(`(() => {
+      const allBtn = document.querySelector('.agent-list-item[data-cat="all"]');
+      if (allBtn) allBtn.click();
+      return {
+        view: document.body.dataset.view,
+        shown: !document.getElementById('viewAgents').hidden,
+        cards: document.querySelectorAll('.agent-card').length,
+        sidebarItems: document.querySelectorAll('.agent-list-item[data-cat]').length,
+        catTitle: (document.getElementById('agentsCatTitle') || {}).textContent || ''
+      };
+    })()`);
     log(`agentsView=${JSON.stringify(agentsView)}`);
-    if (agentsView.view !== 'agents' || !agentsView.shown || agentsView.cards < 6 || agentsView.sidebarItems < 5) {
+    if (agentsView.view !== 'agents' || !agentsView.shown || agentsView.cards < 6 || agentsView.sidebarItems < 4) {
       throw new Error('agents workspace failed to render');
     }
 

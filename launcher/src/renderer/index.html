@@ -8,280 +8,269 @@
     />
     <title>Llama 启动台</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="porcelain.css" />
   </head>
-  <body data-service="stopped" data-drawer="closed" data-models="0" data-view="chat" data-sidebar="open">
-    <div class="noise" aria-hidden="true"></div>
-    <div class="backdrop-art" aria-hidden="true"></div>
+  <body class="shell-b" data-service="stopped" data-drawer="closed" data-models="0" data-view="chat" data-sidebar="open">
+    <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="b-sprite">
+<symbol id="i-chat" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H40A16,16,0,0,0,24,64V224a15.84,15.84,0,0,0,9.25,14.5A16.05,16.05,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM40,224h0ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216Z"></path></symbol>
+<symbol id="i-robot" viewBox="0 0 256 256" fill="currentColor"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16Zm-52-56H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Z"></path></symbol>
+<symbol id="i-cube" viewBox="0 0 256 256" fill="currentColor"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"></path></symbol>
+<symbol id="i-gear" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm88-29.84q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.21,107.21,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.71,107.71,0,0,0-26.25-10.87,8,8,0,0,0-7.06,1.49L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.21,107.21,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06Zm-16.1-6.5a73.93,73.93,0,0,1,0,8.68,8,8,0,0,0,1.74,5.48l14.19,17.73a91.57,91.57,0,0,1-6.23,15L187,173.11a8,8,0,0,0-5.1,2.64,74.11,74.11,0,0,1-6.14,6.14,8,8,0,0,0-2.64,5.1l-2.51,22.58a91.32,91.32,0,0,1-15,6.23l-17.74-14.19a8,8,0,0,0-5-1.75h-.48a73.93,73.93,0,0,1-8.68,0,8,8,0,0,0-5.48,1.74L100.45,215.8a91.57,91.57,0,0,1-15-6.23L82.89,187a8,8,0,0,0-2.64-5.1,74.11,74.11,0,0,1-6.14-6.14,8,8,0,0,0-5.1-2.64L46.43,170.6a91.32,91.32,0,0,1-6.23-15l14.19-17.74a8,8,0,0,0,1.74-5.48,73.93,73.93,0,0,1,0-8.68,8,8,0,0,0-1.74-5.48L40.2,100.45a91.57,91.57,0,0,1,6.23-15L69,82.89a8,8,0,0,0,5.1-2.64,74.11,74.11,0,0,1,6.14-6.14A8,8,0,0,0,82.89,69L85.4,46.43a91.32,91.32,0,0,1,15-6.23l17.74,14.19a8,8,0,0,0,5.48,1.74,73.93,73.93,0,0,1,8.68,0,8,8,0,0,0,5.48-1.74L155.55,40.2a91.57,91.57,0,0,1,15,6.23L173.11,69a8,8,0,0,0,2.64,5.1,74.11,74.11,0,0,1,6.14,6.14,8,8,0,0,0,5.1,2.64l22.58,2.51a91.32,91.32,0,0,1,6.23,15l-14.19,17.74A8,8,0,0,0,199.87,123.66Z"></path></symbol>
+<symbol id="i-magnifying-glass" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></symbol>
+<symbol id="i-plus" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"></path></symbol>
+<symbol id="i-folder" viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"></path></symbol>
+<symbol id="i-export" viewBox="0 0 256 256" fill="currentColor"><path d="M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z"></path></symbol>
+<symbol id="i-x-circle" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,101.66,139.31,128l26.35,26.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"></path></symbol>
+<symbol id="i-arrow-square-out" viewBox="0 0 256 256" fill="currentColor"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"></path></symbol>
+<symbol id="i-terminal" viewBox="0 0 256 256" fill="currentColor"><path d="M117.31,134l-72,64a8,8,0,1,1-10.63-12L100,128,34.69,70A8,8,0,1,1,45.32,58l72,64a8,8,0,0,1,0,12ZM216,184H120a8,8,0,0,0,0,16h96a8,8,0,0,0,0-16Z"></path></symbol>
+<symbol id="i-list" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z"></path></symbol>
+<symbol id="i-folder-open" viewBox="0 0 256 256" fill="currentColor"><path d="M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z"></path></symbol>
+<symbol id="i-stack" viewBox="0 0 256 256" fill="currentColor"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></symbol>
+<symbol id="i-brain" viewBox="0 0 256 256" fill="currentColor"><path d="M248,124a56.11,56.11,0,0,0-32-50.61V72a48,48,0,0,0-88-26.49A48,48,0,0,0,40,72v1.39a56,56,0,0,0,0,101.2V176a48,48,0,0,0,88,26.49A48,48,0,0,0,216,176v-1.41A56.09,56.09,0,0,0,248,124ZM88,208a32,32,0,0,1-31.81-28.56A55.87,55.87,0,0,0,64,180h8a8,8,0,0,0,0-16H64A40,40,0,0,1,50.67,86.27,8,8,0,0,0,56,78.73V72a32,32,0,0,1,64,0v68.26A47.8,47.8,0,0,0,88,128a8,8,0,0,0,0,16,32,32,0,0,1,0,64Zm104-44h-8a8,8,0,0,0,0,16h8a55.87,55.87,0,0,0,7.81-.56A32,32,0,1,1,168,144a8,8,0,0,0,0-16,47.8,47.8,0,0,0-32,12.26V72a32,32,0,0,1,64,0v6.73a8,8,0,0,0,5.33,7.54A40,40,0,0,1,192,164Zm16-52a8,8,0,0,1-8,8h-4a36,36,0,0,1-36-36V80a8,8,0,0,1,16,0v4a20,20,0,0,0,20,20h4A8,8,0,0,1,208,112ZM60,120H56a8,8,0,0,1,0-16h4A20,20,0,0,0,80,84V80a8,8,0,0,1,16,0v4A36,36,0,0,1,60,120Z"></path></symbol>
+<symbol id="i-caret-down" viewBox="0 0 256 256" fill="currentColor"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"></path></symbol>
+<symbol id="i-copy" viewBox="0 0 256 256" fill="currentColor"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></symbol>
+<symbol id="i-thumbs-up" viewBox="0 0 256 256" fill="currentColor"><path d="M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21l12-96A24,24,0,0,0,234,80.12ZM32,112H72v88H32ZM223.94,97l-12,96a8,8,0,0,1-7.94,7H88V105.89l36.71-73.43A24,24,0,0,1,144,56V80a8,8,0,0,0,8,8h64a8,8,0,0,1,7.94,9Z"></path></symbol>
+<symbol id="i-arrow-clockwise" viewBox="0 0 256 256" fill="currentColor"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"></path></symbol>
+<symbol id="i-dots-three" viewBox="0 0 256 256" fill="currentColor"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"></path></symbol>
+<symbol id="i-paperclip" viewBox="0 0 256 256" fill="currentColor"><path d="M209.66,122.34a8,8,0,0,1,0,11.32l-82.05,82a56,56,0,0,1-79.2-79.21L147.67,35.73a40,40,0,1,1,56.61,56.55L105,193A24,24,0,1,1,71,159L154.3,74.38A8,8,0,1,1,165.7,85.6L82.39,170.31a8,8,0,1,0,11.27,11.36L192.93,81A24,24,0,1,0,159,47L59.76,147.68a40,40,0,1,0,56.53,56.62l82.06-82A8,8,0,0,1,209.66,122.34Z"></path></symbol>
+<symbol id="i-sparkle" viewBox="0 0 256 256" fill="currentColor"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z"></path></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"></path></symbol>
+<symbol id="i-gauge" viewBox="0 0 256 256" fill="currentColor"><path d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"></path></symbol>
+<symbol id="i-sliders" viewBox="0 0 256 256" fill="currentColor"><path d="M64,105V40a8,8,0,0,0-16,0v65a32,32,0,0,0,0,62v49a8,8,0,0,0,16,0V167a32,32,0,0,0,0-62Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,56,152Zm80-95V40a8,8,0,0,0-16,0V57a32,32,0,0,0,0,62v97a8,8,0,0,0,16,0V119a32,32,0,0,0,0-62Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,128,104Zm104,64a32.06,32.06,0,0,0-24-31V40a8,8,0,0,0-16,0v97a32,32,0,0,0,0,62v17a8,8,0,0,0,16,0V199A32.06,32.06,0,0,0,232,168Zm-32,16a16,16,0,1,1,16-16A16,16,0,0,1,200,184Z"></path></symbol>
+<symbol id="i-lock" viewBox="0 0 256 256" fill="currentColor"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"></path></symbol>
+<symbol id="i-warning-circle" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"></path></symbol>
+<symbol id="i-text-align-left" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,48H168a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm176,24H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm-48,40H40a8,8,0,0,0,0,16H168a8,8,0,0,0,0-16Z"></path></symbol>
+<symbol id="i-book-open" viewBox="0 0 256 256" fill="currentColor"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"></path></symbol>
+<symbol id="i-hard-drives" viewBox="0 0 256 256" fill="currentColor"><path d="M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z"></path></symbol>
+<symbol id="i-globe" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm88,104a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48ZM40,128a87.61,87.61,0,0,1,3.33-24H81.84a157.44,157.44,0,0,0,0,48H43.33A87.61,87.61,0,0,1,40,128ZM154,88H102a115.11,115.11,0,0,1,26-45A115.27,115.27,0,0,1,154,88Zm52.33,0H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM107.59,42.4A135.28,135.28,0,0,0,85.29,88H49.63A88.29,88.29,0,0,1,107.59,42.4ZM49.63,168H85.29a135.28,135.28,0,0,0,22.3,45.6A88.29,88.29,0,0,1,49.63,168Zm98.78,45.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z"></path></symbol>
+<symbol id="i-shield" viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0Z"></path></symbol>
+<symbol id="i-download" viewBox="0 0 256 256" fill="currentColor"><path d="M240,136v64a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V136a16,16,0,0,1,16-16H72a8,8,0,0,1,0,16H32v64H224V136H184a8,8,0,0,1,0-16h40A16,16,0,0,1,240,136Zm-117.66-2.34a8,8,0,0,0,11.32,0l48-48a8,8,0,0,0-11.32-11.32L136,108.69V24a8,8,0,0,0-16,0v84.69L85.66,74.34A8,8,0,0,0,74.34,85.66ZM200,168a12,12,0,1,0-12,12A12,12,0,0,0,200,168Z"></path></symbol>
+<symbol id="i-plugs-connected" viewBox="0 0 256 256" fill="currentColor"><path d="M237.66,18.34a8,8,0,0,0-11.32,0l-52.4,52.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L100,88.69l-6.34-6.35A8,8,0,0,0,82.34,93.66L88.69,100,65.37,123.31a32,32,0,0,0,0,45.26l5.38,5.37-52.41,52.4a8,8,0,0,0,11.32,11.32l52.4-52.41,5.37,5.38a32,32,0,0,0,45.26,0L156,167.31l6.34,6.35a8,8,0,0,0,11.32-11.32L167.31,156l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,52.41-52.4A8,8,0,0,0,237.66,18.34Zm-116.29,161a16,16,0,0,1-22.62,0L76.69,157.25a16,16,0,0,1,0-22.62L100,111.31,144.69,156Zm57.94-57.94L156,144.69,111.31,100l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,179.31,121.37ZM88.57,35A8,8,0,0,1,103.43,29l8,20A8,8,0,0,1,96.57,55ZM24.57,93A8,8,0,0,1,35,88.57l20,8A8,8,0,0,1,49,111.43l-20-8A8,8,0,0,1,24.57,93ZM231.43,163a8,8,0,0,1-10.4,4.46l-20-8A8,8,0,1,1,207,144.57l20,8A8,8,0,0,1,231.43,163Zm-64,58.06A8,8,0,0,1,152.57,227l-8-20A8,8,0,0,1,159.43,201Z"></path></symbol>
+<symbol id="i-cpu" viewBox="0 0 256 256" fill="currentColor"><path d="M152,96H104a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V104A8,8,0,0,0,152,96Zm-8,48H112V112h32Zm88,0H216V112h16a8,8,0,0,0,0-16H216V56a16,16,0,0,0-16-16H160V24a8,8,0,0,0-16,0V40H112V24a8,8,0,0,0-16,0V40H56A16,16,0,0,0,40,56V96H24a8,8,0,0,0,0,16H40v32H24a8,8,0,0,0,0,16H40v40a16,16,0,0,0,16,16H96v16a8,8,0,0,0,16,0V216h32v16a8,8,0,0,0,16,0V216h40a16,16,0,0,0,16-16V160h16a8,8,0,0,0,0-16Zm-32,56H56V56H200v95.87s0,.09,0,.13,0,.09,0,.13V200Z"></path></symbol>
+<symbol id="i-info" viewBox="0 0 256 256" fill="currentColor"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z"></path></symbol>
+<symbol id="i-pause" viewBox="0 0 256 256" fill="currentColor"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"></path></symbol>
+<symbol id="i-check-circle" viewBox="0 0 256 256" fill="currentColor"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"></path></symbol>
+<symbol id="i-x" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"></path></symbol>
+<symbol id="i-lightning" viewBox="0 0 256 256" fill="currentColor"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"></path></symbol>
+</svg>
 
-    <div class="app">
-      <!-- 标题栏 -->
-      <header class="titlebar">
-        <button class="title-icon-btn" id="btnSidebarToggle" type="button" title="收起 / 展开侧边栏 (Ctrl+B)" aria-label="收起或展开侧边栏" aria-expanded="true">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
-            <path d="M9.5 4.5v15" />
-          </svg>
+    <div class="app b-app">
+      <!-- 顶栏：品牌 / 主导航 / 全局搜索 / 服务状态 / 窗口控制 -->
+      <header class="b-top" id="topbar">
+        <div class="b-brand">
+          <span class="b-logo" aria-hidden="true">LL</span>
+          <b>Llama 启动台</b>
+          <span id="brandSub" hidden></span>
+        </div>
+
+        <nav class="b-topnav" aria-label="主导航">
+          <button class="b-nav is-on" id="navChat" type="button" data-page="chat" aria-current="page">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-chat"></use></svg>对话
+          </button>
+          <button class="b-nav" id="navAgents" type="button" data-page="agents">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-robot"></use></svg>智能体<span class="b-nav-n" id="navAgentCount">0</span>
+          </button>
+          <button class="b-nav" id="navModels" type="button" data-page="models">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-cube"></use></svg>模型<span class="b-nav-n" id="navModelCount">0</span>
+          </button>
+          <button class="b-nav" id="btnSettings" type="button" data-page="settings">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-gear"></use></svg>设置
+          </button>
+        </nav>
+
+        <button class="b-cmd" id="globalSearchBtn" type="button" title="全局搜索（Ctrl K）">
+          <svg class="ic sm" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+          <span>搜索会话、智能体、模型</span>
+          <kbd>Ctrl K</kbd>
         </button>
-        <div class="brand">
-          <img class="brand-logo" src="../assets/icon-64.png" alt="" draggable="false" />
-          <div class="brand-text">
-            <span class="brand-name">Llama 启动台</span>
-            <span class="brand-sub" id="brandSub">llama.cpp · Vulkan ×64 · 本机推理</span>
+
+        <div class="b-topright">
+          <div class="b-live" id="topStatus" data-status="stopped">
+            <i class="b-live-dot" aria-hidden="true"></i>
+            <span id="topStatusText">引擎已停止</span>
           </div>
-        </div>
-        <div class="titlebar-spacer"></div>
-        <div class="top-status" id="topStatus" data-status="stopped">
-          <span class="status-dot"></span>
-          <span id="topStatusText">待机</span>
-        </div>
-        <button class="top-btn dl-mini-btn" id="btnDlMini" type="button" title="查看正在进行的模型下载任务" hidden>
-          <span class="dl-mini-dot"></span><span id="btnDlMiniText">下载中</span>
-        </button>
-        <button class="top-btn" id="btnSettings" title="设置 (Ctrl+,)" aria-haspopup="dialog" aria-controls="settingsDrawer">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-            <path d="M4 7h8M17 7h3M4 12h2M11 12h9M4 17h10M19 17h1" />
-            <circle cx="14.5" cy="7" r="2.2" />
-            <circle cx="8.5" cy="12" r="2.2" />
-            <circle cx="16.5" cy="17" r="2.2" />
-          </svg>
-          <span>设置</span>
-        </button>
-        <div class="win-controls">
-          <button class="win-btn" id="winMin" title="最小化" aria-label="最小化">
-            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6.5h8" /></svg>
+          <button class="b-dlchip" id="btnDlMini" type="button" hidden title="打开下载任务">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-download"></use></svg><span id="btnDlMiniText">下载任务</span>
           </button>
-          <button class="win-btn" id="winMax" title="最大化 / 还原" aria-label="最大化">
-            <svg viewBox="0 0 12 12" width="12" height="12">
-              <rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" />
-            </svg>
-          </button>
-          <button class="win-btn win-btn-close" id="winClose" title="关闭" aria-label="关闭">
-            <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2.6 2.6l6.8 6.8M9.4 2.6l-6.8 6.8" /></svg>
-          </button>
+          <div class="win-controls" aria-label="窗口控制">
+            <button id="winMin" type="button" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M1.5 6h9" stroke="currentColor" stroke-width="1.15" fill="none" /></svg></button>
+            <button id="winMax" type="button" title="最大化 / 还原" aria-label="最大化或还原"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="1.9" y="1.9" width="8.2" height="8.2" rx="1" stroke="currentColor" stroke-width="1.1" fill="none" /></svg></button>
+            <button id="winClose" type="button" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none" /></svg></button>
+          </div>
         </div>
       </header>
 
-      <div class="workspace">
-        <!-- 侧边栏：新对话 / 搜索 / 上下文面板 / 工作区导航 / 服务卡片 -->
-        <aside class="sidebar panel" id="sidebar">
-          <button class="new-chat-btn" id="btnNewChat" type="button" title="新对话 (Ctrl+N)">
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span>新对话</span>
+      <div class="b-body">
+        <!-- 左侧资料架：新对话 / 会话列表 / 服务卡 -->
+        <aside class="b-library" id="sidebar" aria-label="会话资料架">
+          <button class="b-new" id="btnNewChat" type="button">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-plus"></use></svg><span>新对话</span><kbd>Ctrl N</kbd>
           </button>
+          <button id="btnSidebarToggle" type="button" hidden>收起侧栏</button>
 
-          <div class="sb-search" id="sbSearch">
-            <svg class="sb-search-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" />
-              <path d="M16 16l4.2 4.2" />
-            </svg>
-            <input id="convSearch" type="text" placeholder="搜索对话" autocomplete="off" spellcheck="false" aria-label="搜索对话" />
-            <button class="sb-search-clear" id="btnConvSearchClear" type="button" title="清空搜索" aria-label="清空搜索" hidden>
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          <div class="b-libsearch" id="sbSearch">
+            <svg class="ic sm" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+            <input id="convSearch" type="text" placeholder="搜索会话（Ctrl K 全局搜索）" autocomplete="off" spellcheck="false" aria-label="搜索会话" />
+            <button id="btnConvSearchClear" type="button" title="清空搜索" aria-label="清空会话搜索" hidden>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
           </div>
 
-          <div class="sb-body">
-            <!-- 对话：会话列表 -->
-            <section class="side-view" id="sideChat">
+          <div class="b-libscroll">
+            <div id="sideChat">
+              <div class="b-libhead">
+                <span>最近会话</span>
+                <span class="b-libhead-right">
+                  <span class="b-nav-n" id="convCount">0</span>
+                </span>
+              </div>
               <div class="conv-list" id="convList" role="list"></div>
-            </section>
-
-            <!-- 模型：模型目录快捷面板 -->
-            <section class="side-view" id="sideModels" hidden>
-              <div class="side-panel">
-                <div class="side-panel-title">模型目录</div>
-                <div class="path-box mono" id="sideModelsDir">未设置</div>
-                <div class="field-row">
-                  <button class="btn btn-mini" id="sidePickModels" type="button">选择目录…</button>
-                  <button class="btn btn-mini" id="sideOpenModels" type="button">打开</button>
-                </div>
-                <div class="field-tip">把 .gguf 模型放进该目录，llama 会自动发现并按需加载。</div>
-                <div class="side-panel-foot">
-                  <span class="chip" id="sideModelsChip">未设置</span>
-                </div>
-              </div>
-              <div class="side-hint">
-                <div class="side-hint-title">小提示</div>
-                <p>「加载」会把模型放进显存 / 内存并立刻可用；「卸载」会释放显存。首次对话时 llama 也会自动加载。</p>
-              </div>
-            </section>
-
-            <!-- 智能体：领域类目导航（点击只切换右侧网格，绝不跳对话） -->
-            <section class="side-view" id="sideAgents" hidden>
-              <button class="new-chat-btn is-neutral" id="btnNewAgent" type="button">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-                <span>新建智能体</span>
-              </button>
-              <div class="side-label">
-                <span>智能体类目</span>
-                <span class="side-count" id="agentCount">0</span>
-              </div>
-              <div class="agent-list" id="agentList" role="listbox" aria-label="智能体类目"></div>
-              <div class="side-hint cat-side-hint">
-                <div class="side-hint-title">怎么用？</div>
-                <p>点左侧类目，在右侧挑选小智能体。点卡片选中查看，点「开始对话」进入聊天。</p>
-              </div>
-            </section>
+            </div>
           </div>
 
-          <nav class="sb-nav" role="tablist" aria-label="工作区">
-            <button class="sb-nav-item is-active" id="navChat" type="button" role="tab" aria-selected="true" data-view="chat" title="对话">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16h-5.5L7 19.5V16H7a2.5 2.5 0 0 1-2.5-2.5v-7z" />
-              </svg>
-              <span class="sb-nav-label">对话</span>
-              <span class="sb-count" id="convCount">0</span>
-            </button>
-            <button class="sb-nav-item" id="navAgents" type="button" role="tab" aria-selected="false" data-view="agents" title="智能体">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z" />
-                <path d="M18.5 15.5c.3 1.9 1 2.6 3 3-2 .4-2.7 1.1-3 3-.3-1.9-1-2.6-3-3 2-.4 2.7-1.1 3-3z" />
-              </svg>
-              <span class="sb-nav-label">智能体</span>
-              <span class="sb-count" id="navAgentCount">12</span>
-            </button>
-            <button class="sb-nav-item" id="navModels" type="button" role="tab" aria-selected="false" data-view="models" title="模型">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
-                <path d="M4 7.5l8 4.5 8-4.5M12 12v9" />
-              </svg>
-              <span class="sb-nav-label">模型</span>
-              <span class="sb-count" id="navModelCount">0</span>
-            </button>
-          </nav>
-
-          <div class="service-card" id="serviceCard" data-status="stopped">
-            <div class="svc-head">
-              <span class="svc-dot"></span>
-              <span class="svc-status" id="svcStatus">待机</span>
-              <span class="svc-uptime mono" id="svcUptime"></span>
+          <div class="b-libcard" id="serviceCard">
+            <div class="b-libcard-head">
+              <span class="b-libcard-k">本地引擎</span>
+              <span class="b-svc-status" id="svcStatus">未启动</span>
             </div>
-            <div class="svc-url mono" id="svcUrl">http://127.0.0.1:9931</div>
-            <div class="svc-actions">
-              <button class="btn btn-mini svc-btn" id="btnSvcToggle" type="button">启动服务</button>
-              <button class="link-btn" id="btnOpenLogs" type="button">日志</button>
+            <div class="b-libcard-meta">
+              <span id="svcUptime">尚未启动</span>
+              <span class="mono" id="svcUrl">127.0.0.1:8080</span>
+            </div>
+            <div class="b-libcard-acts">
+              <button class="b-btn sm" id="btnLibRunParams" type="button" title="按当前对话临时调整采样与显存参数">
+                <svg class="ic sm" aria-hidden="true"><use href="#i-sliders"></use></svg>运行参数
+              </button>
+              <button class="b-btn sm" id="btnSvcToggle" type="button">启动</button>
+              <button class="b-iconbtn" id="btnOpenLogs" type="button" title="查看运行日志" aria-label="查看运行日志">
+                <svg class="ic sm" aria-hidden="true"><use href="#i-terminal"></use></svg>
+              </button>
             </div>
           </div>
         </aside>
 
-        <!-- 主区：三个工作区 -->
-        <main class="chat panel" id="chatPanel">
-          <!-- 工作区 1：对话 -->
-          <section class="view chat-view" id="viewChat" data-empty="true">
-            <div class="chat-head">
-              <div class="chat-head-spacer"></div>
-              <button class="rp-head-btn" id="btnRunParams" type="button" title="调整上下文、显卡与生成参数（即时优化速度）" aria-label="运行参数">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                  <path d="M4 7h16M4 12h16M4 17h16" /><circle cx="9" cy="7" r="2.2" fill="currentColor" /><circle cx="15" cy="12" r="2.2" fill="currentColor" /><circle cx="10" cy="17" r="2.2" fill="currentColor" />
-                </svg>
-                <span>运行参数</span>
-              </button>
-              <button class="icon-btn" id="btnExportChat" type="button" title="导出当前对话为 Markdown" aria-label="导出当前对话">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14" />
-                </svg>
-              </button>
-              <button class="icon-btn" id="btnClearChat" type="button" title="清空当前对话" aria-label="清空当前对话">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 7h16M9.5 7V4.8h5V7M6.8 7l.7 12.2h9L17.2 7M10 11v5M14 11v5" />
-                </svg>
-              </button>
-              <button class="text-btn" id="btnWebui" type="button" title="在浏览器中打开 llama.cpp 官方 WebUI">
-                官方 WebUI <span class="arrow" aria-hidden="true">↗</span>
-              </button>
+        <main class="b-stage" id="chatPanel">
+          <!-- 对话页 -->
+          <section class="b-page b-chatpage is-on" id="viewChat" data-page="chat">
+            <div class="b-chathead">
+              <div class="b-chathead-title">
+                <div class="b-chathead-kicker" id="chatHeadKicker">对话</div>
+                <h2 id="chatHeadTitle">新对话</h2>
+              </div>
+              <div class="b-chathead-acts">
+                <button class="b-btn sm" id="btnRunParams" type="button" title="调整本次运行参数">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-sliders"></use></svg>运行参数
+                </button>
+                <button class="b-btn sm" id="btnExportChat" type="button" title="导出当前会话为 Markdown">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-export"></use></svg>导出
+                </button>
+                <button class="b-btn sm" id="btnClearChat" type="button" title="清空当前会话消息">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-arrow-clockwise"></use></svg>清空
+                </button>
+                <button class="b-btn sm" id="btnWebui" type="button" title="在浏览器打开官方 llama.cpp WebUI">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-arrow-square-out"></use></svg>WebUI
+                </button>
+              </div>
             </div>
 
-            <div class="chat-banner" id="chatBanner" hidden>
-              <span class="banner-dot"></span>
-              <span class="banner-text" id="bannerText"></span>
-              <button class="btn btn-mini banner-btn" id="bannerAction" type="button" hidden></button>
+            <div class="b-chatbanner" id="chatBanner" hidden>
+              <span id="bannerText"></span>
+              <button class="b-btn sm" id="bannerAction" type="button"></button>
             </div>
 
-            <div class="chat-body">
-              <div class="messages" id="messages">
-                <div class="chat-col">
-                  <div class="empty-state" id="emptyState">
-                    <div class="empty-mark"><span class="empty-glyph" id="emptyGlyph"></span></div>
-                    <h1 class="empty-title" id="emptyTitle">今天想聊点什么？</h1>
-                    <p class="empty-sub" id="emptySub">本地模型已就绪，所有对话只保存在这台电脑上。</p>
-                  </div>
-                  <div class="msg-stream" id="msgStream"></div>
+            <div class="b-chatgrid">
+              <div class="b-chatmain" id="chatScroll">
+                <div class="b-empty" id="emptyState">
+                  <div class="b-empty-mark" aria-hidden="true">LL</div>
+                  <div class="b-empty-eyebrow">本机离线 · 数据不出门</div>
+                  <h1 id="emptyTitle">今天想完成什么？</h1>
+                  <p id="emptySub">选一个智能体，或者直接说说你手头的活。也可以从下面开始。</p>
+                  <span class="empty-glyph" id="emptyGlyph" hidden></span>
+                  <div class="suggest-grid" id="suggestGrid"></div>
                 </div>
+
+                <div class="b-reader" id="messages" role="log" aria-live="polite" aria-label="对话消息">
+                  <div class="chat-col" id="msgStream"></div>
+                </div>
+
+                <button class="b-scrollbottom" id="btnScrollBottom" type="button" title="回到底部" aria-label="回到最新消息" hidden>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+                </button>
               </div>
 
-              <button class="scroll-bottom" id="btnScrollBottom" type="button" title="回到底部" aria-label="回到底部" hidden>
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 5v14M5.5 12.5L12 19l6.5-6.5" />
-                </svg>
-              </button>
+              <aside class="b-peek b-chatpeek" aria-label="当前对话便签">
+                <div class="b-peekcard" id="peekEmpty">
+                  <h4>新对话还没有上下文</h4>
+                  <p>选一个智能体，或直接描述任务。对话产生的用量、便签和文件会在这里逐步出现。</p>
+                  <div class="b-peek-list">
+                    <span><i></i>本机推理，不联网也能用</span>
+                    <span><i></i>会话只保存在这台电脑</span>
+                    <span><i></i>随时按 Ctrl K 全局搜索</span>
+                  </div>
+                </div>
 
-              <div class="composer-wrap">
-                <div class="composer-shell">
-                  <div class="attach-row" id="attachRow" hidden></div>
-                  <div class="composer">
-                    <button class="composer-tool" id="btnAttach" type="button" title="添加图片或文本文件（png / jpg / webp / txt / md / 代码等）" aria-label="添加图片或文本文件">
-                      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6" />
-                      </svg>
-                    </button>
-                    <button class="composer-tool" id="btnOptimizeDraft" type="button" title="优化输入框里的提示词（先离线整理结构，可用本地模型深度润色）" aria-label="优化输入草稿">
-                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M15 4V2M15 10V8M11 6H9M21 6h-2M18.5 3.5l1 1M18.5 8.5l1-1" />
-                        <path d="M13.5 6l3 3L4 21.5l-3-3L13.5 6z" transform="translate(1.5,-1.5)" />
-                      </svg>
-                    </button>
-                    <textarea
-                      id="input"
-                      rows="1"
-                      placeholder="输入消息…（想到什么画面或笑话，可让「提示词工坊」先问你 3 个问题）"
-                      spellcheck="false"
-                      autocomplete="off"
-                      aria-label="输入消息"
-                    ></textarea>
-                    <button class="send-btn" id="btnSend" type="button" aria-label="发送" disabled>
-                      <svg class="ico-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
-                      </svg>
-                      <svg class="ico-stop" viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                        <rect x="7" y="7" width="10" height="10" rx="2" />
-                      </svg>
-                    </button>
+                <div class="b-peekcard" id="peekLive" hidden>
+                  <div class="b-peek-head">
+                    <h4>这次对话</h4>
+                    <span class="b-tag jade" id="peekThink">跟随</span>
                   </div>
-                  <div class="draft-opt-popover" id="draftOptPopover" role="dialog" aria-label="优化输入草稿" hidden>
-                    <div class="draft-opt-head">
-                      <div class="draft-opt-title"><span class="draft-opt-badge">✨</span><span>提示词优化预览</span></div>
-                      <button class="icon-btn" id="btnDraftOptClose" type="button" title="关闭预览（不影响草稿）" aria-label="关闭优化预览">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
-                      </button>
-                    </div>
-                    <div class="draft-opt-meta" id="draftOptMeta">已生成离线结构化草稿（原文已保留）。点击「替换草稿」才会写回输入框。</div>
-                    <div class="draft-opt-result" id="draftOptResult" tabindex="0"></div>
-                    <div class="draft-opt-actions">
-                      <button class="btn btn-mini" id="btnDraftOptOnline" type="button" title="调用本地运行中的模型深度润色">AI 深度润色</button>
-                      <span class="draft-opt-spacer"></span>
-                      <button class="btn btn-mini" id="btnDraftOptCopy" type="button">复制</button>
-                      <button class="btn btn-mini is-primary" id="btnDraftOptApply" type="button">替换草稿</button>
-                    </div>
+                  <div class="b-prow"><span class="b-pk">智能体</span><b id="peekAgentName">通用助手</b></div>
+                  <div class="b-prow"><span class="b-pk">模型</span><b id="peekModelName">未选择</b></div>
+                  <div class="b-prow"><span class="b-pk">上下文</span><span class="r mono" id="peekCtx">—</span></div>
+
+                  <div class="b-peek-sec">
+                    <div class="b-peek-sec-h"><h5>本轮用量</h5><span class="mono" id="peekSpeed">—</span></div>
+                    <div class="b-meterrow"><span>上下文</span><span class="mono" id="peekCtxText">—</span></div>
+                    <div class="b-meter"><i id="peekCtxFill"></i></div>
+                    <div class="b-meterrow"><span>显存占用</span><span class="mono" id="peekVramText">—</span></div>
+                    <div class="b-meter"><i id="peekVramFill"></i></div>
                   </div>
-                  <div class="vision-hint" id="visionHint" role="status" hidden></div>
+
+                  <div class="b-peek-sec">
+                    <div class="b-peek-sec-h"><h5>便签</h5><span id="peekNoteMeta">最后一条要点</span></div>
+                    <div class="b-quote" id="peekNote">暂无消息，先开个话头吧。</div>
+                  </div>
+
+                  <div class="b-peek-acts">
+                    <button class="b-btn sm" id="btnPeekModels" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-cube"></use></svg>换模型</button>
+                    <button class="b-btn sm" id="btnPeekParams" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-sliders"></use></svg>调参数</button>
+                  </div>
+                </div>
+              </aside>
+            </div>
+
+            <div class="b-composerwrap">
+              <div class="b-composer">
+                <div class="attach-row" id="attachRow" hidden></div>
+                <div class="b-cinput">
+                  <textarea id="input" rows="1" placeholder="说说你想完成的事，或粘贴报错、代码、文件内容…" spellcheck="false" autocomplete="off" aria-label="输入消息"></textarea>
+                </div>
+                <div class="b-crow">
+                  <button class="b-iconbtn" id="btnAttach" type="button" title="添加图片或文本文件（png / jpg / webp / txt / md / 代码等）" aria-label="添加图片或文本文件">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.8 1.8 0 0 1-2.5-2.5l7.6-7.6" />
+                    </svg>
+                  </button>
+                  <button class="b-btn sm b-optdraft" id="btnOptimizeDraft" type="button" title="整理输入框里的草稿（离线整理结构，也可用本地模型润色）" aria-label="优化输入草稿">
+                    <svg class="ic sm" aria-hidden="true"><use href="#i-sparkle"></use></svg>优化草稿
+                  </button>
+
+                  <div class="b-crow-push"></div>
+
                   <div class="composer-dock" id="composerDock" aria-label="模型、思考与技能">
                     <div class="dock-group dock-model">
                       <button class="model-picker dock-pill" id="btnModelPicker" type="button" aria-haspopup="dialog" aria-expanded="false" title="选择模型与思考强度">
                         <span class="model-dot" id="modelDot" data-status="none"></span>
                         <span class="model-name" id="modelName">未发现模型</span>
                         <span class="dock-sub" id="modelPickerSub">思考·跟随</span>
-                        <svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <svg class="chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                           <path d="M6 9l6 6 6-6" />
                         </svg>
                       </button>
                       <div class="model-menu dock-pop" id="modelMenu" role="dialog" aria-label="模型与思考设置" hidden>
                         <div class="dock-pop-title">模型</div>
                         <div class="model-menu-list" id="modelMenuList" role="listbox" aria-label="选择模型"></div>
-                        <div class="dock-pop-note">选中后首次发送时由引擎加载；显式加载/卸载请到「模型」工作区。</div>
+                        <div class="dock-pop-note">选中后首次发送时由引擎加载；显式加载 / 卸载请到「模型」页。</div>
                         <div class="dock-pop-divider" aria-hidden="true"></div>
                         <div class="thinking-switch dock-thinking" id="thinkingSwitch">
                           <span class="thinking-label">思考强度</span>
@@ -298,7 +287,7 @@
                       </div>
                     </div>
                     <div class="dock-group dock-skill">
-                      <button class="agent-chip dock-pill" id="btnAgentChip" type="button" title="切换技能" aria-label="当前技能" aria-haspopup="listbox" aria-expanded="false">
+                      <button class="agent-chip dock-pill" id="btnAgentChip" type="button" title="切换当前智能体 / 技能" aria-label="当前智能体与技能" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dock-kicker">技能</span>
                         <span class="agent-chip-ico" id="agentChipIcon"></span>
                         <span class="agent-chip-name" id="agentChipName">通用助手</span>
@@ -308,362 +297,292 @@
                       </button>
                       <div class="agent-menu dock-pop" id="agentMenu" role="listbox" aria-label="选择技能" hidden></div>
                     </div>
-                    <div class="composer-foot-tools dock-right">
-                      <div class="ctx-meter is-empty" id="ctxMeter" tabindex="0" role="group" aria-label="上下文用量">
-                        <span class="ctx-meter-text mono" id="ctxText">上下文 —</span>
-                        <span class="ctx-meter-bar" aria-hidden="true"><i class="ctx-meter-fill" id="ctxFill"></i></span>
+                  </div>
+
+                  <button class="send-btn" id="btnSend" type="button" aria-label="发送" disabled>
+                    <svg class="ico-send" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
+                    </svg>
+                    <svg class="ico-stop" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                      <rect x="7" y="7" width="10" height="10" rx="2" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="draft-opt-popover" id="draftOptPopover" role="dialog" aria-label="优化输入草稿" hidden>
+                  <div class="draft-opt-head">
+                    <div class="draft-opt-title"><span class="draft-opt-badge">✦</span><span>草稿整理预览</span></div>
+                    <button class="icon-btn" id="btnDraftOptClose" type="button" title="关闭预览（不影响草稿）" aria-label="关闭优化预览">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+                    </button>
+                  </div>
+                  <div class="draft-opt-meta" id="draftOptMeta">已生成离线结构化草稿（原文已保留）。点击「替换草稿」才会写回输入框。</div>
+                  <div class="draft-opt-result" id="draftOptResult" tabindex="0"></div>
+                  <div class="draft-opt-actions">
+                    <button class="btn btn-mini" id="btnDraftOptOnline" type="button" title="调用本地运行中的模型深度润色">AI 深度润色</button>
+                    <span class="draft-opt-spacer"></span>
+                    <button class="btn btn-mini" id="btnDraftOptCopy" type="button">复制</button>
+                    <button class="btn btn-mini is-primary" id="btnDraftOptApply" type="button">替换草稿</button>
+                  </div>
+                </div>
+                <div class="vision-hint" id="visionHint" role="status" hidden></div>
+              </div>
+
+              <div class="b-under">
+                <span class="composer-hint" id="composerHint">本地推理 · 对话仅保存在本机</span>
+                <span class="thinking-warn" id="thinkingWarn" tabindex="0" hidden>思考可能占满输出上限</span>
+                <span class="ctx-warn" id="ctxWarn" hidden></span>
+                <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
+                <div class="ctx-inline" id="ctxInline">
+                  <div class="ctx-meter is-empty" id="ctxMeter" tabindex="0" role="group" aria-label="上下文用量">
+                  <span class="ctx-meter-text mono" id="ctxText">上下文 —</span>
+                  <span class="ctx-meter-bar" aria-hidden="true"><i class="ctx-meter-fill" id="ctxFill"></i></span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 智能体页 -->
+          <section class="b-page b-agentspage" id="viewAgents" data-page="agents" hidden>
+            <div class="b-phead">
+              <div>
+                <div class="k">Agents</div>
+                <h1>挑一个搭子，开始今天的活</h1>
+                <p>先按领域找，卡片上就能看到擅长与推荐模型。点选后在右侧看设定，再决定要不要开聊。</p>
+              </div>
+              <div class="b-pacts">
+                <button class="b-btn" id="btnOpenSkills" type="button" title="管理聊天技能库，或从 GitHub 导入 SKILL.md">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-stack"></use></svg>技能库 / 导入
+                </button>
+                <button class="b-btn primary" id="btnNewAgent2" type="button">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-plus"></use></svg>新建智能体
+                </button>
+              </div>
+            </div>
+
+            <div class="b-agwrap">
+              <div class="b-agmain">
+                <div class="b-catbar-wrap">
+                  <div class="b-catbar" id="sideAgents">
+                    <button id="btnNewAgent" type="button" hidden>新建</button>
+                    <span id="agentCount" hidden></span>
+                    <div class="b-catlist" id="agentList" role="listbox" aria-label="智能体领域类目"></div>
+                  </div>
+                  <div class="b-agcatinfo">
+                    <div>
+                      <h3 id="agentsCatTitle">全部智能体</h3>
+                      <p id="agentsCatDesc">浏览全部内置智能体与你的自定义助手</p>
+                    </div>
+                    <div class="b-agcatside">
+                      <span class="mono" id="agentsCatCount"></span>
+                      <button class="b-btn sm" id="btnAgentsBackAll" type="button" hidden>查看全部类目</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="b-agtools">
+                  <div class="b-agsearch">
+                    <svg class="ic sm" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+                    <input id="agentSearch" type="text" placeholder="搜索全部智能体名称或简介" autocomplete="off" spellcheck="false" aria-label="搜索智能体" />
+                  </div>
+                  <div class="b-agsort" id="agentFilter" role="tablist" aria-label="智能体来源筛选">
+                    <button class="is-on" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
+                    <button type="button" data-filter="builtin" role="tab" aria-selected="false">内置</button>
+                    <button type="button" data-filter="custom" role="tab" aria-selected="false">自定义</button>
+                  </div>
+                </div>
+
+                <div class="b-aggrid" id="agentsGrid"></div>
+                <div class="b-emptybox" id="agentsEmpty" hidden>
+                  <h3 id="agentsEmptyTitle">该分类下还没有匹配的智能体</h3>
+                  <p id="agentsEmptySub">可以换个类目、清空搜索词，或新建一个专属智能体。</p>
+                  <button class="b-btn" id="btnAgentFilterReset" type="button">查看全部智能体</button>
+                </div>
+              </div>
+
+              <aside class="b-peek b-agpeek" id="agentPeek" aria-label="智能体详情"></aside>
+            </div>
+          </section>
+
+          <!-- 模型页 -->
+          <section class="b-page b-modelspage" id="viewModels" data-page="models" hidden>
+            <div class="b-phead">
+              <div>
+                <div class="k">Models</div>
+                <h1>模型书架</h1>
+                <p>本地的 GGUF 模型按量化、大小和上下文排好；想找新的，就去 Hugging Face 寻一本回来。</p>
+              </div>
+              <div class="b-pacts">
+                <button class="b-btn" id="btnModelsOpen" type="button">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-folder-open"></use></svg>打开目录
+                </button>
+                <button class="b-btn" id="btnModelsRefresh" type="button">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-arrow-clockwise"></use></svg>刷新
+                </button>
+                <button class="b-btn primary" id="btnModelsPick" type="button">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-folder"></use></svg>选择目录…
+                </button>
+              </div>
+            </div>
+
+            <div class="b-modelstop">
+              <div class="b-mstat hero"><small>本地书架</small><div class="v"><span id="statTotal">0</span><em>个模型</em><span class="v-sep">·</span><span id="statLoaded">0</span><em>已加载</em></div></div>
+              <div class="b-mstat"><small>推理后端</small><div class="v" id="statBackend">Vulkan</div></div>
+              <div class="b-mstat"><small>模型目录</small><div class="v path mono" id="statDir">—</div></div>
+              <div class="b-mstat"><small>在线寻模</small><div class="v"><button class="b-linkbtn" id="statGoOnline" type="button">去 Hugging Face 找一本 →</button></div></div>
+            </div>
+
+            <div class="b-modelwrap">
+              <div class="b-modelsheet">
+                <div class="b-mtabs">
+                  <button class="b-mtab is-on" id="tabLocalModels" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-hard-drives"></use></svg>本地书架</button>
+                  <button class="b-mtab" id="tabOnlineModels" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-globe"></use></svg>在线寻模 · Hugging Face</button>
+                  <span class="push"></span>
+                  <button class="b-btn sm" id="btnHealthScan" type="button"><svg class="ic sm" aria-hidden="true"><use href="#i-shield"></use></svg>一键体检</button>
+                </div>
+
+                <div class="b-mpane is-on" id="modelLocalPane">
+                  <div class="b-mfilter" id="modelFilterBar" role="tablist" aria-label="本地模型筛选">
+                    <button class="b-fchip is-on" type="button" data-mfilter="all">全部</button>
+                    <button class="b-fchip" type="button" data-mfilter="ready">可立即加载</button>
+                    <button class="b-fchip" type="button" data-mfilter="loaded">已加载</button>
+                    <button class="b-fchip" type="button" data-mfilter="embed">嵌入 / 重排</button>
+                    <div class="b-mfind">
+                      <svg class="ic sm" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+                      <input id="modelFilterInput" type="text" placeholder="筛选模型名或量化格式" autocomplete="off" spellcheck="false" aria-label="筛选本地模型" />
+                    </div>
+                  </div>
+                  <div class="b-healthbanner" id="healthBanner" hidden></div>
+                  <div class="b-modeltable">
+                    <div class="b-mthead" aria-hidden="true">
+                      <span>模型</span><span>量化</span><span>大小</span><span>上下文</span><span>状态</span><span>操作</span>
+                    </div>
+                    <div class="models-grid" id="modelsGrid"></div>
+                    <div class="b-emptybox" id="modelsEmpty" hidden>
+                      <div class="b-emptybox-mark" id="modelsEmptyGlyph" aria-hidden="true">LL</div>
+                      <h3 id="modelsEmptyTitle">模型书架还是空的</h3>
+                      <p id="modelsEmptyDesc">选一个本地 GGUF 模型目录，或者去 Hugging Face 在线找一本回来。</p>
+                      <div class="b-emptybox-acts">
+                        <button class="b-btn primary" id="btnModelsPickEmpty" type="button">选择模型目录…</button>
+                        <button class="b-btn" id="btnEmptyGoOnline" type="button">去在线寻模</button>
                       </div>
                     </div>
                   </div>
-                  <div class="composer-foot">
-                    <span id="composerHint" class="composer-hint">本地推理 · 对话仅保存在本机</span>
-                    <span class="thinking-warn" id="thinkingWarn" tabindex="0" hidden>思考可能占满输出上限</span>
-                    <span class="ctx-warn" id="ctxWarn" hidden></span>
-                    <span class="gen-params mono" id="genParams">温度 0.80 · 上下文 默认</span>
+                </div>
+
+                <div class="b-mpane" id="modelOnlinePane" hidden>
+                  <div class="hf-netbar" id="hfNetBar">
+                    <span class="hf-net-dot" id="hfNetDot" data-state="checking"></span>
+                    <span class="hf-net-text" id="hfNetText">正在检测 Hugging Face 线路…</span>
+                    <div class="hf-net-actions">
+                      <button class="b-btn sm" id="btnHfTestNet" type="button">测试线路</button>
+                      <button class="b-btn sm" id="btnOpenNetSettings" type="button">网络与代理设置</button>
+                    </div>
                   </div>
-                  <div class="suggest-grid" id="suggestGrid"></div>
+                  <div class="hf-controls">
+                    <div class="hf-search-row">
+                      <div class="search-box hf-search-box">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.2 4.2" /></svg>
+                        <input id="hfSearchInput" type="text" placeholder="搜索 GGUF 模型，如 Qwen、DeepSeek、Llama…" autocomplete="off" spellcheck="false" aria-label="搜索 Hugging Face 模型" />
+                      </div>
+                      <select class="select hf-sort-select" id="hfSortSelect" aria-label="排序方式">
+                        <option value="downloads">最多下载</option>
+                        <option value="likes">最多点赞</option>
+                        <option value="lastModified">最新更新</option>
+                      </select>
+                      <button class="b-btn primary" id="btnHfSearch" type="button">搜索</button>
+                    </div>
+                    <div class="hf-recommend-row">
+                      <input class="input hf-rec-input" id="hfRecommendInput" type="text" placeholder="大白话提需求：例如「16G 显存能跑的最新代码模型」…" autocomplete="off" spellcheck="false" aria-label="自然语言模型推荐" />
+                      <button class="b-btn" id="btnHfRecommend" type="button">智能推荐</button>
+                    </div>
+                    <div class="hf-quick-row">
+                      <span class="hf-quick-label">快捷找：</span>
+                      <button class="hf-quick-chip" type="button" data-hf-quick="recommend:最新发布的热门开源 GGUF 模型">最新热门开源</button>
+                      <button class="hf-quick-chip" type="button" data-hf-quick="search:Qwen3 GGUF">Qwen3</button>
+                      <button class="hf-quick-chip" type="button" data-hf-quick="search:DeepSeek GGUF">DeepSeek</button>
+                      <button class="hf-quick-chip" type="button" data-hf-quick="recommend:代码能力强的编程模型">代码模型</button>
+                      <button class="hf-quick-chip" type="button" data-hf-quick="recommend:16G 显存流畅运行的小参数模型">16G 显存轻松跑</button>
+                    </div>
+                    <div class="hf-status-line" id="hfStatusLine">提示：下载前会自动读取远端 GGUF 文件头做架构预检，不兼容的模型会直接拦截，不浪费你的带宽。</div>
+                  </div>
+                  <div class="b-mpane-scroll">
+                    <div class="hf-results" id="hfResults"></div>
+                  </div>
                 </div>
               </div>
+
+              <aside class="b-peek b-modelpeek" aria-label="模型环境与目录">
+                <div class="b-peekcard">
+                  <h4>当前模型</h4>
+                  <div class="b-peek-model">
+                    <span class="b-aicon sm" aria-hidden="true"><svg class="ic sm"><use href="#i-cube"></use></svg></span>
+                    <div><b id="modelPeekName">尚未加载</b><span id="modelPeekSub">从左侧书架挑一本开始</span></div>
+                  </div>
+                  <div class="b-prow"><span class="b-pk">显存</span><span class="r mono" id="modelPeekVram">—</span></div>
+                  <div class="b-meter"><i id="modelPeekVramFill"></i></div>
+                  <div class="b-prow b-prow-pad"><span class="b-pk">上下文</span><span class="r mono" id="modelPeekCtx">—</span></div>
+                  <div class="b-prow"><span class="b-pk">已加载</span><b id="modelPeekLoaded">—</b></div>
+                </div>
+
+                <div class="b-peekcard" id="sideModels">
+                  <h4>模型目录</h4>
+                  <div class="b-dirpath mono" id="sideModelsDir">尚未设置</div>
+                  <span class="b-tag" id="sideModelsChip" hidden></span>
+                  <div class="b-peek-acts b-peek-acts-pad">
+                    <button class="b-btn sm" id="sidePickModels" type="button">更换目录</button>
+                    <button class="b-btn sm" id="sideOpenModels" type="button">打开文件夹</button>
+                  </div>
+                </div>
+              </aside>
             </div>
           </section>
 
-          <!-- 工作区 2：模型中心（本地体检 + Hugging Face 在线库） -->
-          <section class="view" id="viewModels" hidden>
-            <header class="page-head">
-              <div class="page-head-text">
-                <h2 class="page-title">模型中心</h2>
-                <p class="page-desc">管理本地 GGUF 模型、一键体检报错原因，或从 Hugging Face 检索下载最新开源模型。</p>
+          <!-- 设置页（原设置抽屉改为页面内三栏） -->
+          <section class="b-page b-setpage" id="viewSettings" data-page="settings" hidden>
+            <div class="b-phead">
+              <div>
+                <div class="k">Settings</div>
+                <h1 id="drawerTitle">设置</h1>
+                <p>服务、推理默认、网络与引擎都收在这里，改完即时生效，全部设置只保存在本机。</p>
               </div>
-              <div class="page-actions">
-                <button class="btn btn-mini" id="btnModelsPick" type="button">选择目录…</button>
-                <button class="btn btn-mini" id="btnModelsOpen" type="button">打开目录</button>
-                <button class="icon-btn" id="btnModelsRefresh" type="button" title="刷新模型列表" aria-label="刷新模型列表">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V9h-4.5" />
-                  </svg>
+              <div class="b-pacts">
+                <button class="b-btn" id="btnCloseDrawer" type="button" title="返回对话">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-chat"></use></svg>返回对话
                 </button>
               </div>
-            </header>
-
-            <div class="stat-row">
-              <div class="stat">
-                <div class="stat-k">模型目录</div>
-                <div class="stat-v stat-path mono" id="statDir">未设置</div>
-              </div>
-              <div class="stat">
-                <div class="stat-k">本地主模型</div>
-                <div class="stat-v"><span class="mono stat-num" id="statTotal">0</span> 个</div>
-              </div>
-              <div class="stat">
-                <div class="stat-k">已加载</div>
-                <div class="stat-v"><span class="mono stat-num" id="statLoaded">0</span> 个</div>
-              </div>
-              <div class="stat">
-                <div class="stat-k">显卡 / 显存</div>
-                <div class="stat-v stat-backend" id="statBackend">检测中…</div>
-              </div>
             </div>
 
-            <div class="model-tabs" role="tablist" aria-label="模型中心分区">
-              <button class="model-tab is-active" id="tabLocalModels" data-mtab="local" type="button" role="tab" aria-selected="true">本地模型</button>
-              <button class="model-tab" id="tabOnlineModels" data-mtab="online" type="button" role="tab" aria-selected="false">在线模型库 · Hugging Face</button>
-              <div class="model-tab-spacer"></div>
-              <button class="btn btn-mini" id="btnHealthScan" type="button" data-mtab-show="local">一键体检全部模型</button>
-            </div>
-
-            <div class="model-pane" id="modelLocalPane">
-              <div class="health-banner" id="healthBanner" hidden></div>
-              <div class="page-scroll">
-                <div class="models-grid" id="modelsGrid"></div>
-                <div class="models-empty" id="modelsEmpty" hidden>
-                  <div class="empty-mark"><span class="empty-glyph" id="modelsEmptyGlyph"></span></div>
-                  <h3 class="models-empty-title" id="modelsEmptyTitle">还没有发现模型</h3>
-                  <p class="models-empty-desc" id="modelsEmptyDesc">把 .gguf 模型文件放进模型目录，llama.cpp 会自动识别；也可以去在线模型库直接下载。</p>
-                  <div class="models-empty-steps">
-                    <span><b>01</b> 选择存放 .gguf 的文件夹</span>
-                    <span><b>02</b> 或在「在线模型库」一键下载</span>
-                    <span><b>03</b> 先点「体检」确认兼容再加载</span>
-                  </div>
-                  <div class="models-empty-actions">
-                    <button class="btn btn-mini is-primary" id="btnModelsPickEmpty" type="button">选择模型目录</button>
-                    <button class="btn btn-mini" id="btnEmptyGoOnline" type="button">去在线模型库下载</button>
-                  </div>
+            <div class="set-layout b-setwrap" id="settingsDrawer" data-section="service" role="region" aria-labelledby="drawerTitle">
+              <nav class="set-nav b-setnav" id="setNav" role="tablist" aria-label="设置分类">
+                <button class="set-nav-item is-active" type="button" data-set="service" role="tab" aria-selected="true">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-plugs-connected"></use></svg><span>服务与目录</span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="inference" role="tab" aria-selected="false">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-sliders"></use></svg><span>推理参数</span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="general" role="tab" aria-selected="false">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-gear"></use></svg><span>通用</span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="network" role="tab" aria-selected="false">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-globe"></use></svg><span>下载与网络</span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-terminal"></use></svg><span>运行日志</span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="engine" role="tab" aria-selected="false" id="setNavEngine">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-cpu"></use></svg><span>引擎更新</span><span class="set-nav-dot" id="engineNavDot" hidden title="发现新版本"></span>
+                </button>
+                <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-info"></use></svg><span>关于</span>
+                </button>
+                <div class="set-nav-foot">
+                  <span class="set-nav-ver mono" id="aboutVersion">v3.9.0</span>
+                  <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
                 </div>
-              </div>
-            </div>
+              </nav>
 
-            <div class="model-pane" id="modelOnlinePane" hidden>
-              <div class="hf-netbar" id="hfNetBar">
-                <span class="hf-net-dot" id="hfNetDot" data-state="checking"></span>
-                <span class="hf-net-text" id="hfNetText">正在检测 Hugging Face 线路…</span>
-                <div class="hf-net-actions">
-                  <button class="btn btn-mini" id="btnHfTestNet" type="button">测试线路</button>
-                  <button class="btn btn-mini" id="btnOpenNetSettings" type="button">网络与代理设置</button>
-                </div>
-              </div>
-              <div class="hf-controls">
-                <div class="hf-search-row">
-                  <div class="search-box hf-search-box">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.2 4.2" /></svg>
-                    <input id="hfSearchInput" type="text" placeholder="搜索 GGUF 模型，如 Qwen4 GGUF、DeepSeek、Llama…" autocomplete="off" spellcheck="false" aria-label="搜索 Hugging Face 模型" />
-                  </div>
-                  <select class="select hf-sort-select" id="hfSortSelect" aria-label="排序方式">
-                    <option value="downloads">最多下载</option>
-                    <option value="likes">最多点赞</option>
-                    <option value="lastModified">最新更新</option>
-                  </select>
-                  <button class="btn btn-mini is-primary" id="btnHfSearch" type="button">搜索</button>
-                </div>
-                <div class="hf-recommend-row">
-                  <input class="input hf-rec-input" id="hfRecommendInput" type="text" placeholder="大白话提需求：例如「16G 显存能跑的最新代码模型」…" autocomplete="off" spellcheck="false" aria-label="自然语言模型推荐" />
-                  <button class="btn btn-mini" id="btnHfRecommend" type="button">智能推荐</button>
-                </div>
-                <div class="hf-quick-row">
-                  <span class="hf-quick-label">快捷找：</span>
-                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:最新发布的热门开源 GGUF 模型">最新热门开源</button>
-                  <button class="hf-quick-chip" type="button" data-hf-quick="search:Qwen4 GGUF">Qwen4</button>
-                  <button class="hf-quick-chip" type="button" data-hf-quick="search:DeepSeek GGUF">DeepSeek</button>
-                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:代码能力强的编程模型">代码模型</button>
-                  <button class="hf-quick-chip" type="button" data-hf-quick="recommend:16G 显存流畅运行的小参数模型">16G 显存轻松跑</button>
-                </div>
-                <div class="hf-status-line" id="hfStatusLine">提示：下载前会自动读取远端 GGUF 文件头做架构预检，不兼容的模型（如 PLE 分包）会直接拦截，不浪费你的带宽。</div>
-              </div>
-              <div class="page-scroll">
-                <div class="hf-results" id="hfResults"></div>
-              </div>
-            </div>
-          </section>
-
-          <!-- 工作区 3：智能体 -->
-          <section class="view" id="viewAgents" hidden>
-            <header class="page-head">
-              <div class="page-head-text">
-                <h2 class="page-title">智能体</h2>
-                <p class="page-desc">左侧选领域类目，右侧挑小智能体。点卡片选中查看，点「开始对话」才进入聊天。</p>
-              </div>
-              <div class="page-actions">
-                <button class="btn btn-mini" id="btnOpenSkills" type="button" title="管理聊天技能库，或从 GitHub 导入 SKILL.md">技能库 / 导入</button>
-                <button class="btn btn-mini is-primary" id="btnNewAgent2" type="button">＋ 新建智能体</button>
-              </div>
-            </header>
-            <div class="page-tools">
-              <div class="search-box">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="6.5" />
-                  <path d="M16 16l4.2 4.2" />
-                </svg>
-                <input id="agentSearch" type="text" placeholder="搜索全部智能体名称或简介" autocomplete="off" spellcheck="false" aria-label="搜索智能体" />
-              </div>
-              <div class="filter-chips" id="agentFilter" role="tablist" aria-label="智能体来源筛选">
-                <button class="filter-chip is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
-                <button class="filter-chip" type="button" data-filter="builtin" role="tab" aria-selected="false">内置</button>
-                <button class="filter-chip" type="button" data-filter="custom" role="tab" aria-selected="false">自定义</button>
-              </div>
-            </div>
-            <div class="page-scroll">
-              <div class="agents-cat-bar">
-                <div class="agents-cat-info">
-                  <h3 class="agents-cat-title" id="agentsCatTitle">全部智能体</h3>
-                  <p class="agents-cat-desc" id="agentsCatDesc">浏览全部内置智能体与你的自定义助手</p>
-                </div>
-                <div class="agents-cat-side">
-                  <span class="agents-cat-count" id="agentsCatCount"></span>
-                  <button class="btn btn-mini" id="btnAgentsBackAll" type="button" hidden>查看全部类目</button>
-                </div>
-              </div>
-              <div class="agents-grid" id="agentsGrid"></div>
-              <div class="agents-empty" id="agentsEmpty" hidden>
-                <p class="agents-empty-title" id="agentsEmptyTitle">该分类下还没有匹配的智能体</p>
-                <p class="agents-empty-sub" id="agentsEmptySub">可以换个类目、清空搜索词，或新建一个专属智能体。</p>
-                <button class="btn btn-mini" id="btnAgentFilterReset" type="button">查看全部智能体</button>
-              </div>
-            </div>
-          </section>
-        </main>
-      </div>
-    </div>
-
-    <!-- 智能体编辑弹窗 -->
-    <div class="modal-root" id="agentModal" hidden>
-      <div class="modal-scrim" id="agentModalScrim"></div>
-      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
-        <header class="modal-head">
-          <h3 class="modal-title" id="agentModalTitle">新建智能体</h3>
-          <button class="icon-btn" id="btnAgentCancelX" type="button" aria-label="关闭" title="关闭">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-              <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />
-            </svg>
-          </button>
-        </header>
-        <div class="modal-body">
-          <div class="agent-builtin-hint" id="agentBuiltinHint" hidden></div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentName">名称 <span class="req">*</span></label>
-              <span class="field-side">最多 24 字</span>
-            </div>
-            <input class="input input-wide" id="inputAgentName" type="text" maxlength="24" placeholder="例如：周报小助手" spellcheck="false" autocomplete="off" />
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <span class="field-label">图标</span>
-            </div>
-            <div class="icon-row" id="agentIconRow" role="radiogroup" aria-label="智能体图标"></div>
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentCategory">所属类目</label>
-              <span class="field-side">决定它出现在左侧哪个分类下</span>
-            </div>
-            <select class="select" id="inputAgentCategory">
-              <option value="office">会议与办公</option>
-              <option value="ops">模型与工具</option>
-              <option value="dev">编程开发</option>
-              <option value="study" selected>学习与创作</option>
-            </select>
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentDesc">一句话简介</label>
-              <span class="field-side">最多 80 字</span>
-            </div>
-            <input class="input input-wide" id="inputAgentDesc" type="text" maxlength="80" placeholder="它擅长什么？" spellcheck="false" autocomplete="off" />
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentPrompt">系统提示词</label>
-              <div class="field-side field-side-btns">
-                <button class="link-btn opt-link-btn" id="btnAgentOptimizePrompt" type="button" title="本地规则离线优化（即时、保留原文、不联网）">✨ AI 优化提示词</button>
-                <button class="link-btn opt-link-btn" id="btnAgentOptOnline" type="button" title="调用本地运行中的模型做深度润色">深度润色</button>
-              </div>
-            </div>
-            <textarea class="textarea" id="inputAgentPrompt" rows="6" placeholder="告诉模型：它是谁、要遵守什么规则、输出成什么格式。" spellcheck="false"></textarea>
-            <div class="agent-opt-panel" id="agentOptPanel" hidden>
-              <div class="agent-opt-meta" id="agentOptMeta"></div>
-              <div class="agent-opt-result" id="agentOptResult" tabindex="0"></div>
-              <div class="agent-opt-btns">
-                <button class="btn btn-mini is-primary" id="btnAgentOptApply" type="button">采用此版本</button>
-                <button class="btn btn-mini" id="btnAgentOptDiscard" type="button">放弃预览</button>
-              </div>
-            </div>
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentTemp">温度</label>
-              <span class="field-side mono" id="agentTempVal">0.70</span>
-            </div>
-            <input class="range" id="inputAgentTemp" type="range" min="0" max="2" step="0.01" />
-            <div class="field-tip">越低越稳定（写代码、翻译），越高越有创造力（写作、头脑风暴）。</div>
-          </div>
-          <div class="field agent-sampling-field">
-            <div class="field-head">
-              <span class="field-label">专属采样参数</span>
-              <span class="field-side">留空即跟随全局 · 上限 32768</span>
-            </div>
-            <div class="agent-sampling-grid">
-              <label class="mini-field"><span>Top P</span><input class="input mono" id="inputAgentTopP" type="number" min="0.01" max="1" step="0.05" placeholder="跟随全局" /></label>
-              <label class="mini-field"><span>Top K</span><input class="input mono" id="inputAgentTopK" type="number" min="0" max="200" step="1" placeholder="跟随全局" /></label>
-              <label class="mini-field"><span>重复惩罚</span><input class="input mono" id="inputAgentRepeatPenalty" type="number" min="0.5" max="2" step="0.05" placeholder="跟随全局" /></label>
-              <label class="mini-field"><span>最大回复 tokens</span><input class="input mono" id="inputAgentMaxTokens" type="number" min="0" max="32768" step="1" placeholder="0 或留空" /></label>
-              <label class="mini-field mini-field-wide"><span>思考强度偏好</span><select class="select" id="inputAgentThinking">
-                <option value="">跟随全局</option>
-                <option value="off">不思考（直接出正文，最快）</option>
-                <option value="low">低（思考较短）</option>
-                <option value="medium">中（适中的思考）</option>
-                <option value="high">高（更充分的思考）</option>
-              </select></label>
-            </div>
-          </div>
-          <div class="field">
-            <div class="field-head">
-              <label class="field-label" for="inputAgentSuggest">建议开场</label>
-              <span class="field-side">每行一条，最多 3 条</span>
-            </div>
-            <textarea class="textarea" id="inputAgentSuggest" rows="3" placeholder="欢迎页会把它显示成可点击的建议卡" spellcheck="false"></textarea>
-          </div>
-          <div class="form-error" id="agentFormError" role="alert" hidden></div>
-        </div>
-        <footer class="modal-foot">
-          <button class="btn btn-mini btn-reset-builtin" id="btnAgentResetBuiltin" type="button" title="删除此内置智能体的个人调优，恢复出厂默认提示词与参数" hidden>恢复内置默认</button>
-          <div class="modal-foot-btns agent-modal-foot-btns">
-            <button class="btn btn-mini" id="btnAgentCancel" type="button">取消</button>
-            <button class="btn btn-mini is-primary" id="btnAgentSave" type="button">保存智能体</button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
-    <!-- 聊天技能库 / 导入弹窗（v3.5） -->
-    <div class="modal-root" id="skillModal" hidden>
-      <div class="modal-scrim" id="skillModalScrim"></div>
-      <div class="modal modal-lg skill-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
-        <header class="modal-head">
-          <h3 class="modal-title" id="skillModalTitle">聊天技能库</h3>
-          <button class="icon-btn" id="btnSkillModalClose" type="button" aria-label="关闭技能库" title="关闭 (Esc)">×</button>
-        </header>
-        <div class="modal-body skill-modal-body">
-          <div class="skill-summary" id="skillSummary"></div>
-          <div class="skill-cats" id="skillCats" role="tablist" aria-label="技能分类"></div>
-          <div class="skill-list" id="skillList"></div>
-          <details class="skill-import" id="skillImportBox">
-            <summary>＋ 从 GitHub / skills 市场导入 SKILL.md</summary>
-            <div class="skill-import-grid">
-              <label class="skill-field">
-                <span>技能链接（GitHub 文件页 / raw 链接 / SKILL.md 直链）</span>
-                <input class="input" id="skillImportUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo/blob/main/skills/xxx/SKILL.md" />
-              </label>
-              <label class="skill-field">
-                <span>安装到分类</span>
-                <select class="select" id="skillImportCategory"></select>
-              </label>
-              <label class="skill-field skill-field-full">
-                <span>或粘贴 SKILL.md 内容（离线可用；填写链接时也可同时粘贴）</span>
-                <textarea class="textarea" id="skillImportText" rows="4" placeholder="---&#10;name: my-skill&#10;description: 这个技能做什么、什么时候使用&#10;---&#10;# My Skill&#10;..." spellcheck="false"></textarea>
-              </label>
-              <div class="skill-import-actions">
-                <span class="skill-import-msg" id="skillImportMsg" role="status"></span>
-                <button class="btn btn-mini is-primary" id="btnSkillImport" type="button">导入并安装</button>
-              </div>
-            </div>
-          </details>
-        </div>
-        <footer class="modal-foot modal-foot-between">
-          <span class="skill-foot-note">内置技能来自 Anthropic / obra / Vercel / Matt Pocock 等公开仓库，已蒸馏为中文聊天指令；仅作为提示词使用，不执行技能脚本。</span>
-          <button class="btn btn-mini" id="btnSkillModalDone" type="button">完成</button>
-        </footer>
-      </div>
-    </div>
-
-    <!-- 设置弹窗（居中，分类导航） -->
-    <div class="drawer-scrim" id="drawerScrim"></div>
-    <aside class="drawer panel" id="settingsDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" aria-hidden="true">
-      <header class="drawer-head">
-        <div class="drawer-title">
-          <h2 id="drawerTitle">设置</h2>
-        </div>
-        <button class="icon-btn" id="btnCloseDrawer" type="button" aria-label="关闭设置" title="关闭设置 (Esc)">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />
-          </svg>
-        </button>
-      </header>
-
-      <div class="set-layout">
-        <nav class="set-nav" id="setNav" role="tablist" aria-label="设置分类">
-          <button class="set-nav-item is-active" type="button" data-set="service" role="tab" aria-selected="true">服务与目录</button>
-          <button class="set-nav-item" type="button" data-set="inference" role="tab" aria-selected="false">推理参数</button>
-          <button class="set-nav-item" type="button" data-set="general" role="tab" aria-selected="false">通用</button>
-          <button class="set-nav-item" type="button" data-set="network" role="tab" aria-selected="false">下载与网络</button>
-          <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">运行日志</button>
-          <button class="set-nav-item" type="button" data-set="engine" role="tab" aria-selected="false" id="setNavEngine">引擎更新<span class="set-nav-dot" id="engineNavDot" hidden title="发现新版本"></span></button>
-          <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
-          <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.9.0</span>
-            <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
-          </div>
-        </nav>
-
-        <div class="drawer-body" id="drawerBody">
+              <div class="drawer-body b-setbody" id="drawerBody">
           <section class="set-section" data-set="service">
             <h3 class="set-title">服务</h3>
             <div class="field">
@@ -989,9 +908,191 @@
 
             <div class="field-tip eng-last-check" id="engineLastCheck">上次检查：尚未检查</div>
           </section>
-        </div>
+
+              </div>
+
+              <aside class="b-setnotes" id="setNotes" aria-label="当前生效说明">
+                <div class="b-peekcard">
+                  <h4>当前网络策略</h4>
+                  <div class="b-prow"><span class="b-pk">下载源</span><b id="noteNetSource">跟随默认</b></div>
+                  <div class="b-prow"><span class="b-pk">HF 线路</span><b id="noteNetRoute">自动</b></div>
+                  <div class="b-prow"><span class="b-pk">代理</span><span class="r" id="noteNetProxy">未设置</span></div>
+                  <p class="b-notehint">改动保存后会立即用于后续的引擎下载与 Hugging Face 请求；正在进行的下载任务会沿用旧设置直到结束。</p>
+                </div>
+                <div class="b-peekcard">
+                  <h4>小提示</h4>
+                  <p>如果下载总是卡在 0%，优先点「测试线路」；国内网络建议开启镜像或填写本机代理。</p>
+                </div>
+              </aside>
+            </div>
+          </section>
+        </main>
       </div>
-    </aside>
+    </div>
+
+    <div class="drawer-scrim" id="drawerScrim" hidden></div>
+<!-- 全局搜索浮层（Ctrl K） -->
+    <div class="b-scrim" id="searchScrim" hidden></div>
+    <div class="b-searchpalette" id="searchPalette" role="dialog" aria-modal="true" aria-label="全局搜索" hidden>
+      <div class="b-sp-input">
+        <svg class="ic" aria-hidden="true"><use href="#i-magnifying-glass"></use></svg>
+        <input id="searchPaletteInput" type="text" placeholder="搜索会话、智能体、模型…" autocomplete="off" spellcheck="false" aria-label="全局搜索关键词" />
+        <kbd>Esc</kbd>
+      </div>
+      <div class="b-sp-results" id="searchPaletteResults" role="listbox" aria-label="搜索结果"></div>
+      <div class="b-sp-foot"><span>↑↓ 选择</span><span>Enter 打开</span><span>Esc 关闭</span></div>
+    </div>
+
+    <!-- 智能体编辑弹窗 -->
+    <div class="modal-root" id="agentModal" hidden>
+      <div class="modal-scrim" id="agentModalScrim"></div>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="agentModalTitle">新建智能体</h3>
+          <button class="icon-btn" id="btnAgentCancelX" type="button" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M5.5 5.5l13 13M18.5 5.5l-13 13" />
+            </svg>
+          </button>
+        </header>
+        <div class="modal-body">
+          <div class="agent-builtin-hint" id="agentBuiltinHint" hidden></div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentName">名称 <span class="req">*</span></label>
+              <span class="field-side">最多 24 字</span>
+            </div>
+            <input class="input input-wide" id="inputAgentName" type="text" maxlength="24" placeholder="例如：周报小助手" spellcheck="false" autocomplete="off" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <span class="field-label">图标</span>
+            </div>
+            <div class="icon-row" id="agentIconRow" role="radiogroup" aria-label="智能体图标"></div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentCategory">所属类目</label>
+              <span class="field-side">决定它归入上方哪个分类</span>
+            </div>
+            <select class="select" id="inputAgentCategory">
+              <option value="office">会议与办公</option>
+              <option value="ops">模型与工具</option>
+              <option value="dev">编程开发</option>
+              <option value="study" selected>学习与效率</option>
+            </select>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentDesc">一句话简介</label>
+              <span class="field-side">最多 80 字</span>
+            </div>
+            <input class="input input-wide" id="inputAgentDesc" type="text" maxlength="80" placeholder="它擅长什么？" spellcheck="false" autocomplete="off" />
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentPrompt">系统提示词</label>
+              <div class="field-side field-side-btns">
+                <button class="link-btn opt-link-btn" id="btnAgentOptimizePrompt" type="button" title="本地规则离线优化（即时、保留原文、不联网）">✨ AI 优化提示词</button>
+                <button class="link-btn opt-link-btn" id="btnAgentOptOnline" type="button" title="调用本地运行中的模型做深度润色">深度润色</button>
+              </div>
+            </div>
+            <textarea class="textarea" id="inputAgentPrompt" rows="6" placeholder="告诉模型：它是谁、要遵守什么规则、输出成什么格式。" spellcheck="false"></textarea>
+            <div class="agent-opt-panel" id="agentOptPanel" hidden>
+              <div class="agent-opt-meta" id="agentOptMeta"></div>
+              <div class="agent-opt-result" id="agentOptResult" tabindex="0"></div>
+              <div class="agent-opt-btns">
+                <button class="btn btn-mini is-primary" id="btnAgentOptApply" type="button">采用此版本</button>
+                <button class="btn btn-mini" id="btnAgentOptDiscard" type="button">放弃预览</button>
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentTemp">温度</label>
+              <span class="field-side mono" id="agentTempVal">0.70</span>
+            </div>
+            <input class="range" id="inputAgentTemp" type="range" min="0" max="2" step="0.01" />
+            <div class="field-tip">越低越稳定（写代码、翻译），越高越有创造力（写作、头脑风暴）。</div>
+          </div>
+          <div class="field agent-sampling-field">
+            <div class="field-head">
+              <span class="field-label">专属采样参数</span>
+              <span class="field-side">留空即跟随全局 · 上限 32768</span>
+            </div>
+            <div class="agent-sampling-grid">
+              <label class="mini-field"><span>Top P</span><input class="input mono" id="inputAgentTopP" type="number" min="0.01" max="1" step="0.05" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>Top K</span><input class="input mono" id="inputAgentTopK" type="number" min="0" max="200" step="1" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>重复惩罚</span><input class="input mono" id="inputAgentRepeatPenalty" type="number" min="0.5" max="2" step="0.05" placeholder="跟随全局" /></label>
+              <label class="mini-field"><span>最大回复 tokens</span><input class="input mono" id="inputAgentMaxTokens" type="number" min="0" max="32768" step="1" placeholder="0 或留空" /></label>
+              <label class="mini-field mini-field-wide"><span>思考强度偏好</span><select class="select" id="inputAgentThinking">
+                <option value="">跟随全局</option>
+                <option value="off">不思考（直接出正文，最快）</option>
+                <option value="low">低（思考较短）</option>
+                <option value="medium">中（适中的思考）</option>
+                <option value="high">高（更充分的思考）</option>
+              </select></label>
+            </div>
+          </div>
+          <div class="field">
+            <div class="field-head">
+              <label class="field-label" for="inputAgentSuggest">建议开场</label>
+              <span class="field-side">每行一条，最多 3 条</span>
+            </div>
+            <textarea class="textarea" id="inputAgentSuggest" rows="3" placeholder="欢迎页会把它显示成可点击的建议卡" spellcheck="false"></textarea>
+          </div>
+          <div class="form-error" id="agentFormError" role="alert" hidden></div>
+        </div>
+        <footer class="modal-foot">
+          <button class="btn btn-mini btn-reset-builtin" id="btnAgentResetBuiltin" type="button" title="删除此内置智能体的个人调优，恢复出厂默认提示词与参数" hidden>恢复内置默认</button>
+          <div class="modal-foot-btns agent-modal-foot-btns">
+            <button class="btn btn-mini" id="btnAgentCancel" type="button">取消</button>
+            <button class="btn btn-mini is-primary" id="btnAgentSave" type="button">保存智能体</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- 聊天技能库 / 导入弹窗（v3.5） -->
+    <div class="modal-root" id="skillModal" hidden>
+      <div class="modal-scrim" id="skillModalScrim"></div>
+      <div class="modal modal-lg skill-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="skillModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="skillModalTitle">聊天技能库</h3>
+          <button class="icon-btn" id="btnSkillModalClose" type="button" aria-label="关闭技能库" title="关闭 (Esc)">×</button>
+        </header>
+        <div class="modal-body skill-modal-body">
+          <div class="skill-summary" id="skillSummary"></div>
+          <div class="skill-cats" id="skillCats" role="tablist" aria-label="技能分类"></div>
+          <div class="skill-list" id="skillList"></div>
+          <details class="skill-import" id="skillImportBox">
+            <summary>＋ 从 GitHub / skills 市场导入 SKILL.md</summary>
+            <div class="skill-import-grid">
+              <label class="skill-field">
+                <span>技能链接（GitHub 文件页 / raw 链接 / SKILL.md 直链）</span>
+                <input class="input" id="skillImportUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repo/blob/main/skills/xxx/SKILL.md" />
+              </label>
+              <label class="skill-field">
+                <span>安装到分类</span>
+                <select class="select" id="skillImportCategory"></select>
+              </label>
+              <label class="skill-field skill-field-full">
+                <span>或粘贴 SKILL.md 内容（离线可用；填写链接时也可同时粘贴）</span>
+                <textarea class="textarea" id="skillImportText" rows="4" placeholder="---&#10;name: my-skill&#10;description: 这个技能做什么、什么时候使用&#10;---&#10;# My Skill&#10;..." spellcheck="false"></textarea>
+              </label>
+              <div class="skill-import-actions">
+                <span class="skill-import-msg" id="skillImportMsg" role="status"></span>
+                <button class="btn btn-mini is-primary" id="btnSkillImport" type="button">导入并安装</button>
+              </div>
+            </div>
+          </details>
+        </div>
+        <footer class="modal-foot modal-foot-between">
+          <span class="skill-foot-note">内置技能来自 Anthropic / obra / Vercel / Matt Pocock 等公开仓库，已蒸馏为中文聊天指令；仅作为提示词使用，不执行技能脚本。</span>
+          <button class="btn btn-mini" id="btnSkillModalDone" type="button">完成</button>
+        </footer>
+      </div>
+    </div>
 
     <!-- 在线仓库量化版本选择弹窗 -->
     <div class="modal-root" id="repoModal" hidden>
@@ -1037,7 +1138,7 @@
         <footer class="modal-foot">
           <!-- 打开目录与复制报告已在诊断卡片正文按钮组中提供，底部只保留干净的确认按钮，避免重复操作 -->
           <button class="link-btn" id="btnDiagOpenDir" type="button" hidden>打开模型目录</button>
-          <div class="modal-foot-btns" style="margin-left: auto">
+          <div class="modal-foot-btns ml-auto">
             <button class="btn btn-mini" id="btnDiagCopy" type="button" hidden>复制报告</button>
             <button class="btn btn-mini is-primary" id="btnDiagClose" type="button">知道了</button>
           </div>
@@ -1232,6 +1333,7 @@
         </div>
       </footer>
     </aside>
+
 
     <script src="chat-core.js"></script>
     <script src="agent-core.js"></script>

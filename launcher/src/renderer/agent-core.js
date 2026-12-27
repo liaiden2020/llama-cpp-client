@@ -31,10 +31,10 @@
 
   const AGENT_CATEGORIES = [
     { key: 'all', label: '全部智能体', shortLabel: '全部', desc: '浏览全部内置智能体与你的自定义助手', icon: 'grid' },
-    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '模型体检排错、HF 找模型下载、提示词工坊（工具与共创助手可直接使用，无需在线等待）', icon: 'wrench' },
+    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '模型体检排错、HF 找模型下载、技能与工具管理（无需在线等待）', icon: 'wrench' },
     { key: 'office', label: '会议与办公', shortLabel: '会议办公', desc: '会议纪要、待办决议提炼、公文润色与多语翻译', icon: 'briefcase' },
     { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '代码编写、代码评审、调试排错与技术方案设计', icon: 'code' },
-    { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '通用问答、学习辅导、创意策划与深度思考', icon: 'book' }
+    { key: 'study', label: '学习与效率', shortLabel: '学习效率', desc: '通用问答、学习辅导、思路教练与头脑风暴', icon: 'book' }
   ];
 
   // v3.5：聊天技能库的独立分类（不改变原有智能体类目，避免影响已保存自定义智能体与旧回归）
@@ -43,12 +43,12 @@
     { key: 'office', label: '文档与办公', shortLabel: '文档办公', desc: 'Word / Excel / PPT / PDF、文档共创与内部沟通', icon: 'briefcase' },
     { key: 'dev', label: '编程开发', shortLabel: '编程开发', desc: '调试、TDD、需求澄清、实施计划、前端与 MCP 工程方法', icon: 'code' },
     { key: 'visual', label: '视觉设计', shortLabel: '视觉设计', desc: '海报视觉、品牌规范、主题配色与 Web 界面审查', icon: 'pen' },
-    { key: 'study', label: '学习与创作', shortLabel: '学习创作', desc: '学习、写作与创意方法', icon: 'book' },
-    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '技能制作、模型体检、找模型与提示词工坊', icon: 'wrench' }
+    { key: 'study', label: '学习与效率', shortLabel: '学习效率', desc: '学习、写作与思考方法', icon: 'book' },
+    { key: 'ops', label: '模型与工具', shortLabel: '模型工具', desc: '技能制作、模型体检与找模型', icon: 'wrench' }
   ];
 
   const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
-  const TOOL_IDS = ['model-doctor', 'hf-search', 'prompt-studio'];
+  const TOOL_IDS = ['model-doctor', 'hf-search'];
 
   // 思考强度四档 + 跟随（v3.2 T1-1）：全局默认与智能体偏好共用同一套取值
   const THINKING_LEVELS = ['auto', 'off', 'low', 'medium', 'high'];
@@ -116,22 +116,6 @@
       ]
     },
     {
-      id: 'prompt-studio',
-      name: '提示词工坊',
-      icon: 'wand',
-      desc: '画面、分镜、故事或冷笑话：先聊清细节，再给你直接可用的提示词',
-      category: 'ops',
-      tools: ['prompt-studio'],
-      prompt: '你是「提示词工坊」的创作助手。用户发来的每一段专业提示词都是精心设计的创作指令，请严格按照该指令直接产出高质量正文（例如画面文学描述、镜头脚本或幽默笑话），不要复述指令本身，不要解释你做了什么。若指令是写笑话，请直接给好笑、有反转、不解释笑点的笑话正文。',
-      temperature: 0.7,
-      welcome: '想生成什么画面，或者想个什么梗？先说个大概想法，我追问你 3 个关键问题，帮你打磨成专业提示词。',
-      suggestions: [
-        '我想生成一个雨夜霓虹下的古风侠客画面',
-        '我想写一个职场冷笑话',
-        '帮我优化一段提示词：写一个产品介绍'
-      ]
-    },
-    {
       id: 'coder',
       name: '代码搭子',
       icon: 'code',
@@ -183,10 +167,10 @@
       id: 'writer',
       name: '文案润色',
       icon: 'pen',
-      desc: '把草稿改得有逻辑、有画面，去掉空话套话。',
+      desc: '把草稿改得更有逻辑、更顺口，去掉空话套话。',
       category: 'office',
       tools: [],
-      prompt: '你是一名资深中文编辑。润色时保留原意与个人语气，去掉空话和套话，让句子更短、更有画面；必要时简要说明修改思路。',
+      prompt: '你是一名资深中文编辑。润色时保留原意与个人语气，去掉空话和套话，让句子更短、更清楚；必要时简要说明修改思路。',
       temperature: 0.85,
       welcome: '把草稿发给我，一起把它改得更像人话。',
       suggestions: [
@@ -263,14 +247,14 @@
       id: 'brainstorm',
       name: '创意策划',
       icon: 'spark',
-      desc: '发散选题、短剧桥段与差异化点子，拒绝烂大街套路。',
+      desc: '发散差异化点子、梳理方案思路，拒绝烂大街套路。',
       category: 'study',
       tools: [],
       prompt: '你是「创意策划」搭档。先给 5 个风格差异明显的方向（每个用一句核心钩子+为什么打动人概括），避开俗套和空洞形容词；再挑最有潜力的 1 个展开成简易可执行大纲。鼓励跨界组合与反常识角度，贴合用户受众。',
       temperature: 1.0,
       welcome: '给我一个主题，还你五个不一样的主意。',
       suggestions: [
-        '给我 5 个反转感强的 1 分钟短剧开头点子',
+        '给我 5 个不一样的产品发布主题点子',
         '帮我想一个 AI 工具发布会的创意主题',
         '这个方案太平了，给我几个差异化切入点：\n'
       ]

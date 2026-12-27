@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Llama 启动台 · 桌面工作台</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{overflow:hidden;background:#0f1114;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer}
+a{color:inherit;text-decoration:none}
+img{display:block;max-width:100%}
+svg.ic{width:18px;height:18px;flex:none}
+svg.ic.sm{width:15px;height:15px}
+svg.ic.lg{width:22px;height:22px}
+.mono{font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.shell{display:none;height:100vh;width:100%;overflow:hidden;position:relative}
+.shell.is-on{display:block}
+.page{display:none}
+.page.is-on{display:block}
+.style-sw{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:999px;border:1px solid currentColor;flex:none}
+.style-sw>span{font-size:10.5px;letter-spacing:.08em;padding:0 4px 0 8px;opacity:.62}
+.style-sw button{height:24px;min-width:26px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:24px;opacity:.72}
+.style-sw button.is-on{opacity:1}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{border-radius:8px}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-chat" viewBox="0 0 256 256"><path d="M216,48H40A16,16,0,0,0,24,64V224a15.84,15.84,0,0,0,9.25,14.5A16.05,16.05,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM40,224h0ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216Z"/></symbol>
+<symbol id="i-robot" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16Zm-52-56H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Z"/></symbol>
+<symbol id="i-cube" viewBox="0 0 256 256"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 256 256"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm88-29.84q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.21,107.21,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.71,107.71,0,0,0-26.25-10.87,8,8,0,0,0-7.06,1.49L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.21,107.21,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06Zm-16.1-6.5a73.93,73.93,0,0,1,0,8.68,8,8,0,0,0,1.74,5.48l14.19,17.73a91.57,91.57,0,0,1-6.23,15L187,173.11a8,8,0,0,0-5.1,2.64,74.11,74.11,0,0,1-6.14,6.14,8,8,0,0,0-2.64,5.1l-2.51,22.58a91.32,91.32,0,0,1-15,6.23l-17.74-14.19a8,8,0,0,0-5-1.75h-.48a73.93,73.93,0,0,1-8.68,0,8,8,0,0,0-5.48,1.74L100.45,215.8a91.57,91.57,0,0,1-15-6.23L82.89,187a8,8,0,0,0-2.64-5.1,74.11,74.11,0,0,1-6.14-6.14,8,8,0,0,0-5.1-2.64L46.43,170.6a91.32,91.32,0,0,1-6.23-15l14.19-17.74a8,8,0,0,0,1.74-5.48,73.93,73.93,0,0,1,0-8.68,8,8,0,0,0-1.74-5.48L40.2,100.45a91.57,91.57,0,0,1,6.23-15L69,82.89a8,8,0,0,0,5.1-2.64,74.11,74.11,0,0,1,6.14-6.14A8,8,0,0,0,82.89,69L85.4,46.43a91.32,91.32,0,0,1,15-6.23l17.74,14.19a8,8,0,0,0,5.48,1.74,73.93,73.93,0,0,1,8.68,0,8,8,0,0,0,5.48-1.74L155.55,40.2a91.57,91.57,0,0,1,15,6.23L173.11,69a8,8,0,0,0,2.64,5.1,74.11,74.11,0,0,1,6.14,6.14,8,8,0,0,0,5.1,2.64l22.58,2.51a91.32,91.32,0,0,1,6.23,15l-14.19,17.74A8,8,0,0,0,199.87,123.66Z"/></symbol>
+<symbol id="i-plus" viewBox="0 0 256 256"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></symbol>
+<symbol id="i-paperclip" viewBox="0 0 256 256"><path d="M209.66,122.34a8,8,0,0,1,0,11.32l-82.05,82a56,56,0,0,1-79.2-79.21L147.67,35.73a40,40,0,1,1,56.61,56.55L105,193A24,24,0,1,1,71,159L154.3,74.38A8,8,0,1,1,165.7,85.6L82.39,170.31a8,8,0,1,0,11.27,11.36L192.93,81A24,24,0,1,0,159,47L59.76,147.68a40,40,0,1,0,56.53,56.62l82.06-82A8,8,0,0,1,209.66,122.34Z"/></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 256 256"><path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"/></symbol>
+<symbol id="i-sparkle" viewBox="0 0 256 256"><path d="M197.58,129.06,146,110l-19-51.62a15.92,15.92,0,0,0-29.88,0L78,110l-51.62,19a15.92,15.92,0,0,0,0,29.88L78,178l19,51.62a15.92,15.92,0,0,0,29.88,0L146,178l51.62-19a15.92,15.92,0,0,0,0-29.88ZM137,164.22a8,8,0,0,0-4.74,4.74L112,223.85,91.78,169A8,8,0,0,0,87,164.22L32.15,144,87,123.78A8,8,0,0,0,91.78,119L112,64.15,132.22,119a8,8,0,0,0,4.74,4.74L191.85,144ZM144,40a8,8,0,0,1,8-8h16V16a8,8,0,0,1,16,0V32h16a8,8,0,0,1,0,16H184V64a8,8,0,0,1-16,0V48H152A8,8,0,0,1,144,40ZM248,88a8,8,0,0,1-8,8h-8v8a8,8,0,0,1-16,0V96h-8a8,8,0,0,1,0-16h8V72a8,8,0,0,1,16,0v8h8A8,8,0,0,1,248,88Z"/></symbol>
+<symbol id="i-folder" viewBox="0 0 256 256"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"/></symbol>
+<symbol id="i-download" viewBox="0 0 256 256"><path d="M240,136v64a16,16,0,0,1-16,16H32a16,16,0,0,1-16-16V136a16,16,0,0,1,16-16H72a8,8,0,0,1,0,16H32v64H224V136H184a8,8,0,0,1,0-16h40A16,16,0,0,1,240,136Zm-117.66-2.34a8,8,0,0,0,11.32,0l48-48a8,8,0,0,0-11.32-11.32L136,108.69V24a8,8,0,0,0-16,0v84.69L85.66,74.34A8,8,0,0,0,74.34,85.66ZM200,168a12,12,0,1,0-12,12A12,12,0,0,0,200,168Z"/></symbol>
+<symbol id="i-play" viewBox="0 0 256 256"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 256 256"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm0,160H56V56H200V200Z"/></symbol>
+<symbol id="i-check" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></symbol>
+<symbol id="i-warning" viewBox="0 0 256 256"><path d="M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z"/></symbol>
+<symbol id="i-x" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 256 256"><path d="M64,105V40a8,8,0,0,0-16,0v65a32,32,0,0,0,0,62v49a8,8,0,0,0,16,0V167a32,32,0,0,0,0-62Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,56,152Zm80-95V40a8,8,0,0,0-16,0V57a32,32,0,0,0,0,62v97a8,8,0,0,0,16,0V119a32,32,0,0,0,0-62Zm-8,47a16,16,0,1,1,16-16A16,16,0,0,1,128,104Zm104,64a32.06,32.06,0,0,0-24-31V40a8,8,0,0,0-16,0v97a32,32,0,0,0,0,62v17a8,8,0,0,0,16,0V199A32.06,32.06,0,0,0,232,168Zm-32,16a16,16,0,1,1,16-16A16,16,0,0,1,200,184Z"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 256 256"><path d="M117.31,134l-72,64a8,8,0,1,1-10.63-12L100,128,34.69,70A8,8,0,1,1,45.32,58l72,64a8,8,0,0,1,0,12ZM216,184H120a8,8,0,0,0,0,16h96a8,8,0,0,0,0-16Z"/></symbol>
+<symbol id="i-book-open" viewBox="0 0 256 256"><path d="M232,48H160a40,40,0,0,0-32,16A40,40,0,0,0,96,48H24a8,8,0,0,0-8,8V200a8,8,0,0,0,8,8H96a24,24,0,0,1,24,24,8,8,0,0,0,16,0,24,24,0,0,1,24-24h72a8,8,0,0,0,8-8V56A8,8,0,0,0,232,48ZM96,192H32V64H96a24,24,0,0,1,24,24V200A39.81,39.81,0,0,0,96,192Zm128,0H160a39.81,39.81,0,0,0-24,8V88a24,24,0,0,1,24-24h64Z"/></symbol>
+<symbol id="i-lightning" viewBox="0 0 256 256"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"/></symbol>
+<symbol id="i-brain" viewBox="0 0 256 256"><path d="M248,124a56.11,56.11,0,0,0-32-50.61V72a48,48,0,0,0-88-26.49A48,48,0,0,0,40,72v1.39a56,56,0,0,0,0,101.2V176a48,48,0,0,0,88,26.49A48,48,0,0,0,216,176v-1.41A56.09,56.09,0,0,0,248,124ZM88,208a32,32,0,0,1-31.81-28.56A55.87,55.87,0,0,0,64,180h8a8,8,0,0,0,0-16H64A40,40,0,0,1,50.67,86.27,8,8,0,0,0,56,78.73V72a32,32,0,0,1,64,0v68.26A47.8,47.8,0,0,0,88,128a8,8,0,0,0,0,16,32,32,0,0,1,0,64Zm104-44h-8a8,8,0,0,0,0,16h8a55.87,55.87,0,0,0,7.81-.56A32,32,0,1,1,168,144a8,8,0,0,0,0-16,47.8,47.8,0,0,0-32,12.26V72a32,32,0,0,1,64,0v6.73a8,8,0,0,0,5.33,7.54A40,40,0,0,1,192,164Zm16-52a8,8,0,0,1-8,8h-4a36,36,0,0,1-36-36V80a8,8,0,0,1,16,0v4a20,20,0,0,0,20,20h4A8,8,0,0,1,208,112ZM60,120H56a8,8,0,0,1,0-16h4A20,20,0,0,0,80,84V80a8,8,0,0,1,16,0v4A36,36,0,0,1,60,120Z"/></symbol>
+<symbol id="i-hard-drives" viewBox="0 0 256 256"><path d="M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 256 256"><path d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></symbol>
+<symbol id="i-globe" viewBox="0 0 256 256"><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm88,104a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48ZM40,128a87.61,87.61,0,0,1,3.33-24H81.84a157.44,157.44,0,0,0,0,48H43.33A87.61,87.61,0,0,1,40,128ZM154,88H102a115.11,115.11,0,0,1,26-45A115.27,115.27,0,0,1,154,88Zm52.33,0H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM107.59,42.4A135.28,135.28,0,0,0,85.29,88H49.63A88.29,88.29,0,0,1,107.59,42.4ZM49.63,168H85.29a135.28,135.28,0,0,0,22.3,45.6A88.29,88.29,0,0,1,49.63,168Zm98.78,45.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z"/></symbol>
+<symbol id="i-command" viewBox="0 0 256 256"><path d="M180,144H160V112h20a36,36,0,1,0-36-36V96H112V76a36,36,0,1,0-36,36H96v32H76a36,36,0,1,0,36,36V160h32v20a36,36,0,1,0,36-36ZM160,76a20,20,0,1,1,20,20H160ZM56,76a20,20,0,0,1,40,0V96H76A20,20,0,0,1,56,76ZM96,180a20,20,0,1,1-20-20H96Zm16-68h32v32H112Zm68,88a20,20,0,0,1-20-20V160h20a20,20,0,0,1,0,40Z"/></symbol>
+<symbol id="i-dots-three" viewBox="0 0 256 256"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Zm56-12a12,12,0,1,0,12,12A12,12,0,0,0,196,116ZM60,116a12,12,0,1,0,12,12A12,12,0,0,0,60,116Z"/></symbol>
+<symbol id="i-sidebar-simple" viewBox="0 0 256 256"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></symbol>
+<symbol id="i-export" viewBox="0 0 256 256"><path d="M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></symbol>
+<symbol id="i-shield" viewBox="0 0 256 256"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm0,72c0,37.07-13.66,67.16-40.6,89.42A129.3,129.3,0,0,1,128,223.62a128.25,128.25,0,0,1-38.92-21.81C61.82,179.51,48,149.3,48,112l0-56,160,0Z"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
+<symbol id="i-magnifying-glass" viewBox="0 0 256 256"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></symbol>
+<symbol id="i-arrow-clockwise" viewBox="0 0 256 256"><path d="M240,56v48a8,8,0,0,1-8,8H184a8,8,0,0,1,0-16H211.4L184.81,71.64l-.25-.24a80,80,0,1,0-1.67,114.78,8,8,0,0,1,11,11.63A95.44,95.44,0,0,1,128,224h-1.32A96,96,0,1,1,195.75,60L224,85.8V56a8,8,0,1,1,16,0Z"/></symbol>
+<symbol id="i-caret-down" viewBox="0 0 256 256"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm64-88a8,8,0,0,1-8,8H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48A8,8,0,0,1,192,128Z"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 256 256"><path d="M152,96H104a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8h48a8,8,0,0,0,8-8V104A8,8,0,0,0,152,96Zm-8,48H112V112h32Zm88,0H216V112h16a8,8,0,0,0,0-16H216V56a16,16,0,0,0-16-16H160V24a8,8,0,0,0-16,0V40H112V24a8,8,0,0,0-16,0V40H56A16,16,0,0,0,40,56V96H24a8,8,0,0,0,0,16H40v32H24a8,8,0,0,0,0,16H40v40a16,16,0,0,0,16,16H96v16a8,8,0,0,0,16,0V216h32v16a8,8,0,0,0,16,0V216h40a16,16,0,0,0,16-16V160h16a8,8,0,0,0,0-16Zm-32,56H56V56H200v95.87s0,.09,0,.13,0,.09,0,.13V200Z"/></symbol>
+<symbol id="i-users-three" viewBox="0 0 256 256"><path d="M244.8,150.4a8,8,0,0,1-11.2-1.6A51.6,51.6,0,0,0,192,128a8,8,0,0,1-7.37-4.89,8,8,0,0,1,0-6.22A8,8,0,0,1,192,112a24,24,0,1,0-23.24-30,8,8,0,1,1-15.5-4A40,40,0,1,1,219,117.51a67.94,67.94,0,0,1,27.43,21.68A8,8,0,0,1,244.8,150.4ZM190.92,212a8,8,0,1,1-13.84,8,57,57,0,0,0-98.16,0,8,8,0,1,1-13.84-8,72.06,72.06,0,0,1,33.74-29.92,48,48,0,1,1,58.36,0A72.06,72.06,0,0,1,190.92,212ZM128,176a32,32,0,1,0-32-32A32,32,0,0,0,128,176ZM72,120a8,8,0,0,0-8-8A24,24,0,1,1,87.24,82a8,8,0,1,0,15.5-4A40,40,0,1,0,37,117.51,67.94,67.94,0,0,0,9.6,139.19a8,8,0,1,0,12.8,9.61A51.6,51.6,0,0,1,64,128,8,8,0,0,0,72,120Z"/></symbol>
+<symbol id="i-stack" viewBox="0 0 256 256"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"/></symbol>
+<symbol id="i-folder-open" viewBox="0 0 256 256"><path d="M245,110.64A16,16,0,0,0,232,104H216V88a16,16,0,0,0-16-16H130.67L102.94,51.2a16.14,16.14,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V208h0a8,8,0,0,0,8,8H211.1a8,8,0,0,0,7.59-5.47l28.49-85.47A16.05,16.05,0,0,0,245,110.64ZM93.34,64,123.2,86.4A8,8,0,0,0,128,88h72v16H69.77a16,16,0,0,0-15.18,10.94L40,158.7V64Zm112,136H43.1l26.67-80H232Z"/></symbol>
+<symbol id="i-cloud-arrow-down" viewBox="0 0 256 256"><path d="M248,128a87.34,87.34,0,0,1-17.6,52.81,8,8,0,1,1-12.8-9.62A71.34,71.34,0,0,0,232,128a72,72,0,0,0-144,0,8,8,0,0,1-16,0,88,88,0,0,1,3.29-23.88C74.2,104,73.1,104,72,104a48,48,0,0,0,0,96H96a8,8,0,0,1,0,16H72A64,64,0,1,1,81.29,88.68,88,88,0,0,1,248,128Zm-69.66,42.34L160,188.69V128a8,8,0,0,0-16,0v60.69l-18.34-18.35a8,8,0,0,0-11.32,11.32l32,32a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"/></symbol>
+<symbol id="i-link" viewBox="0 0 256 256"><path d="M240,88.23a54.43,54.43,0,0,1-16,37L189.25,160a54.27,54.27,0,0,1-38.63,16h-.05A54.63,54.63,0,0,1,96,119.84a8,8,0,0,1,16,.45A38.62,38.62,0,0,0,150.58,160h0a38.39,38.39,0,0,0,27.31-11.31l34.75-34.75a38.63,38.63,0,0,0-54.63-54.63l-11,11A8,8,0,0,1,135.7,59l11-11A54.65,54.65,0,0,1,224,48,54.86,54.86,0,0,1,240,88.23ZM109,185.66l-11,11A38.41,38.41,0,0,1,70.6,208h0a38.63,38.63,0,0,1-27.29-65.94L78,107.31A38.63,38.63,0,0,1,144,135.71a8,8,0,0,0,16,.45A54.86,54.86,0,0,0,144,96a54.65,54.65,0,0,0-77.27,0L32,130.75A54.62,54.62,0,0,0,70.56,224h0a54.28,54.28,0,0,0,38.64-16l11-11A8,8,0,0,0,109,185.66Z"/></symbol>
+<symbol id="i-copy" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/></symbol>
+<symbol id="i-thumbs-up" viewBox="0 0 256 256"><path d="M234,80.12A24,24,0,0,0,216,72H160V56a40,40,0,0,0-40-40,8,8,0,0,0-7.16,4.42L75.06,96H32a16,16,0,0,0-16,16v88a16,16,0,0,0,16,16H204a24,24,0,0,0,23.82-21l12-96A24,24,0,0,0,234,80.12ZM32,112H72v88H32ZM223.94,97l-12,96a8,8,0,0,1-7.94,7H88V105.89l36.71-73.43A24,24,0,0,1,144,56V80a8,8,0,0,0,8,8h64a8,8,0,0,1,7.94,9Z"/></symbol>
+<symbol id="i-thumbs-down" viewBox="0 0 256 256"><path d="M239.82,157l-12-96A24,24,0,0,0,204,40H32A16,16,0,0,0,16,56v88a16,16,0,0,0,16,16H75.06l37.78,75.58A8,8,0,0,0,120,240a40,40,0,0,0,40-40V184h56a24,24,0,0,0,23.82-27ZM72,144H32V56H72Zm150,21.29a7.88,7.88,0,0,1-6,2.71H152a8,8,0,0,0-8,8v24a24,24,0,0,1-19.29,23.54L88,150.11V56H204a8,8,0,0,1,7.94,7l12,96A7.87,7.87,0,0,1,222,165.29Z"/></symbol>
+<symbol id="i-info" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 256 256"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"/></symbol>
+<symbol id="i-monitor" viewBox="0 0 256 256"><path d="M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Z"/></symbol>
+<symbol id="i-x-circle" viewBox="0 0 256 256"><path d="M165.66,101.66,139.31,128l26.35,26.34a8,8,0,0,1-11.32,11.32L128,139.31l-26.34,26.35a8,8,0,0,1-11.32-11.32L116.69,128,90.34,101.66a8,8,0,0,1,11.32-11.32L128,116.69l26.34-26.35a8,8,0,0,1,11.32,11.32ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+<symbol id="i-check-circle" viewBox="0 0 256 256"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></symbol>
+<symbol id="i-warning-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+<symbol id="i-faders" viewBox="0 0 256 256"><path d="M136,120v96a8,8,0,0,1-16,0V120a8,8,0,0,1,16,0Zm64,72a8,8,0,0,0-8,8v16a8,8,0,0,0,16,0V200A8,8,0,0,0,200,192Zm24-32H208V40a8,8,0,0,0-16,0V160H176a8,8,0,0,0,0,16h48a8,8,0,0,0,0-16ZM56,160a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V168A8,8,0,0,0,56,160Zm24-32H64V40a8,8,0,0,0-16,0v88H32a8,8,0,0,0,0,16H80a8,8,0,0,0,0-16Zm72-48H136V40a8,8,0,0,0-16,0V80H104a8,8,0,0,0,0,16h48a8,8,0,0,0,0-16Z"/></symbol>
+<symbol id="i-dot" viewBox="0 0 256 256"><path d="M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128Z"/></symbol>
+<symbol id="i-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Z"/></symbol>
+<symbol id="i-arrow-square-out" viewBox="0 0 256 256"><path d="M224,104a8,8,0,0,1-16,0V59.32l-66.33,66.34a8,8,0,0,1-11.32-11.32L196.68,48H152a8,8,0,0,1,0-16h64a8,8,0,0,1,8,8Zm-40,24a8,8,0,0,0-8,8v72H48V80h72a8,8,0,0,0,0-16H48A16,16,0,0,0,32,80V208a16,16,0,0,0,16,16H176a16,16,0,0,0,16-16V136A8,8,0,0,0,184,128Z"/></symbol>
+<symbol id="i-floppy-disk" viewBox="0 0 256 256"><path d="M219.31,72,184,36.69A15.86,15.86,0,0,0,172.69,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V83.31A15.86,15.86,0,0,0,219.31,72ZM168,208H88V152h80Zm40,0H184V152a16,16,0,0,0-16-16H88a16,16,0,0,0-16,16v56H48V48H172.69L208,83.31ZM160,72a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h56A8,8,0,0,1,160,72Z"/></symbol>
+<symbol id="i-list" viewBox="0 0 256 256"><path d="M224,128a8,8,0,0,1-8,8H40a8,8,0,0,1,0-16H216A8,8,0,0,1,224,128ZM40,72H216a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16ZM216,184H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Z"/></symbol>
+<symbol id="i-hash" viewBox="0 0 256 256"><path d="M224,88H175.4l8.47-46.57a8,8,0,0,0-15.74-2.86l-9,49.43H111.4l8.47-46.57a8,8,0,0,0-15.74-2.86L95.14,88H48a8,8,0,0,0,0,16H92.23L83.5,152H32a8,8,0,0,0,0,16H80.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,80,224a8,8,0,0,0,7.86-6.57l9-49.43H144.6l-8.47,46.57a8,8,0,0,0,6.44,9.3A7.79,7.79,0,0,0,144,224a8,8,0,0,0,7.86-6.57l9-49.43H208a8,8,0,0,0,0-16H163.77l8.73-48H224a8,8,0,0,0,0-16Zm-76.5,64H99.77l8.73-48h47.73Z"/></symbol>
+<symbol id="i-text-align-left" viewBox="0 0 256 256"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,48H168a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm176,24H40a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm-48,40H40a8,8,0,0,0,0,16H168a8,8,0,0,0,0-16Z"/></symbol>
+<symbol id="i-plugs-connected" viewBox="0 0 256 256"><path d="M237.66,18.34a8,8,0,0,0-11.32,0l-52.4,52.41-5.37-5.38a32.05,32.05,0,0,0-45.26,0L100,88.69l-6.34-6.35A8,8,0,0,0,82.34,93.66L88.69,100,65.37,123.31a32,32,0,0,0,0,45.26l5.38,5.37-52.41,52.4a8,8,0,0,0,11.32,11.32l52.4-52.41,5.37,5.38a32,32,0,0,0,45.26,0L156,167.31l6.34,6.35a8,8,0,0,0,11.32-11.32L167.31,156l23.32-23.31a32,32,0,0,0,0-45.26l-5.38-5.37,52.41-52.4A8,8,0,0,0,237.66,18.34Zm-116.29,161a16,16,0,0,1-22.62,0L76.69,157.25a16,16,0,0,1,0-22.62L100,111.31,144.69,156Zm57.94-57.94L156,144.69,111.31,100l23.32-23.31a16,16,0,0,1,22.62,0l22.06,22A16,16,0,0,1,179.31,121.37ZM88.57,35A8,8,0,0,1,103.43,29l8,20A8,8,0,0,1,96.57,55ZM24.57,93A8,8,0,0,1,35,88.57l20,8A8,8,0,0,1,49,111.43l-20-8A8,8,0,0,1,24.57,93ZM231.43,163a8,8,0,0,1-10.4,4.46l-20-8A8,8,0,1,1,207,144.57l20,8A8,8,0,0,1,231.43,163Zm-64,58.06A8,8,0,0,1,152.57,227l-8-20A8,8,0,0,1,159.43,201Z"/></symbol>
+</svg>
+
+<!-- ═══════════════════════════════════════════════════════════════
+     方向 B · 白瓷书桌  Porcelain Desk
+     冷调瓷白纸面 + 松烟墨 + 松石绿；顶部导航、左侧资料架、右侧便签
+     ═══════════════════════════════════════════════════════════════ -->
+<div class="shell shell-b is-on" data-shell="b">
+<style>
+.shell-b{
+  --bg:#eef2f0;--surface:#fbfcfb;--surface2:#f5f8f6;--ink:#17201e;--ink2:#3d4a46;--muted:#5d6c67;--dim:#74827d;
+  --line:#d6dfdb;--line2:#bdcbc6;--jade:#176b5f;--jade-deep:#0e5349;--jade-soft:#dfeee9;--jade-line:#9bc8bc;
+  --clay:#a85632;--warn:#795110;--warn-bg:#f6e9cf;--warn-line:#e3cc9d;--bad:#9e3b2e;--bad-bg:#f6ddd7;--bad-line:#e7b8af;
+  --paper-shadow:0 1px 0 rgba(23,32,30,.03),0 10px 30px rgba(23,32,30,.045);
+  background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans SC","Noto Sans CJK SC","Segoe UI","Microsoft YaHei UI",sans-serif;
+  font-size:13.5px;line-height:1.65;
+}
+.shell-b ::-webkit-scrollbar-thumb{background:#c8d3cf}
+.shell-b button{min-height:24px}
+.shell-b .serif{font-family:"Noto Serif SC","Noto Serif CJK SC","Songti SC","SimSun",serif}
+.shell-b .b-app{display:flex;flex-direction:column;height:100vh;min-height:0}
+
+/* top bar */
+.shell-b .b-top{height:60px;flex:none;background:rgba(251,252,251,.94);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 22px}
+.shell-b .b-brand{display:flex;align-items:center;gap:9px;flex:none;margin-right:6px}
+.shell-b .b-logo{width:30px;height:30px;border-radius:10px;background:var(--ink);color:#f6faf8;display:grid;place-items:center;font-weight:800;font-size:11px;letter-spacing:-.04em}
+.shell-b .b-brand b{font-size:14px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.shell-b .b-topnav{display:flex;align-items:center;gap:2px;height:100%}
+.shell-b .b-nav{height:34px;padding:0 13px;border-radius:999px;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.shell-b .b-nav:hover{background:var(--surface2);color:var(--ink)}
+.shell-b .b-nav.is-on{background:var(--jade-soft);color:var(--jade-deep);font-weight:650;box-shadow:inset 0 0 0 1px var(--jade-line)}
+.shell-b .b-cmd{margin-left:auto;display:flex;align-items:center;gap:8px;width:250px;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);padding:0 12px;color:var(--muted);font-size:12px}
+.shell-b .b-cmd kbd{margin-left:auto;font:inherit;font-size:10.5px;border:1px solid var(--line2);border-radius:5px;padding:0 5px;line-height:1.6;color:var(--dim);background:var(--surface)}
+.shell-b .b-live{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:999px;background:var(--jade-soft);border:1px solid var(--jade-line);font-size:11.5px;color:var(--jade-deep);font-weight:600;white-space:nowrap}
+.shell-b .b-dot{width:7px;height:7px;border-radius:50%;background:var(--jade);flex:none}
+.shell-b .b-dot.warn{background:var(--clay)}
+.shell-b .style-sw{color:var(--line2);margin-left:2px}
+.shell-b .style-sw>span{color:var(--dim);opacity:1}
+.shell-b .style-sw button{color:var(--muted)}
+.shell-b .style-sw button.is-on{background:var(--ink);color:#f7faf8}
+
+/* layout */
+.shell-b .b-body{flex:1;min-height:0;display:grid;grid-template-columns:244px minmax(0,1fr)}
+.shell-b .b-library{background:#f6f9f7;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 13px 13px;min-height:0}
+.shell-b .b-new{display:flex;align-items:center;gap:9px;width:100%;height:42px;border-radius:999px;background:var(--ink);color:#f7faf8;padding:0 15px;font-size:13px;font-weight:650;box-shadow:0 8px 20px rgba(23,32,30,.16)}
+.shell-b .b-new kbd{margin-left:auto;font:inherit;font-size:10.5px;font-weight:500;opacity:.62}
+.shell-b .b-libseg{display:flex;gap:3px;margin:14px 0 6px;padding:3px;border-radius:999px;background:#e8eeeb}
+.shell-b .b-libseg button{flex:1;height:28px;border-radius:999px;font-size:11.5px;color:var(--muted)}
+.shell-b .b-libseg button.is-on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(23,32,30,.08)}
+.shell-b .b-libscroll{flex:1;overflow:auto;min-height:0;padding:6px 1px 8px}
+.shell-b .b-folder{display:flex;align-items:center;gap:7px;padding:8px 8px 6px;font-size:11.5px;letter-spacing:.04em;color:var(--dim);font-weight:600}
+.shell-b .b-folder span{margin-left:auto;font-weight:500;letter-spacing:0}
+.shell-b .b-conv{width:100%;text-align:left;display:block;padding:9px 10px;border-radius:12px;margin-bottom:2px;border:1px solid transparent;position:relative}
+.shell-b .b-conv:hover{background:rgba(255,255,255,.7)}
+.shell-b .b-conv.is-on{background:var(--surface);border-color:var(--line);box-shadow:var(--paper-shadow)}
+.shell-b .b-conv.is-on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:3px;background:var(--jade)}
+.shell-b .b-conv b{display:block;font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-conv span{display:block;font-size:11px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-libcard{border:1px solid var(--line);background:var(--surface);border-radius:15px;padding:12px;margin-top:8px}
+.shell-b .b-libcard .t{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650}
+.shell-b .b-libcard small{display:block;font-size:11px;color:var(--dim);margin-top:3px}
+.shell-b .b-liblinks{display:flex;gap:10px;margin-top:8px}
+.shell-b .b-liblinks button{font-size:11.5px;color:var(--jade);padding:0;min-height:24px;font-weight:600}
+
+/* stage & pages */
+.shell-b .b-stage{min-width:0;min-height:0;position:relative;overflow:hidden}
+.shell-b .b-page{height:100%;overflow:hidden;padding:24px 28px 22px;display:none}
+.shell-b .b-page.is-on{display:flex;flex-direction:column}
+.shell-b .b-page.b-scroll{overflow:auto}
+.shell-b .b-phead{display:flex;align-items:flex-end;gap:18px;flex:none;margin-bottom:14px}
+.shell-b .b-phead .k{font-size:11px;letter-spacing:.16em;color:var(--jade);font-weight:700;text-transform:uppercase;margin-bottom:5px}
+.shell-b .b-phead h1{font-family:"Noto Serif SC","Noto Serif CJK SC","Songti SC",serif;font-size:27px;line-height:1.28;font-weight:650;letter-spacing:-.02em}
+.shell-b .b-phead p{font-size:12.5px;color:var(--muted);margin-top:5px;max-width:620px}
+.shell-b .b-pacts{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.shell-b .b-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 15px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);color:var(--ink);font-size:12.5px;font-weight:550;white-space:nowrap}
+.shell-b .b-btn:hover{border-color:var(--ink);background:#fff}
+.shell-b .b-btn.primary{background:var(--jade);border-color:var(--jade);color:#f7fbfa;font-weight:650}
+.shell-b .b-btn.primary:hover{background:var(--jade-deep);border-color:var(--jade-deep)}
+.shell-b .b-btn.sm{height:30px;padding:0 11px;font-size:11.5px}
+.shell-b .b-btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.shell-b .b-btn.ghost:hover{background:var(--surface2);color:var(--ink);border-color:var(--line)}
+.shell-b .b-tag{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:11.5px;color:var(--ink2);white-space:nowrap}
+.shell-b .b-tag.jade{background:var(--jade-soft);border-color:var(--jade-line);color:var(--jade-deep)}
+.shell-b .b-tag.warn{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn)}
+.shell-b .b-tag.bad{background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad)}
+.shell-b .b-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--paper-shadow)}
+.shell-b .b-iconbtn{width:32px;height:32px;border-radius:999px;display:grid;place-items:center;color:var(--muted);flex:none}
+.shell-b .b-iconbtn:hover{background:var(--jade-soft);color:var(--jade-deep)}
+
+/* chat page */
+.shell-b .b-chatpage{padding:0}
+.shell-b .b-chathead{flex:none;display:flex;align-items:center;gap:10px;padding:16px 28px 14px;border-bottom:1px solid var(--line);background:rgba(238,242,240,.72)}
+.shell-b .b-chathead .crumb{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.shell-b .b-chathead h2{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-chathead .acts{margin-left:auto;display:flex;gap:6px;align-items:center}
+.shell-b .b-chatgrid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 272px}
+.shell-b .b-chatmain{min-width:0;min-height:0;display:flex;flex-direction:column}
+.shell-b .b-reader{flex:1;min-height:0;overflow:auto;padding:14px 28px 6px}
+.shell-b .b-readerin{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.shell-b .b-userrow{display:flex;gap:11px}
+.shell-b .b-uavatar{width:30px;height:30px;border-radius:999px;background:#dbe5e1;color:var(--ink);display:grid;place-items:center;font-size:11.5px;font-weight:700;flex:none}
+.shell-b .b-ubody{flex:1;min-width:0}
+.shell-b .b-ubody .meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--dim);margin-bottom:3px}
+.shell-b .b-ubody .meta b{color:var(--ink);font-weight:650;font-size:12px}
+.shell-b .b-ubody p{font-size:14px;line-height:1.75;color:var(--ink)}
+.shell-b .b-files{display:grid;grid-template-columns:1fr .95fr 1.3fr;gap:8px;margin-top:7px}
+.shell-b .b-file{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);min-width:0}
+.shell-b .b-file>div{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1}
+.shell-b .b-file .icwrap{width:23px;height:23px;border-radius:7px;background:var(--jade-soft);color:var(--jade-deep);display:grid;place-items:center;flex:none}
+.shell-b .b-file b{display:block;font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.shell-b .b-file small{display:block;font-size:10.5px;color:var(--dim);margin-top:0;font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-botrow{display:flex;gap:11px}
+.shell-b .b-bavatar{width:30px;height:30px;border-radius:10px;background:var(--ink);color:#f4faf7;display:grid;place-items:center;font-size:10.5px;font-weight:800;flex:none}
+.shell-b .b-botbody{flex:1;min-width:0}
+.shell-b .b-botmeta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--dim);margin-bottom:2px}
+.shell-b .b-botmeta b{color:var(--ink);font-weight:650;font-size:12px}
+.shell-b .b-botmeta .t{margin-left:auto;white-space:nowrap}
+.shell-b .b-think{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;border:1px solid var(--jade-line);background:var(--jade-soft);color:var(--jade-deep);font-size:11.5px;font-weight:550;margin-bottom:5px}
+.shell-b .b-replylead{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:18px;line-height:1.5;font-weight:600;letter-spacing:-.01em;margin-bottom:5px}
+.shell-b .b-replylead b{color:var(--jade-deep);font-weight:650}
+.shell-b .b-reply p{font-size:14px;line-height:1.82;color:var(--ink2);margin-bottom:6px}
+.shell-b .b-reply p b{color:var(--jade-deep);font-weight:650}
+.shell-b .b-findings{display:flex;flex-direction:column;margin:5px 0 6px;border-top:1px solid var(--line2)}
+.shell-b .b-finding{display:grid;grid-template-columns:34px 148px minmax(0,1fr) 72px;gap:12px;padding:6px 2px;border-bottom:1px solid var(--line);align-items:start}
+.shell-b .b-finding .no{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;color:var(--jade);font-weight:600;line-height:1.35}
+.shell-b .b-finding .where{font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",monospace;font-size:11px;line-height:1.75;color:var(--muted);white-space:nowrap}
+.shell-b .b-finding .desc{font-size:12.5px;line-height:1.65;color:var(--ink)}
+.shell-b .b-finding .kind{font-size:11px;line-height:1.7;color:var(--muted);text-align:right;white-space:nowrap}
+.shell-b .b-patch{margin:0;border:1px solid var(--line);border-radius:13px;background:var(--surface);overflow:hidden;box-shadow:var(--paper-shadow)}
+.shell-b .b-patchhead{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+.shell-b .b-patchhead b{color:var(--ink2);font-weight:600;font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",monospace;font-size:11px}
+.shell-b .b-patchhead .r{margin-left:auto;font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",monospace;font-size:10.5px}
+.shell-b .b-patch pre{margin:0;padding:5px 0;font-family:"JetBrains Mono","Cascadia Mono","DejaVu Sans Mono",monospace;font-size:11.5px;line-height:1.6;color:var(--ink2);overflow:auto}
+.shell-b .b-patch code{display:block;padding:0 12px;white-space:pre}
+.shell-b .b-patch code.del{color:#8f6b66;background:rgba(160,96,86,.06)}
+.shell-b .b-patch code.add{color:var(--jade-deep);background:var(--jade-soft)}
+.shell-b .b-patchnote{padding:5px 12px;border-top:1px solid var(--line);background:var(--surface2);font-size:11.5px;line-height:1.5;color:var(--muted)}
+.shell-b .b-toolnote{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 3px}
+.shell-b .b-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);font-size:11px;color:var(--muted)}
+.shell-b .b-pill b{color:var(--jade-deep);font-weight:600}
+.shell-b .b-actions{display:flex;gap:2px}
+.shell-b .b-actions button{width:28px;height:28px;border-radius:999px;display:grid;place-items:center;color:var(--dim)}
+.shell-b .b-actions button:hover{background:var(--surface2);color:var(--ink)}
+
+/* empty */
+.shell-b .b-empty{display:none;flex:1;min-height:0;overflow:auto;padding:48px 28px 18px}
+.shell-b .b-emptyin{max-width:620px;margin:0 auto;text-align:center}
+.shell-b .b-emptyin .mark{width:46px;height:46px;border-radius:14px;background:var(--jade);color:#f6fbf9;display:grid;place-items:center;font-weight:800;font-size:15px;margin:0 auto 16px;box-shadow:0 12px 26px rgba(23,107,95,.2)}
+.shell-b .b-emptyin h2{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:36px;line-height:1.3;font-weight:600;letter-spacing:-.03em}
+.shell-b .b-emptyin p{font-size:13.5px;color:var(--muted);margin-top:8px}
+.shell-b .b-starters{display:flex;flex-direction:column;gap:8px;margin-top:24px;text-align:left}
+.shell-b .b-starter{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);text-align:left;font-size:13px;color:var(--ink2)}
+.shell-b .b-starter:hover{border-color:var(--jade-line);background:#fff}
+.shell-b .b-starter svg{color:var(--jade)}
+.shell-b .b-starter span{flex:1}
+.shell-b .b-starter em{font-style:normal;font-size:11.5px;color:var(--dim)}
+.shell-b .b-chatmain.is-empty .b-reader{display:none}
+.shell-b .b-chatmain.is-empty .b-empty{display:block}
+.shell-b .b-newtitle{display:none;font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.shell-b .b-chatpage:has(.b-chatmain.is-empty) .b-chathead .crumb,
+.shell-b .b-chatpage:has(.b-chatmain.is-empty) .b-chathead h2{display:none}
+.shell-b .b-chatpage:has(.b-chatmain.is-empty) .b-chathead .b-newtitle{display:inline}
+.shell-b .b-emptyph{display:none;font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;line-height:1.6;color:var(--dim);padding:2px 2px 9px;min-height:46px}
+.shell-b .b-chatmain.is-empty .b-cref,
+.shell-b .b-chatmain.is-empty .b-cinput{display:none}
+.shell-b .b-chatmain.is-empty .b-emptyph{display:block}
+.shell-b .b-peek-empty{display:none;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:15px 14px;box-shadow:var(--paper-shadow);font-size:12px;line-height:1.75;color:var(--muted)}
+.shell-b .b-peek-empty b{display:block;font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:15px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.shell-b .b-chatpage:has(.b-chatmain.is-empty) .b-peek > *{display:none}
+.shell-b .b-chatpage:has(.b-chatmain.is-empty) .b-peek > .b-peek-empty{display:block}
+
+/* composer */
+.shell-b .b-composerwrap{flex:none;padding:8px 28px 16px}
+.shell-b .b-composer{max-width:760px;margin:0 auto;background:var(--surface);border:1px solid var(--line2);border-radius:20px;padding:13px 14px 11px;box-shadow:0 16px 36px rgba(23,32,30,.08)}
+.shell-b .b-cref{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.shell-b .b-cref .f{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 8px;border-radius:7px;background:var(--jade-soft);color:var(--jade-deep);font-size:11px;font-weight:550}
+.shell-b .b-cinput{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;line-height:1.6;color:var(--ink);padding:2px 2px 9px;min-height:46px}
+.shell-b .b-caret{display:inline-block;width:1.5px;height:18px;background:var(--jade);vertical-align:-3px;margin-left:2px}
+.shell-b .b-crow{display:flex;align-items:center;gap:7px}
+.shell-b .b-cbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:999px;font-size:12px;color:var(--muted)}
+.shell-b .b-cbtn:hover{background:var(--surface2);color:var(--ink)}
+.shell-b .b-cbtn.opt{color:var(--jade-deep);background:var(--jade-soft)}
+.shell-b .b-modelpill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);font-size:12px;color:var(--ink2)}
+.shell-b .b-modelpill b{font-weight:650;color:var(--ink)}
+.shell-b .b-modelpill em{font-style:normal;color:var(--jade-deep);font-size:11.5px}
+.shell-b .b-send{width:38px;height:38px;min-width:38px;border-radius:999px;background:var(--ink);color:#f7faf8;display:grid;place-items:center;margin-left:2px}
+.shell-b .b-send:hover{background:var(--jade-deep)}
+.shell-b .b-under{max-width:760px;margin:8px auto 0;display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.shell-b .b-under .chip{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border-radius:999px;border:1px solid var(--line);background:rgba(251,252,251,.65);color:var(--ink2)}
+.shell-b .b-under .push{margin-left:auto;white-space:nowrap}
+
+/* peek */
+.shell-b .b-peek{border-left:1px solid var(--line);padding:18px 15px 16px;overflow:auto;min-height:0;display:flex;flex-direction:column;gap:12px;background:rgba(238,242,240,.52)}
+.shell-b .b-peekcard{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:13px;box-shadow:var(--paper-shadow)}
+.shell-b .b-peekcard h4{font-size:11.5px;letter-spacing:.1em;color:var(--dim);font-weight:700;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}
+.shell-b .b-peekcard h4 span{letter-spacing:0;font-weight:500}
+.shell-b .b-prow{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
+.shell-b .b-prow:first-of-type{border-top:0;padding-top:1px}
+.shell-b .b-prow svg{color:var(--jade);flex:none}
+.shell-b .b-prow .r{margin-left:auto;color:var(--dim);font-size:11px;white-space:nowrap}
+.shell-b .b-prow b{font-weight:600;color:var(--ink)}
+.shell-b .b-meter{margin-top:8px}
+.shell-b .b-meter:first-of-type{margin-top:2px}
+.shell-b .b-mrow{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:5px}
+.shell-b .b-mrow b{color:var(--ink);font-weight:600}
+.shell-b .b-bar{height:6px;border-radius:999px;background:#e3eae7;overflow:hidden}
+.shell-b .b-bar i{display:block;height:100%;border-radius:999px;background:var(--jade)}
+.shell-b .b-peeknote{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:13px;line-height:1.7;color:var(--ink2)}
+.shell-b .b-peekacts{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.shell-b .b-peekacts .b-btn{height:32px;padding:0 8px;font-size:11.5px}
+
+/* agents */
+.shell-b .b-agwrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:22px}
+.shell-b .b-agmain{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px}
+.shell-b .b-catbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
+.shell-b .b-cat{height:31px;padding:0 12px;border-radius:999px;font-size:12px;color:var(--muted);border:1px solid transparent}
+.shell-b .b-cat:hover{background:var(--surface2);color:var(--ink)}
+.shell-b .b-cat.is-on{background:var(--ink);color:#f6faf8;font-weight:600}
+.shell-b .b-cat em{font-style:normal;font-size:11px;opacity:.62;margin-left:4px}
+.shell-b .b-agtools{display:flex;align-items:center;gap:8px;flex:none}
+.shell-b .b-agsearch{flex:1;display:flex;align-items:center;gap:8px;height:36px;border-radius:999px;border:1px solid var(--line);background:var(--surface);padding:0 12px;color:var(--muted);font-size:12px}
+.shell-b .b-agsearch input{width:100%;border:0;background:none;outline:0;font-size:12px;color:var(--ink)}
+.shell-b .b-agsort{display:flex;gap:2px;padding:3px;border-radius:999px;border:1px solid var(--line);background:var(--surface)}
+.shell-b .b-agsort button{height:27px;padding:0 10px;border-radius:999px;font-size:11.5px;color:var(--muted)}
+.shell-b .b-agsort button.is-on{background:var(--jade-soft);color:var(--jade-deep);font-weight:600}
+.shell-b .b-aggrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;overflow:auto;min-height:0;padding:1px 2px 4px 1px}
+.shell-b .b-agent{display:flex;flex-direction:column;gap:8px;text-align:left;padding:15px;border-radius:17px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--paper-shadow);min-height:168px}
+.shell-b .b-agent:hover{border-color:var(--line2);transform:translateY(-1px)}
+.shell-b .b-agent.is-on{border-color:var(--jade);box-shadow:0 0 0 2px rgba(23,107,95,.11),var(--paper-shadow)}
+.shell-b .b-aicon{width:38px;height:38px;border-radius:12px;background:var(--jade-soft);color:var(--jade-deep);display:grid;place-items:center;flex:none}
+.shell-b .b-agent.is-on .b-aicon{background:var(--jade);color:#f5fbf8}
+.shell-b .b-agent h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:17px;font-weight:650;line-height:1.35}
+.shell-b .b-agent p{font-size:12px;line-height:1.65;color:var(--muted);flex:1}
+.shell-b .b-agent .foot{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dim)}
+.shell-b .b-agent .foot .go{margin-left:auto;color:var(--jade-deep);font-weight:650;font-size:11.5px}
+.shell-b .b-agpeek .big{display:flex;align-items:center;gap:11px;margin-bottom:10px}
+.shell-b .b-agpeek .big .b-aicon{width:44px;height:44px;border-radius:14px}
+.shell-b .b-agpeek .big h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:20px;font-weight:650}
+.shell-b .b-agpeek .big span{font-size:11px;color:var(--dim)}
+.shell-b .b-agpeek p{font-size:12.5px;line-height:1.72;color:var(--ink2)}
+.shell-b .b-agpeek .sect{border-top:1px solid var(--line);margin-top:12px;padding-top:11px}
+.shell-b .b-agpeek .sect h5{font-size:11px;letter-spacing:.08em;color:var(--dim);font-weight:700;margin-bottom:7px}
+.shell-b .b-quote{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:13px;line-height:1.65;color:var(--ink2);padding:9px 11px;border-left:2px solid var(--jade-line);background:var(--surface2);border-radius:0 10px 10px 0;margin-bottom:6px}
+
+/* models */
+.shell-b .b-modelstop{flex:none;display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:12px;margin-bottom:16px}
+.shell-b .b-mstat{padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:rgba(251,252,251,.68)}
+.shell-b .b-mstat small{display:block;font-size:11px;color:var(--dim);letter-spacing:.04em;margin-bottom:2px}
+.shell-b .b-mstat .v{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:25px;font-weight:600;letter-spacing:-.02em;line-height:1.25;white-space:nowrap}
+.shell-b .b-mstat .v em{font-family:"Noto Sans SC","Noto Sans CJK SC",sans-serif;font-style:normal;font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0}
+.shell-b .b-mstat.hero{background:var(--jade-soft);border-color:var(--jade-line)}
+.shell-b .b-mstat.hero .v{color:var(--jade-deep)}
+.shell-b .b-modelwrap{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:22px}
+.shell-b .b-modelsheet{min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--paper-shadow);overflow:hidden}
+.shell-b .b-mtabs{display:flex;align-items:center;gap:5px;padding:10px 13px;border-bottom:1px solid var(--line);flex:none}
+.shell-b .b-mtab{height:31px;padding:0 13px;border-radius:999px;font-size:12px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.shell-b .b-mtab.is-on{background:var(--jade-soft);color:var(--jade-deep);font-weight:650;box-shadow:inset 0 0 0 1px var(--jade-line)}
+.shell-b .b-mtab em{font-style:normal;font-size:11px;opacity:.65}
+.shell-b .b-mtabs .push{margin-left:auto}
+.shell-b .b-mpane{display:none;flex-direction:column;min-height:0;flex:1}
+.shell-b .b-mpane.is-on{display:flex}
+.shell-b .b-mfilter{display:flex;align-items:center;gap:7px;padding:11px 14px;flex:none;flex-wrap:wrap}
+.shell-b .b-fchip{height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--line);font-size:11.5px;color:var(--muted);background:var(--surface2)}
+.shell-b .b-fchip.is-on{background:var(--surface);border-color:var(--ink);color:var(--ink);font-weight:600}
+.shell-b .b-mfind{margin-left:auto;display:flex;align-items:center;gap:6px;width:180px;height:30px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);color:var(--muted)}
+.shell-b .b-mfind input{width:100%;background:none;border:0;outline:0;font-size:11.5px;color:var(--ink)}
+.shell-b .b-mtablewrap{overflow:auto;min-height:0;flex:1;padding:0 6px}
+.shell-b .b-mtable{width:100%;border-collapse:collapse}
+.shell-b .b-mtable th{text-align:left;font-size:11px;letter-spacing:.05em;color:var(--dim);font-weight:600;padding:8px 9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.shell-b .b-mtable td{padding:12px 9px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink2);vertical-align:middle;white-space:nowrap}
+.shell-b .b-mtable tr:last-child td{border-bottom:0}
+.shell-b .b-mtable tr:hover td{background:var(--surface2)}
+.shell-b .b-mname2{display:flex;align-items:center;gap:9px}
+.shell-b .b-mglyph{width:30px;height:30px;border-radius:10px;background:var(--jade-soft);color:var(--jade-deep);display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.shell-b .b-mname2 b{display:block;font-size:12.5px;font-weight:650;color:var(--ink);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-mname2 small{display:block;font-size:11px;color:var(--dim);margin-top:1px}
+.shell-b .b-mtable .r{text-align:right}
+.shell-b .b-mact{display:inline-flex;align-items:center;height:27px;padding:0 11px;border-radius:999px;border:1px solid var(--line2);font-size:11.5px;color:var(--ink2);background:var(--surface);min-width:48px;justify-content:center}
+.shell-b .b-mact:hover{border-color:var(--ink);color:var(--ink)}
+.shell-b .b-mact.jade{background:var(--jade);border-color:var(--jade);color:#f7fbfa;font-weight:600}
+.shell-b .b-mfoot{flex:none;padding:10px 14px;border-top:1px solid var(--line);font-size:11px;color:var(--dim);display:flex;gap:8px}
+.shell-b .b-mfoot .push{margin-left:auto}
+.shell-b .b-hfbar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--jade-soft);color:var(--jade-deep);font-size:11.5px;font-weight:550;flex:none}
+.shell-b .b-hfbar span{margin-left:auto;font-weight:400;color:var(--muted)}
+.shell-b .b-hfsearch{display:flex;gap:8px;padding:12px 14px 8px;flex:none}
+.shell-b .b-hfinput{flex:1;display:flex;align-items:center;gap:8px;height:36px;border-radius:999px;border:1px solid var(--line2);background:var(--surface2);padding:0 12px;color:var(--muted)}
+.shell-b .b-hfinput input{width:100%;border:0;background:none;outline:0;font-size:12px;color:var(--ink)}
+.shell-b .b-hfrow{display:flex;align-items:center;gap:10px;padding:11px 15px;border-top:1px solid var(--line)}
+.shell-b .b-hfrow b{display:block;font-size:12.5px;color:var(--ink);font-weight:650}
+.shell-b .b-hfrow small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.shell-b .b-hfrow .b-mact{margin-left:auto}
+.shell-b .b-modelpeek{overflow:auto;min-height:0;display:flex;flex-direction:column;gap:8px}
+.shell-b .b-modelpeek .b-peekcard{padding:11px 13px}
+.shell-b .b-modelpeek .b-prow{padding:6px 0}
+.shell-b .b-vrambar{display:flex;height:12px;border-radius:999px;overflow:hidden;background:#e3eae7;margin:6px 0 9px}
+.shell-b .b-vrambar i{display:block;height:100%}
+.shell-b .b-vrambar .w{width:61%;background:var(--jade)}
+.shell-b .b-vrambar .k{width:25%;background:#82b4a6}
+.shell-b .b-vrambar .f{width:14%;background:#d9e4e0}
+.shell-b .b-legend{display:flex;flex-wrap:wrap;gap:6px 11px;font-size:11px;color:var(--muted)}
+.shell-b .b-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
+.shell-b .b-bigrow{display:flex;align-items:baseline;gap:7px;margin:2px 0 2px}
+.shell-b .b-bigrow b{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+.shell-b .b-bigrow span{font-size:11.5px;color:var(--muted)}
+
+/* engine */
+.shell-b .b-enggrid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:16px;padding-right:3px;align-content:start}
+.shell-b .b-engcol{display:flex;flex-direction:column;gap:11px;min-width:0}
+.shell-b .b-engcard{border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--paper-shadow);padding:14px 16px}
+.shell-b .b-engcard.jade{background:linear-gradient(160deg,#e4f0ec,#f8fbfa 68%);border-color:var(--jade-line)}
+.shell-b .b-engcardhead{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px}
+.shell-b .b-engcardhead .k{font-size:11px;letter-spacing:.12em;color:var(--jade-deep);font-weight:700;margin-bottom:3px}
+.shell-b .b-engcardhead h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:22px;font-weight:600;line-height:1.28;letter-spacing:-.02em}
+.shell-b .b-engcardhead p{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.55}
+.shell-b .b-engcardhead .b-tag{margin-left:auto}
+.shell-b .b-englist{display:flex;flex-direction:column;gap:5px;margin:9px 0 0}
+.shell-b .b-englist div{font-size:12.5px;line-height:1.55;color:var(--ink2);display:flex;gap:8px}
+.shell-b .b-englist i{width:5px;height:5px;border-radius:50%;background:var(--jade);margin-top:7px;flex:none}
+.shell-b .b-path{font-size:11.5px;color:var(--ink2);background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-metarow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:9px 0}
+.shell-b .b-metarow div{padding:8px 10px;border-radius:11px;background:var(--surface2);border:1px solid var(--line)}
+.shell-b .b-metarow small{display:block;font-size:11px;color:var(--dim);margin-bottom:2px}
+.shell-b .b-metarow b{font-size:12.5px;font-weight:650;color:var(--ink)}
+.shell-b .b-engacts{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:10px}
+.shell-b .b-linkbtn{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--jade-deep);font-weight:600;padding:0;min-height:24px}
+.shell-b .b-engacts .push{margin-left:auto;font-size:11px;color:var(--dim)}
+.shell-b .b-progline{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:11.5px;color:var(--muted)}
+.shell-b .b-progline .b-bar{flex:1}
+.shell-b .b-progline b{color:var(--jade-deep);font-weight:650}
+.shell-b .b-listcard{border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--paper-shadow);padding:15px}
+.shell-b .b-listcard h4{font-size:12px;font-weight:700;letter-spacing:.02em;display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.shell-b .b-listcard h4 span{font-weight:400;color:var(--dim);font-size:11px}
+.shell-b .b-brow{display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--line)}
+.shell-b .b-brow:first-of-type{border-top:0;padding-top:2px}
+.shell-b .b-brow b{display:block;font-size:12px;color:var(--ink);font-weight:650}
+.shell-b .b-brow small{display:block;font-size:11px;color:var(--dim);margin-top:1px}
+.shell-b .b-brow .b-mact{margin-left:auto}
+.shell-b .b-srcrow{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line);font-size:11.5px}
+.shell-b .b-srcrow:first-of-type{border-top:0}
+.shell-b .b-srcrow b{flex:1;font-weight:550;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shell-b .b-srcrow .lat{color:var(--muted);white-space:nowrap}
+.shell-b .b-srcrow .ok{color:var(--jade-deep);font-weight:600;white-space:nowrap}
+
+/* settings */
+.shell-b .b-setwrap{flex:1;min-height:0;display:grid;grid-template-columns:164px minmax(0,1fr) 250px;gap:22px}
+.shell-b .b-setnav{display:flex;flex-direction:column;gap:2px;align-content:start}
+.shell-b .b-setnav button{display:flex;align-items:center;gap:8px;height:36px;padding:0 11px;border-radius:999px;font-size:12.5px;color:var(--muted);text-align:left}
+.shell-b .b-setnav button:hover{background:var(--surface);color:var(--ink)}
+.shell-b .b-setnav button.is-on{background:var(--jade-soft);color:var(--jade-deep);font-weight:650;box-shadow:inset 0 0 0 1px var(--jade-line)}
+.shell-b .b-setform{border-radius:18px;border:1px solid var(--line);background:var(--surface);box-shadow:var(--paper-shadow);padding:19px 20px;overflow:auto;min-height:0}
+.shell-b .b-setform h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:21px;font-weight:600;letter-spacing:-.01em}
+.shell-b .b-setform .lead{font-size:12px;line-height:1.7;color:var(--muted);margin:5px 0 15px}
+.shell-b .b-field{margin-bottom:13px}
+.shell-b .b-field label{display:block;font-size:12px;font-weight:650;color:var(--ink2);margin-bottom:5px}
+.shell-b .b-input{width:100%;height:38px;border-radius:11px;border:1px solid var(--line2);background:var(--surface2);padding:0 11px;font-size:12px;color:var(--ink);outline:0}
+.shell-b .b-input:focus{border-color:var(--jade);background:#fff}
+.shell-b .b-tip{font-size:11px;color:var(--dim);line-height:1.55;margin-top:5px}
+.shell-b .b-inline{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.shell-b .b-seg{display:flex;gap:3px;padding:3px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);width:fit-content}
+.shell-b .b-seg button{height:29px;padding:0 12px;border-radius:999px;font-size:11.5px;color:var(--muted)}
+.shell-b .b-seg button.is-on{background:var(--ink);color:#f7faf8;font-weight:600}
+.shell-b .b-settable{width:100%;border-collapse:collapse}
+.shell-b .b-settable th{text-align:left;font-size:11px;color:var(--dim);padding:8px 7px;border-bottom:1px solid var(--line);font-weight:600}
+.shell-b .b-settable td{font-size:12px;padding:10px 7px;border-bottom:1px solid var(--line);color:var(--ink2)}
+.shell-b .b-settable tr:last-child td{border-bottom:0}
+.shell-b .b-setacts{display:flex;gap:8px;align-items:center;margin-top:14px}
+.shell-b .b-setacts .push{margin-left:auto;font-size:11px;color:var(--dim)}
+.shell-b .b-sidenotes{display:flex;flex-direction:column;gap:12px;overflow:auto;min-height:0}
+.shell-b .b-setpane--net{display:contents}
+.shell-b .b-setpane--net:not(.is-on){display:none}
+.shell-b .b-setpane--engine{grid-column:2 / -1;display:none;flex-direction:column;min-height:0;overflow:auto;padding-right:3px}
+.shell-b .b-setpane--engine.is-on{display:flex}
+.shell-b .b-engpanehead{display:flex;align-items:flex-end;gap:14px;margin-bottom:12px;flex:none}
+.shell-b .b-engpanehead h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:21px;font-weight:600;letter-spacing:-.01em}
+.shell-b .b-engpanehead .lead{font-size:12px;line-height:1.7;color:var(--muted);margin-top:4px}
+.shell-b .b-engpanehead .b-pacts{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.shell-b .b-setpane--engine .b-enggrid{flex:none;overflow:visible;padding-right:0}
+.shell-b .b-note{font-size:11.5px;line-height:1.7;color:var(--muted);display:flex;gap:8px}
+.shell-b .b-note svg{color:var(--jade);flex:none;margin-top:2px}
+.shell-b .b-kv{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;padding:7px 0;border-top:1px solid var(--line)}
+.shell-b .b-kv:first-of-type{border-top:0}
+.shell-b .b-kv span{color:var(--dim)}
+.shell-b .b-kv b{font-weight:600;color:var(--ink2);text-align:right}
+.shell-b .b-switch{width:36px;height:21px;border-radius:999px;background:#ccd8d4;position:relative;flex:none}
+.shell-b .b-switch::after{content:"";position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(23,32,30,.18);transition:.15s}
+.shell-b .b-switch.on{background:var(--jade)}
+.shell-b .b-switch.on::after{left:18px}
+.shell-b .b-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.shell-b .b-toggle:first-of-type{border-top:0}
+.shell-b .b-toggle b{display:block;font-size:12px;font-weight:650;color:var(--ink2)}
+.shell-b .b-toggle small{display:block;font-size:11px;color:var(--dim);margin-top:2px;line-height:1.45}
+
+/* overlays */
+.shell-b .b-scrim{position:absolute;inset:0;background:rgba(23,32,30,.3);z-index:30;opacity:0;visibility:hidden;transition:.18s;backdrop-filter:blur(2px)}
+.shell-b .b-scrim.is-open{opacity:1;visibility:visible}
+.shell-b .b-sheet{position:absolute;top:0;right:0;bottom:0;width:412px;max-width:92vw;background:var(--surface);border-left:1px solid var(--line2);z-index:40;transform:translateX(102%);transition:transform .2s ease;display:flex;flex-direction:column;box-shadow:-22px 0 60px rgba(23,32,30,.14)}
+.shell-b .b-sheet.is-open{transform:none}
+.shell-b .b-sheettop{flex:none;padding:19px 20px 14px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between}
+.shell-b .b-sheettop .k{font-size:11px;letter-spacing:.14em;color:var(--jade);font-weight:700}
+.shell-b .b-sheettop h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:22px;font-weight:600;margin-top:2px}
+.shell-b .b-sheettop small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+.shell-b .b-sheetbody{flex:1;overflow:auto;padding:16px 20px 18px;display:flex;flex-direction:column;gap:14px}
+.shell-b .b-presets{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shell-b .b-preset{padding:12px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);text-align:left}
+.shell-b .b-preset b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650}
+.shell-b .b-preset small{display:block;font-size:11px;line-height:1.55;color:var(--dim);margin-top:4px}
+.shell-b .b-preset.is-on{border-color:var(--jade);background:var(--jade-soft);box-shadow:0 0 0 2px rgba(23,107,95,.08)}
+.shell-b .b-preset.is-on b{color:var(--jade-deep)}
+.shell-b .b-sect{border-top:1px solid var(--line);padding-top:13px}
+.shell-b .b-sect h4{font-size:11px;letter-spacing:.1em;color:var(--dim);font-weight:700;margin-bottom:9px}
+.shell-b .b-dfield{margin-bottom:10px}
+.shell-b .b-dfield label{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);margin-bottom:5px}
+.shell-b .b-dfield label b{color:var(--jade-deep);font-weight:650}
+.shell-b .b-dfield .b-input{height:35px}
+.shell-b .b-warnnote{font-size:11.5px;line-height:1.6;color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:10px;padding:8px 10px}
+.shell-b .b-sheetfoot{flex:none;display:flex;gap:8px;padding:13px 20px 16px;border-top:1px solid var(--line)}
+.shell-b .b-sheetfoot .b-btn{flex:1;height:37px;padding:0 8px}
+.shell-b .b-download{position:absolute;right:20px;bottom:20px;width:354px;background:var(--surface);border:1px solid var(--line2);border-radius:17px;box-shadow:0 20px 50px rgba(23,32,30,.16);padding:14px;z-index:35;opacity:0;visibility:hidden;transform:translateY(8px);transition:.18s}
+.shell-b .b-download.is-open{opacity:1;visibility:visible;transform:none}
+.shell-b .b-download h4{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.shell-b .b-dlrow{border-top:1px solid var(--line);padding-top:9px}
+.shell-b .b-dlrow:first-of-type{border-top:0;padding-top:0}
+.shell-b .b-dlrow b{display:block;font-size:12px;font-weight:650}
+.shell-b .b-dlrow small{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin:4px 0 7px}
+.shell-b .b-dlrow small i{font-style:normal;color:var(--jade-deep);font-weight:650}
+.shell-b .b-modal{position:absolute;left:50%;top:50%;width:486px;max-width:90vw;transform:translate(-50%,-47%);z-index:40;background:var(--surface);border:1px solid var(--line2);border-radius:20px;box-shadow:0 30px 70px rgba(23,32,30,.22);opacity:0;visibility:hidden;transition:.18s}
+.shell-b .b-modal.is-open{opacity:1;visibility:visible;transform:translate(-50%,-50%)}
+.shell-b .b-modalhead{padding:17px 19px 8px;display:flex;align-items:flex-start;justify-content:space-between}
+.shell-b .b-modalhead h3{font-family:"Noto Serif SC","Noto Serif CJK SC",serif;font-size:20px;font-weight:600}
+.shell-b .b-modalhead small{display:block;font-size:11.5px;color:var(--muted);margin-top:3px}
+.shell-b .b-modalbody{padding:4px 19px 14px;display:flex;flex-direction:column;gap:8px}
+.shell-b .b-quant{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:13px;border:1px solid var(--line);background:var(--surface2);text-align:left}
+.shell-b .b-quant b{display:block;font-size:12.5px;font-weight:650}
+.shell-b .b-quant small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.shell-b .b-quant .q{margin-left:auto;font-size:12px;color:var(--ink2);font-weight:600;text-align:right}
+.shell-b .b-quant.is-on{border-color:var(--jade);background:var(--jade-soft)}
+.shell-b .b-modalacts{display:flex;justify-content:flex-end;gap:8px;padding:0 19px 17px}
+</style>
+
+<div class="b-app">
+  <header class="b-top">
+    <div class="b-brand"><span class="b-logo">LL</span><b>Llama 启动台</b></div>
+    <nav class="b-topnav" aria-label="主导航">
+      <button class="b-nav is-on" data-page="chat"><svg class="ic sm"><use href="#i-chat"/></svg>对话</button>
+      <button class="b-nav" data-page="agents"><svg class="ic sm"><use href="#i-robot"/></svg>智能体</button>
+      <button class="b-nav" data-page="models"><svg class="ic sm"><use href="#i-cube"/></svg>模型</button>
+      <button class="b-nav" data-page="settings"><svg class="ic sm"><use href="#i-gear"/></svg>设置</button>
+    </nav>
+    <div class="b-cmd"><svg class="ic sm"><use href="#i-magnifying-glass"/></svg><span>搜索对话、模型、智能体…</span><kbd>Ctrl K</kbd></div>
+    <span class="b-live"><i class="b-dot"></i>本机运行 · 24.6 tok/s</span>
+  </header>
+
+  <div class="b-body">
+    <!-- 资料架 -->
+    <aside class="b-library">
+      <button class="b-new" data-chat-new><svg class="ic sm"><use href="#i-plus"/></svg>新对话<kbd>Ctrl N</kbd></button>
+      <div class="b-libseg"><button class="is-on">最近</button><button>项目</button></div>
+      <div class="b-libscroll">
+        <div class="b-folder"><svg class="ic sm"><use href="#i-folder"/></svg>Llama 启动台<span>3 条</span></div>
+        <button class="b-conv is-on"><b>修复引擎升级回滚</b><span>代码搭档 · 2 分钟前</span></button>
+        <button class="b-conv"><b>对比本地模型速度</b><span>模型顾问 · 14:20</span></button>
+        <button class="b-conv"><b>v3.9.0 发布说明</b><span>文档助理 · 昨天</span></button>
+        <div class="b-folder"><svg class="ic sm"><use href="#i-folder"/></svg>没有项目的对话<span>5 条</span></div>
+        <button class="b-conv"><b>把会议纪要拆成待办</b><span>会议速记 · 11:05</span></button>
+        <button class="b-conv"><b>三个本地模型怎么选</b><span>模型顾问 · 昨天</span></button>
+        <button class="b-conv"><b>检查 Vulkan 驱动</b><span>代码搭档 · 昨天</span></button>
+        <button class="b-conv"><b>整理项目记忆：回复风格</b><span>知识管家 · 昨天</span></button>
+        <button class="b-conv"><b>解释 mmap 与 mlock</b><span>知识管家 · 周三</span></button>
+      </div>
+      <div class="b-libcard">
+        <div class="t"><i class="b-dot"></i>本地服务运行中</div>
+        <small class="mono">127.0.0.1:9931 · 对话只存本机</small>
+        <div class="b-liblinks"><button>查看日志</button><button>重启服务</button><button>运行参数</button></div>
+      </div>
+    </aside>
+
+    <main class="b-stage">
+      <!-- 对话 -->
+      <section class="b-page b-chatpage is-on" data-page="chat">
+        <div class="b-chathead">
+          <span class="b-newtitle">新对话</span>
+          <span class="crumb">Llama 启动台 / 修复升级回滚</span>
+          <h2>定位 b13680 升级回滚原因</h2>
+          <div class="acts">
+            <button class="b-iconbtn" title="导出 Markdown"><svg class="ic"><use href="#i-export"/></svg></button>
+            <button class="b-iconbtn" title="清空当前对话"><svg class="ic"><use href="#i-x-circle"/></svg></button>
+            <button class="b-btn sm ghost"><svg class="ic sm"><use href="#i-arrow-square-out"/></svg>官方 WebUI</button>
+          </div>
+        </div>
+        <div class="b-chatgrid">
+          <div class="b-chatmain">
+            <div class="b-empty">
+              <div class="b-emptyin">
+                <div class="mark">LL</div>
+                <h2>今天想聊点什么？</h2>
+                <p>本地模型已就绪，所有对话只保存在这台电脑上。</p>
+                <div class="b-starters">
+                  <button class="b-starter"><svg class="ic"><use href="#i-terminal"/></svg><span>读一份日志或报错，定位原因并给出最小修复</span><em>代码搭档</em></button>
+                  <button class="b-starter"><svg class="ic"><use href="#i-cube"/></svg><span>比较 3 个本地模型的代码能力，按 16 GB 显存给出选型</span><em>模型顾问</em></button>
+                  <button class="b-starter"><svg class="ic"><use href="#i-list"/></svg><span>把今天的会议纪要收敛成结论、负责人和截止时间</span><em>会议速记</em></button>
+                </div>
+              </div>
+            </div>
+            <div class="b-reader">
+              <div class="b-readerin">
+                <div class="b-userrow">
+                  <div class="b-uavatar">你</div>
+                  <div class="b-ubody">
+                    <div class="meta"><b>你</b><span>14:32</span><span>· 3 个文件</span></div>
+                    <p>升级到 b13680 时下载到 62% 就自动回滚了。帮我读一下日志和升级脚本，定位原因，给一个最小修复。</p>
+                    <div class="b-files">
+                      <div class="b-file"><span class="icwrap"><svg class="ic sm"><use href="#i-folder-open"/></svg></span><div style="min-width:0"><b>launcher.log</b><small>日志 · 184 KB</small></div></div>
+                      <div class="b-file"><span class="icwrap"><svg class="ic sm"><use href="#i-terminal"/></svg></span><div style="min-width:0"><b>upgrade.js</b><small>脚本 · 12.4 KB</small></div></div>
+                      <div class="b-file"><span class="icwrap"><svg class="ic sm"><use href="#i-stack"/></svg></span><div style="min-width:0"><b>engine-manifest.json</b><small>清单 · 2.1 KB</small></div></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="b-botrow">
+                  <div class="b-bavatar">LL</div>
+                  <div class="b-botbody">
+                    <div class="b-botmeta"><b>代码搭档</b><span>Qwen3.5-27B</span><span class="t">5.6 秒生成</span></div>
+                    <div class="b-toolnote">
+                      <span class="b-pill"><svg class="ic sm"><use href="#i-folder-open"/></svg>已读取 <b>3 个文件</b></span>
+                      <span class="b-pill"><svg class="ic sm"><use href="#i-terminal"/></svg>已调用 <b>终端</b></span>
+                      <span class="b-pill mono">1,642 tokens</span>
+                    </div>
+                    <button class="b-think"><svg class="ic sm"><use href="#i-brain"/></svg>深度思考 3.2 秒 · 已折叠<svg class="ic sm"><use href="#i-caret-down"/></svg></button>
+                    <div class="b-replylead">问题不在网络，在回滚时旧进程还占着 <b>llama-server.exe</b>。</div>
+                    <div class="b-reply">
+                      <p>下载中断只是导火索；自动回滚又把真实错误覆盖成了通用提示。三条证据指向同一个位置：</p>
+                      <div class="b-findings">
+                        <div class="b-finding"><div class="no">01</div><div class="where">launcher.log:88</div><div class="desc">下载在 62% 被中断：<b>socket hang up</b>，随后触发自动回滚。</div><div class="kind">触发点</div></div>
+                        <div class="b-finding"><div class="no">02</div><div class="where">launcher.log:103</div><div class="desc"><b>EBUSY</b>：rename 覆盖 llama-server.exe 失败，旧进程仍占用文件句柄。</div><div class="kind">直接原因</div></div>
+                        <div class="b-finding"><div class="no">03</div><div class="where">upgrade.js:142</div><div class="desc"><b>rollback()</b> 没有等待子进程退出就替换文件，真实错误还被通用文案覆盖。</div><div class="kind">代码定位</div></div>
+                      </div>
+                      <div class="b-patch">
+                        <div class="b-patchhead"><b>upgrade.js</b><span>rollback() · 最小改动</span><span class="r">+2 −1</span></div>
+                        <pre><code>async function rollback() {</code><code class="del">-  fs.renameSync(nextExe, currentExe);</code><code class="add">+  await stopService({ timeout: 5000 });</code><code class="add">+  fs.renameSync(nextExe, currentExe);</code><code>}</code></pre>
+                        <div class="b-patchnote">先停服务再替换 exe；要我直接写进 upgrade.js，还是出一份 upgrade.patch？</div>
+                      </div>
+                    </div>
+                    <div class="b-actions">
+                      <button title="复制"><svg class="ic sm"><use href="#i-copy"/></svg></button>
+                      <button title="有帮助"><svg class="ic sm"><use href="#i-thumbs-up"/></svg></button>
+                      <button title="再改一版"><svg class="ic sm"><use href="#i-arrow-clockwise"/></svg></button>
+                      <button title="更多"><svg class="ic sm"><use href="#i-dots-three"/></svg></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="b-composerwrap">
+              <div class="b-composer">
+                <div class="b-cref"><span class="f"><svg class="ic sm"><use href="#i-folder"/></svg>launcher.log</span><span class="f"><svg class="ic sm"><use href="#i-terminal"/></svg>upgrade.js</span></div>
+                <div class="b-emptyph">描述你想完成的事，或粘贴报错、代码、文件…</div>
+                <div class="b-cinput">先按这个思路修回滚顺序，再补下载断点续传，帮我出补丁<span class="b-caret"></span></div>
+                <div class="b-crow">
+                  <button class="b-cbtn" title="添加附件"><svg class="ic"><use href="#i-paperclip"/></svg></button>
+                  <button class="b-cbtn opt"><svg class="ic sm"><use href="#i-sparkle"/></svg>优化草稿</button>
+                  <span style="flex:1"></span>
+                  <span class="b-modelpill"><svg class="ic sm"><use href="#i-cube"/></svg><b>Qwen3.5-27B</b><em>深度思考</em><svg class="ic sm"><use href="#i-caret-down"/></svg></span>
+                  <button class="b-send" title="发送"><svg class="ic"><use href="#i-arrow-up"/></svg></button>
+                </div>
+              </div>
+              <div class="b-under">
+                <span class="chip"><svg class="ic sm"><use href="#i-robot"/></svg>代码搭档</span>
+                <span class="chip"><svg class="ic sm"><use href="#i-sparkle"/></svg>代码审查</span>
+                <span class="chip"><svg class="ic sm"><use href="#i-brain"/></svg>项目记忆 · 3</span>
+                <span class="push">本地 · 上下文 18.4K / 32K · 显存 13.8 / 16 GB</span>
+              </div>
+            </div>
+          </div>
+
+          <aside class="b-peek" aria-label="会话便签">
+            <div class="b-peek-empty"><b>新对话还没有上下文</b>选一个智能体，或直接描述任务。对话产生的用量、便签和文件会在这里逐步出现。</div>
+            <div class="b-peekcard">
+              <h4>这次对话 <span>修复升级回滚</span></h4>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-robot"/></svg><b>代码搭档</b><span class="r">4 个技能</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-cube"/></svg>Qwen3.5-27B<span class="r">Q4_K_M</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-brain"/></svg>深度思考<span class="r">32K 上下文</span></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>本轮用量</h4>
+              <div class="b-meter"><div class="b-mrow"><span>显存占用</span><b>13.8 / 16 GB</b></div><div class="b-bar"><i style="width:86%"></i></div></div>
+              <div class="b-meter"><div class="b-mrow"><span>上下文</span><b>18.4K / 32K</b></div><div class="b-bar"><i style="width:57%"></i></div></div>
+              <div class="b-prow" style="margin-top:9px;border-top:1px solid var(--line);padding-top:9px"><svg class="ic sm"><use href="#i-gauge"/></svg>生成速度<span class="r"><b>24.6 tok/s</b> · 首字 0.8s</span></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>便签</h4>
+              <div class="b-peeknote">已确认根因：回滚时旧进程仍占用 exe。下一步先停服务再替换，并给下载器补断点续传。</div>
+            </div>
+            <div class="b-peekacts">
+              <button class="b-btn sm" data-open="params"><svg class="ic sm"><use href="#i-sliders"/></svg>运行参数</button>
+              <button class="b-btn sm" data-open="quant"><svg class="ic sm"><use href="#i-cube"/></svg>换模型</button>
+            </div>
+            <div class="b-card" style="padding:12px 13px">
+              <div class="b-prow"><svg class="ic sm"><use href="#i-folder"/></svg><b>launcher.log</b><span class="r">184 KB</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-terminal"/></svg><b>upgrade.js</b><span class="r">12.4 KB</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-lock"/></svg>本地读取<span class="r">不出本机</span></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 智能体 -->
+      <section class="b-page" data-page="agents">
+        <div class="b-phead">
+          <div><div class="k">Agents</div><h1>挑一个搭子，开始今天的活</h1><p>先按领域找，卡片上就能看到擅长与推荐模型。点选后在右侧看设定，再决定要不要开聊。</p></div>
+          <div class="b-pacts"><button class="b-btn"><svg class="ic sm"><use href="#i-stack"/></svg>技能库 · 30</button><button class="b-btn primary"><svg class="ic sm"><use href="#i-plus"/></svg>新建智能体</button></div>
+        </div>
+        <div class="b-agwrap">
+          <div class="b-agmain">
+            <div class="b-catbar">
+              <button class="b-cat is-on">全部<em>13</em></button><button class="b-cat">开发与调试<em>3</em></button><button class="b-cat">文档与写作<em>3</em></button><button class="b-cat">办公与效率<em>3</em></button><button class="b-cat">数据与表格<em>2</em></button><button class="b-cat">学习与研究<em>2</em></button>
+            </div>
+            <div class="b-agtools">
+              <div class="b-agsearch"><svg class="ic sm"><use href="#i-magnifying-glass"/></svg><input placeholder="搜索全部智能体名称或简介" aria-label="搜索智能体"></div>
+              <div class="b-agsort"><button class="is-on">全部</button><button>内置</button><button>自定义</button></div>
+            </div>
+            <div class="b-aggrid">
+              <button class="b-agent is-on" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-terminal"/></svg></span><h3>代码搭档</h3><p>读仓库、读日志、定位报错，给出最小改动与可复现的验证步骤。</p><div class="foot"><span class="b-tag jade">4 个技能</span><span class="go">查看设定 →</span></div></button>
+              <button class="b-agent" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-warning-circle"/></svg></span><h3>日志侦探</h3><p>从日志、堆栈和配置里还原故障链路，按证据强弱排列可能原因。</p><div class="foot"><span class="b-tag">3 个技能</span><span class="go">查看设定 →</span></div></button>
+              <button class="b-agent" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-text-align-left"/></svg></span><h3>文档助理</h3><p>把零散材料整理成结构清晰的说明、报告与发布说明。</p><div class="foot"><span class="b-tag">3 个技能</span><span class="go">查看设定 →</span></div></button>
+              <button class="b-agent" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-list"/></svg></span><h3>会议速记</h3><p>把散乱的口语纪要收敛成结论、负责人和截止时间。</p><div class="foot"><span class="b-tag">2 个技能</span><span class="go">查看设定 →</span></div></button>
+              <button class="b-agent" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-stack"/></svg></span><h3>数据整理</h3><p>读 CSV 与表格，做清洗、字段对齐和异常值检查。</p><div class="foot"><span class="b-tag">3 个技能</span><span class="go">查看设定 →</span></div></button>
+              <button class="b-agent" data-agent><span class="b-aicon"><svg class="ic lg"><use href="#i-book-open"/></svg></span><h3>知识管家</h3><p>整理项目资料与长期偏好，需要时一句话把上下文捞回来。</p><div class="foot"><span class="b-tag">3 个技能</span><span class="go">查看设定 →</span></div></button>
+            </div>
+          </div>
+          <aside class="b-peek b-agpeek" aria-label="智能体详情">
+            <div class="b-peekcard">
+              <div class="big"><span class="b-aicon"><svg class="ic lg"><use href="#i-terminal"/></svg></span><div><h3>代码搭档</h3><span>开发与调试 · 内置智能体</span></div></div>
+              <p>读仓库、读日志、定位报错根因，给出最小改动与可复现的验证步骤。先确认证据，再动代码。</p>
+              <div class="sect"><h5>擅长</h5><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="b-tag jade">报错定位</span><span class="b-tag">代码审查</span><span class="b-tag">补丁生成</span></div></div>
+              <div class="sect"><h5>推荐模型</h5><div class="b-prow" style="padding:0;border:0"><svg class="ic sm"><use href="#i-cube"/></svg>Qwen3.5-27B-Instruct<span class="r">Q4_K_M</span></div></div>
+              <div class="sect"><h5>示例问法</h5><div class="b-quote">升级到 b13680 时下载到 62% 回滚了，帮我从 launcher.log 找原因。</div><div class="b-quote">检查 rollback 逻辑，先停服务再替换文件，给我最小补丁。</div></div>
+              <div class="sect" style="display:flex;flex-direction:column;gap:7px"><button class="b-btn primary" data-page="chat"><svg class="ic sm"><use href="#i-chat"/></svg>开始对话</button><div class="b-peekacts"><button class="b-btn sm">编辑智能体</button><button class="b-btn sm">复制一份</button></div></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 模型 -->
+      <section class="b-page" data-page="models">
+        <div class="b-phead">
+          <div><div class="k">Models</div><h1>模型书架</h1><p>本地的 GGUF 模型按量化、大小和用途排好；想找新的，就去 Hugging Face 寻一本回来。</p></div>
+          <div class="b-pacts"><button class="b-btn"><svg class="ic sm"><use href="#i-folder-open"/></svg>打开目录</button><button class="b-btn"><svg class="ic sm"><use href="#i-arrow-clockwise"/></svg>刷新</button><button class="b-btn primary"><svg class="ic sm"><use href="#i-folder"/></svg>选择目录…</button></div>
+        </div>
+        <div class="b-modelstop">
+          <div class="b-mstat hero"><small>本地书架</small><div class="v">12 <em>个模型 · 8 个可立即加载</em></div></div>
+          <div class="b-mstat"><small>已加载</small><div class="v">1 <em>个 · 13.8 GB</em></div></div>
+          <div class="b-mstat"><small>显卡 / 显存</small><div class="v">14.2 <em>GB 可用 · Vulkan</em></div></div>
+          <div class="b-mstat"><small>模型目录</small><div class="v" style="font-size:14px;font-family:'JetBrains Mono',monospace;margin-top:5px">D:\Models\GGUF</div></div>
+        </div>
+        <div class="b-modelwrap">
+          <div class="b-modelsheet">
+            <div class="b-mtabs">
+              <button class="b-mtab is-on" data-mtab="local"><svg class="ic sm"><use href="#i-hard-drives"/></svg>本地书架<em>12</em></button>
+              <button class="b-mtab" data-mtab="online"><svg class="ic sm"><use href="#i-globe"/></svg>在线寻模 · Hugging Face</button>
+              <span class="push"></span>
+              <button class="b-btn sm"><svg class="ic sm"><use href="#i-shield"/></svg>一键体检</button>
+            </div>
+            <div class="b-mpane is-on" data-mpane="local">
+              <div class="b-mfilter">
+                <button class="b-fchip is-on">全部 12</button><button class="b-fchip">可加载 8</button><button class="b-fchip">已加载 1</button><button class="b-fchip">需体检 2</button><button class="b-fchip">嵌入 / 重排 2</button>
+                <div class="b-mfind"><svg class="ic sm"><use href="#i-magnifying-glass"/></svg><input placeholder="筛选模型或量化格式" aria-label="筛选本地模型"></div>
+              </div>
+              <div class="b-mtablewrap">
+                <table class="b-mtable">
+                  <thead><tr><th>模型</th><th>量化</th><th>大小</th><th>上下文</th><th>用途</th><th>状态</th><th class="r">操作</th></tr></thead>
+                  <tbody>
+                    <tr><td><div class="b-mname2"><span class="b-mglyph">Q</span><div><b>Qwen3.5-27B-Instruct</b><small>Qwen 家族 · 主对话模型</small></div></div></td><td class="mono">Q4_K_M</td><td class="mono">16.4 GB</td><td class="mono">32K</td><td>推理 · 通用</td><td><span class="b-tag jade"><i class="b-dot"></i>已加载</span></td><td class="r"><button class="b-mact">卸载</button></td></tr>
+                    <tr><td><div class="b-mname2"><span class="b-mglyph">Q</span><div><b>Qwen3.5-14B-Instruct</b><small>Qwen 家族 · 日常对话</small></div></div></td><td class="mono">Q6_K</td><td class="mono">11.2 GB</td><td class="mono">32K</td><td>推理</td><td><span class="b-tag">未加载</span></td><td class="r"><button class="b-mact jade">加载</button></td></tr>
+                    <tr><td><div class="b-mname2"><span class="b-mglyph">D</span><div><b>DeepSeek-R1-Distill-14B</b><small>DeepSeek · 深度思考</small></div></div></td><td class="mono">Q5_K_M</td><td class="mono">10.1 GB</td><td class="mono">16K</td><td>推理</td><td><span class="b-tag">未加载</span></td><td class="r"><button class="b-mact jade">加载</button></td></tr>
+                    <tr><td><div class="b-mname2"><span class="b-mglyph">C</span><div><b>Qwen3-Coder-14B</b><small>代码补全 · 长上下文</small></div></div></td><td class="mono">Q4_K_M</td><td class="mono">8.9 GB</td><td class="mono">64K</td><td>代码</td><td><span class="b-tag warn">需体检</span></td><td class="r"><button class="b-mact" data-open="quant">体检</button></td></tr>
+                    <tr><td><div class="b-mname2"><span class="b-mglyph">B</span><div><b>bge-m3</b><small>BAAI · 文本嵌入</small></div></div></td><td class="mono">Q8_0</td><td class="mono">0.6 GB</td><td class="mono">8K</td><td>嵌入</td><td><span class="b-tag">未加载</span></td><td class="r"><button class="b-mact">加载</button></td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="b-mfoot"><span>显示 1–5 / 12 个模型</span><span>·</span><span>上次体检：今天 14:08</span><span class="push mono">D:\Models\GGUF</span></div>
+            </div>
+            <div class="b-mpane" data-mpane="online">
+              <div class="b-hfbar"><i class="b-dot"></i>Hugging Face 线路正常 · hf-mirror.com 优选<span>142 ms · 11.2 MB/s</span></div>
+              <div class="b-hfsearch"><div class="b-hfinput"><svg class="ic sm"><use href="#i-magnifying-glass"/></svg><input value="Qwen3.5 GGUF" aria-label="搜索在线模型"></div><button class="b-btn sm"><svg class="ic sm"><use href="#i-sparkle"/></svg>智能推荐</button><button class="b-btn sm primary">搜索</button></div>
+              <div style="display:flex;gap:6px;padding:0 14px 11px;flex-wrap:wrap"><span class="b-fchip is-on">最新热门</span><span class="b-fchip">Qwen4</span><span class="b-fchip">DeepSeek</span><span class="b-fchip">代码模型</span><span class="b-fchip">16G 显存轻松跑</span></div>
+              <div style="overflow:auto;min-height:0;flex:1">
+                <div class="b-hfrow"><span class="b-mglyph"><svg class="ic sm"><use href="#i-cube"/></svg></span><div><b>unsloth/Qwen3.5-14B-GGUF</b><small>下载 128K · 更新于 2 天前 · 适配 16G 显存</small></div><button class="b-mact jade" data-open="quant">下载</button></div>
+                <div class="b-hfrow"><span class="b-mglyph"><svg class="ic sm"><use href="#i-cube"/></svg></span><div><b>bartowski/Qwen3-Coder-14B-GGUF</b><small>下载 86K · 更新于 5 天前 · 64K 上下文</small></div><button class="b-mact" data-open="quant">下载</button></div>
+                <div class="b-hfrow"><span class="b-mglyph"><svg class="ic sm"><use href="#i-cube"/></svg></span><div><b>mradermacher/DeepSeek-R1-Distill-14B-GGUF</b><small>下载 54K · 推理增强 · 推荐 Q5_K_M</small></div><button class="b-mact" data-open="quant">下载</button></div>
+              </div>
+              <div class="b-mfoot"><span>下载前会读取 GGUF 文件头做架构预检，不兼容的模型提前拦截</span></div>
+            </div>
+          </div>
+          <aside class="b-peek b-modelpeek" aria-label="模型便签">
+            <div class="b-peekcard">
+              <h4>显存预算 <span>RX 7900 GRE 16 GB</span></h4>
+              <div class="b-vrambar"><i class="w"></i><i class="k"></i><i class="f"></i></div>
+              <div class="b-legend"><span><i style="background:var(--jade)"></i>模型权重 9.8 GB</span><span><i style="background:#82b4a6"></i>KV 缓存 4.0 GB</span><span><i style="background:#d9e4e0"></i>空闲 2.2 GB</span></div>
+              <div class="b-bigrow" style="margin-top:11px"><b>86%</b><span>已占用 · 13.8 / 16 GB</span></div>
+              <div class="b-meter"><div class="b-mrow"><span>上下文</span><b>18.4K / 32K</b></div><div class="b-bar"><i style="width:57%"></i></div></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>正在使用 <span>Q4_K_M</span></h4>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-cube"/></svg><b>Qwen3.5-27B</b><span class="r">16.4 GB</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-gauge"/></svg>生成速度<span class="r"><b>24.6 tok/s</b></span></div>
+              <div style="margin-top:10px"><button class="b-btn sm" style="width:100%" data-open="params"><svg class="ic sm"><use href="#i-sliders"/></svg>运行参数</button></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>在线寻模 <span>Hugging Face</span></h4>
+              <div class="b-hfinput" style="height:33px;margin-bottom:8px"><svg class="ic sm"><use href="#i-sparkle"/></svg><input value="16G 显存能跑的最新代码模型" aria-label="自然语言找模型"></div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px"><span class="b-tag">最新热门</span><span class="b-tag">Qwen4</span><span class="b-tag">DeepSeek</span></div>
+              <div class="b-prow"><svg class="ic sm"><use href="#i-download"/></svg><div style="flex:1;min-width:0"><b>Qwen3-Coder-14B</b><div style="font-size:11px;color:var(--dim)">推荐 Q5_K_M · 11.2 GB</div></div><button class="b-mact" data-open="quant">选版本</button></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="b-page" data-page="settings">
+        <div class="b-phead">
+          <div><div class="k">Settings</div><h1>设置</h1><p>服务、推理、网络与外观。所有配置只写入本机设置文件，不上传。</p></div>
+          <div class="b-pacts"><span class="b-tag jade"><i class="b-dot"></i>更改已自动保存</span></div>
+        </div>
+        <div class="b-setwrap">
+          <nav class="b-setnav" aria-label="设置分类">
+            <button><svg class="ic sm"><use href="#i-plugs-connected"/></svg>服务与目录</button>
+            <button><svg class="ic sm"><use href="#i-sliders"/></svg>推理参数</button>
+            <button><svg class="ic sm"><use href="#i-gear"/></svg>通用</button>
+            <button class="is-on" data-bset="net"><svg class="ic sm"><use href="#i-globe"/></svg>下载与网络</button>
+            <button><svg class="ic sm"><use href="#i-terminal"/></svg>运行日志</button>
+            <button data-bset="engine"><svg class="ic sm"><use href="#i-cpu"/></svg>引擎更新</button>
+            <button><svg class="ic sm"><use href="#i-info"/></svg>关于</button>
+          </nav>
+          <div class="b-setpane b-setpane--net is-on" data-bsetpane="net">
+          <div class="b-setform">
+            <h3>下载与网络</h3>
+            <p class="lead">HTTP 代理对模型检索、下载与引擎更新同时生效；无论走哪个下载源，引擎包都会强制校验 GitHub 官方 SHA256。</p>
+            <div class="b-inline">
+              <div class="b-field"><label>引擎包下载源</label><div class="b-seg"><button class="is-on">官方直连</button><button>自定义加速源</button></div><div class="b-tip">加速源失败自动回退下一个，最后回退官方直连。</div></div>
+              <div class="b-field"><label>模型下载线路（Hugging Face）</label><select class="b-input"><option>自动优选（镜像优先，失败回退官方）</option><option>国内镜像 hf-mirror.com</option><option>Hugging Face 官方</option></select></div>
+            </div>
+            <div class="b-field"><label>自定义加速源地址（主）</label><input class="b-input mono" value="https://gh-proxy.com" aria-label="自定义加速源"></div>
+            <div class="b-inline">
+              <div class="b-field"><label>HTTP 代理（可选）</label><input class="b-input mono" value="http://127.0.0.1:7890" aria-label="HTTP 代理"></div>
+              <div class="b-field"><label>Hugging Face Token（可选）</label><input class="b-input mono" type="password" value="hf_xxxxxxxxxxxxxxxx" aria-label="HF Token"></div>
+            </div>
+            <div class="b-field">
+              <label style="display:flex;align-items:center;justify-content:space-between">下载源测速结果 <button class="b-btn sm" style="margin-top:-4px"><svg class="ic sm"><use href="#i-gauge"/></svg>测速并优选</button></label>
+              <table class="b-settable">
+                <thead><tr><th>来源</th><th>延迟</th><th>下载速度</th><th>结果</th></tr></thead>
+                <tbody>
+                  <tr><td>gh-proxy.com</td><td class="mono">86 ms</td><td class="mono">18.6 MB/s</td><td><span class="b-tag jade">已优选</span></td></tr>
+                  <tr><td>hf-mirror.com</td><td class="mono">142 ms</td><td class="mono">11.2 MB/s</td><td><span class="b-tag jade">可用</span></td></tr>
+                  <tr><td>GitHub 官方直连</td><td class="mono">238 ms</td><td class="mono">4.8 MB/s</td><td><span class="b-tag">兜底</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="b-setacts"><button class="b-btn primary">保存网络设置</button><button class="b-btn">保存并测试连通性</button><span class="push">上次保存：今天 14:18</span></div>
+          </div>
+          <aside class="b-sidenotes">
+            <div class="b-peekcard">
+              <h4>当前生效</h4>
+              <div class="b-kv"><span>模型下载线路</span><b>自动优选</b></div>
+              <div class="b-kv"><span>加速源</span><b>gh-proxy.com</b></div>
+              <div class="b-kv"><span>HTTP 代理</span><b class="mono">127.0.0.1:7890</b></div>
+              <div class="b-kv"><span>最近测速</span><b>今天 14:18</b></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>通用</h4>
+              <div class="b-toggle"><div><b>启动时自动启动服务</b><small>打开客户端后直接进入对话</small></div><span class="b-switch on"></span></div>
+              <div class="b-toggle"><div><b>下载完成时通知</b><small>仅在窗口未聚焦时提示</small></div><span class="b-switch on"></span></div>
+              <div class="b-toggle"><div><b>进入对话自动收起侧栏</b><small>给长回答留出更宽的阅读区</small></div><span class="b-switch"></span></div>
+            </div>
+            <div class="b-peekcard">
+              <h4>安全边界</h4>
+              <div class="b-note"><svg class="ic sm"><use href="#i-shield"/></svg><span>下载完成后强制校验官方 SHA256；不一致的包立即丢弃并回退下一个来源。</span></div>
+            </div>
+          </aside>
+          </div>
+
+          <div class="b-setpane b-setpane--engine" data-bsetpane="engine">
+            <div class="b-engpanehead">
+              <div><h3>引擎更新</h3><p class="lead">当前内置 llama.cpp 引擎、官方新构建、自动备份与下载源状态，都收在这里。</p></div>
+              <div class="b-pacts"><span class="b-tag jade"><i class="b-dot"></i>引擎运行中</span><button class="b-btn"><svg class="ic sm"><use href="#i-arrow-clockwise"/></svg>检查更新</button></div>
+            </div>
+            <div class="b-enggrid">
+              <div class="b-engcol">
+                <div class="b-engcard jade">
+                  <div class="b-engcardhead"><div><div class="k">发现新版本</div><h3 class="mono">b13680</h3><p>官方 Vulkan x64 构建 · 2026-12-26 发布 · 完整包 231 MB</p></div><span class="b-tag jade"><svg class="ic sm"><use href="#i-shield"/></svg>SHA256 已校验</span></div>
+                  <div class="b-englist">
+                    <div><i></i><span>Vulkan 后端长上下文吞吐提升约 12%，显存峰值下降 0.4 GB。</span></div>
+                    <div><i></i><span>修复 Windows 下切换模型偶发端口占用，修正 mmap 回退提示。</span></div>
+                    <div><i></i><span>升级前自动备份当前引擎，替换失败会回滚到 b13605。</span></div>
+                  </div>
+                  <div class="b-engacts"><button class="b-btn primary"><svg class="ic sm"><use href="#i-pause"/></svg>暂停下载</button><button class="b-btn">转入后台</button><span class="push">gh-proxy.com · 代理已开启</span></div>
+                  <div class="b-progline"><span>下载中</span><div class="b-bar"><i style="width:62%"></i></div><span class="mono"><b>62%</b> · 143.8 / 231 MB · 11.8 MB/s</span></div>
+                </div>
+                <div class="b-engcard">
+                  <div class="b-engcardhead"><div><div class="k">当前内置引擎</div><h3 class="mono">b13605</h3><p>llama.cpp · Vulkan x64 · 已运行 02:14:08</p></div><span class="b-tag jade">内置 · 稳定</span></div>
+                  <div class="b-path">D:\LlamaData\engines\b13605\llama.exe</div>
+                  <div class="b-metarow"><div><small>安装体积</small><b>486 MB</b></div><div><small>可用备份</small><b>3 / 5 份</b></div><div><small>客户端版本</small><b>v3.9.0</b></div></div>
+                  <div class="b-metarow" style="margin-bottom:0"><div><small>本地服务</small><b class="mono">127.0.0.1:9931</b></div><div><small>进程 PID</small><b class="mono">12480</b></div><div><small>GPU 占用</small><b>78% · 52°C</b></div></div>
+                  <div class="b-engacts" style="margin-top:10px"><button class="b-linkbtn"><svg class="ic sm"><use href="#i-folder-open"/></svg>打开引擎目录</button><button class="b-linkbtn"><svg class="ic sm"><use href="#i-export"/></svg>手动导入 zip 升级包</button><span class="push">最近校验：今天 14:02</span></div>
+                </div>
+              </div>
+              <div class="b-engcol">
+                <div class="b-listcard">
+                  <h4>引擎备份 <span>3 / 5 份 · 自动轮换</span></h4>
+                  <div class="b-brow"><span class="b-mglyph">b1</span><div><b class="mono">b13605</b><small>当前版本 · 今天 14:02 · 486 MB</small></div><span class="b-tag jade">使用中</span></div>
+                  <div class="b-brow"><span class="b-mglyph">b1</span><div><b class="mono">b13520</b><small>2026-12-18 · 482 MB</small></div><button class="b-mact">回滚</button></div>
+                  <div class="b-brow"><span class="b-mglyph">b1</span><div><b class="mono">b13480</b><small>2026-12-09 · 479 MB</small></div><button class="b-mact">回滚</button></div>
+                </div>
+                <div class="b-listcard">
+                  <h4>下载源实测 <span>测速于 14:18</span></h4>
+                  <div class="b-srcrow"><b>gh-proxy.com（自定义加速）</b><span class="lat mono">86 ms</span><span class="ok mono">18.6 MB/s</span></div>
+                  <div class="b-srcrow"><b>hf-mirror.com（模型镜像）</b><span class="lat mono">142 ms</span><span class="ok mono">11.2 MB/s</span></div>
+                  <div class="b-srcrow"><b>GitHub 官方直连</b><span class="lat mono">238 ms</span><span class="mono">4.8 MB/s</span></div>
+                  <div style="margin-top:10px"><button class="b-btn sm" style="width:100%"><svg class="ic sm"><use href="#i-gauge"/></svg>测速并优选</button></div>
+                </div>
+                <div class="b-listcard">
+                  <h4>客户端更新 <span>v3.9.0</span></h4>
+                  <div class="b-note"><svg class="ic sm"><use href="#i-check-circle"/></svg><span>已是最新正式版。下次有新版本时会在这里提醒，不会自动下载或安装。</span></div>
+                  <div class="b-engacts" style="margin-top:9px"><button class="b-btn sm">检查客户端更新</button><button class="b-linkbtn">打开发布页<svg class="ic sm"><use href="#i-arrow-square-out"/></svg></button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 覆盖层 -->
+      <div class="b-scrim" data-close></div>
+      <aside class="b-sheet" data-overlay="params" aria-label="运行参数">
+        <div class="b-sheettop">
+          <div><div class="k">RUN PARAMETERS</div><h3>运行参数</h3><small>Qwen3.5-27B-Instruct · Q4_K_M</small></div>
+          <button class="b-iconbtn" data-close title="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="b-sheetbody">
+          <div class="b-presets">
+            <button class="b-preset"><b><svg class="ic sm"><use href="#i-lightning"/></svg>极速秒回</b><small>短上下文、低思考预算，适合日常问答与改写。</small></button>
+            <button class="b-preset is-on"><b><svg class="ic sm"><use href="#i-brain"/></svg>深度思考</b><small>32K 上下文、完整思考链，适合代码排错与长文。</small></button>
+          </div>
+          <div class="b-sect">
+            <h4>上下文与显存</h4>
+            <div class="b-dfield"><label>上下文长度 <b>32,768</b></label><input class="b-input mono" value="32768" aria-label="上下文长度"></div>
+            <div class="b-dfield"><label>批处理大小 <b>512</b></label><input class="b-input mono" value="512" aria-label="批处理大小"></div>
+            <div class="b-dfield"><label>GPU 层数 <b>-1 · 全部卸载</b></label><input class="b-input mono" value="-1" aria-label="GPU 层数"></div>
+            <div class="b-warnnote">这一组改动会在下一轮对话前自动重启本地服务，预计中断 3–5 秒。</div>
+          </div>
+          <div class="b-sect">
+            <h4>生成与采样</h4>
+            <div class="b-inline">
+              <div class="b-dfield"><label>温度 <b>0.7</b></label><input class="b-input mono" value="0.7" aria-label="温度"></div>
+              <div class="b-dfield"><label>Top-P <b>0.9</b></label><input class="b-input mono" value="0.9" aria-label="Top-P"></div>
+            </div>
+            <div class="b-inline">
+              <div class="b-dfield"><label>重复惩罚 <b>1.08</b></label><input class="b-input mono" value="1.08" aria-label="重复惩罚"></div>
+              <div class="b-dfield"><label>最大输出 <b>4096</b></label><input class="b-input mono" value="4096" aria-label="最大输出"></div>
+            </div>
+          </div>
+          <div class="b-sect">
+            <h4>当前消耗</h4>
+            <div class="b-kv"><span>显存</span><b class="mono">13.8 / 16 GB</b></div>
+            <div class="b-kv"><span>预计首字延迟</span><b class="mono">0.8 s</b></div>
+            <div class="b-kv"><span>预计生成速度</span><b class="mono">24.6 tok/s</b></div>
+          </div>
+        </div>
+        <div class="b-sheetfoot"><button class="b-btn">恢复默认</button><button class="b-btn">取消</button><button class="b-btn primary" data-close>保存并应用</button></div>
+      </aside>
+
+      <div class="b-download" data-overlay="downloads">
+        <h4><span>下载任务 <span class="b-tag jade" style="margin-left:4px">1 进行中</span></span><button class="b-iconbtn" data-close title="收起"><svg class="ic sm"><use href="#i-x"/></svg></button></h4>
+        <div class="b-dlrow">
+          <b>Qwen3.5-14B-Instruct · Q5_K_M</b>
+          <small><span>11.2 GB · 10.3 MB/s · 剩余 02:41</span><i>62%</i></small>
+          <div class="b-bar"><i style="width:62%"></i></div>
+          <div style="display:flex;gap:7px;margin-top:9px;align-items:center"><button class="b-btn sm"><svg class="ic sm"><use href="#i-pause"/></svg>暂停</button><button class="b-btn sm">取消</button><span style="margin-left:auto;font-size:11px;color:var(--dim)">hf-mirror.com</span></div>
+        </div>
+        <div class="b-dlrow" style="margin-top:10px;opacity:.72">
+          <b>Qwen3-Coder-14B · Q4_K_M</b>
+          <small><span>排队中 · 约 8.9 GB</span><span>第 2 个</span></small>
+        </div>
+      </div>
+
+      <div class="b-modal" data-overlay="quant" role="dialog" aria-label="选择量化版本">
+        <div class="b-modalhead"><div><h3>选择量化版本</h3><small>Qwen3.5-14B-Instruct · 根据 16 GB 显存给出推荐</small></div><button class="b-iconbtn" data-close title="关闭"><svg class="ic"><use href="#i-x"/></svg></button></div>
+        <div class="b-modalbody">
+          <button class="b-quant is-on"><span class="b-mglyph">Q</span><div><b>Q5_K_M <span class="b-tag jade" style="margin-left:4px">推荐</span></b><small>画质与体积平衡，预计 21 tok/s</small></div><span class="q mono">11.2 GB</span></button>
+          <button class="b-quant"><span class="b-mglyph">Q</span><div><b>Q4_K_M</b><small>更省显存，可同时保留更长上下文</small></div><span class="q mono">8.9 GB</span></button>
+          <button class="b-quant"><span class="b-mglyph">Q</span><div><b>Q8_0</b><small>近似无损，16 GB 显存下容易爆显存</small></div><span class="q mono">16.4 GB</span></button>
+        </div>
+        <div class="b-modalacts"><button class="b-btn" data-close>取消</button><button class="b-btn primary" data-close>下载此版本</button></div>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+<style>
+/* 窄屏（390 档）降级：保留各套主结构，收起侧轨与遥测栏，主内容单列可读 */
+@media (max-width: 900px) {
+  /* ── A 静墨工作台 ── */
+  .shell-a .a-app{display:block}
+  .shell-a .a-rail,.shell-a .a-side,.shell-a .a-inspect{display:none}
+  .shell-a .a-main{height:100vh}
+  .shell-a .a-top{height:48px;padding:0 14px;gap:8px}
+  .shell-a .a-top .a-topbtn,.shell-a .a-wctrl,.shell-a .a-top .a-chip{display:none}
+  .shell-a .a-top .style-sw{margin-left:auto;margin-right:0}
+  .shell-a .a-crumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+  .shell-a .a-page{height:calc(100vh - 48px);padding:14px;overflow-y:auto}
+  .shell-a .a-page.a-chatpage{overflow:hidden;padding:0}
+  .shell-a .a-phead{flex-direction:column;align-items:flex-start;gap:8px;margin-bottom:12px}
+  .shell-a .a-phead h2{font-size:20px}
+  .shell-a .a-pacts{margin-left:0;flex-wrap:wrap}
+  .shell-a .a-chat{grid-template-columns:minmax(0,1fr);height:100%}
+  .shell-a .a-threadhead{padding:10px 12px;gap:6px}
+  .shell-a .a-threadhead .a-chip{display:none}
+  .shell-a .a-threadhead h3{font-size:13.5px}
+  .shell-a .a-thread{padding:12px 12px 6px}
+  .shell-a .a-userbubble{padding:11px 12px}
+  .shell-a .a-shots{gap:6px}
+  .shell-a .a-shot img{height:76px}
+  .shell-a .a-shottable th{font-size:10px;padding:6px 6px}
+  .shell-a .a-shottable td{font-size:11px;padding:6px 6px}
+  .shell-a .a-shottable th:nth-child(4),.shell-a .a-shottable td:nth-child(4){display:none}
+  .shell-a .a-shottable th:nth-child(5),.shell-a .a-shottable td:nth-child(5){display:none}
+  .shell-a .a-shottable td:nth-child(2){min-width:0}
+  .shell-a .a-reply p{font-size:12.5px}
+  .shell-a .a-composerwrap{padding:6px 10px 8px}
+  .shell-a .a-composer{padding:10px 11px}
+  .shell-a .a-inputline{font-size:13px;min-height:38px}
+  .shell-a .a-crow{gap:4px}
+  .shell-a .a-crow .a-modelpill em{display:none}
+  .shell-a .a-crow .a-cbtn:nth-of-type(3){display:none}
+  .shell-a .a-under .a-hint{display:none}
+  .shell-a .a-status{padding:0 12px;gap:8px;font-size:10.5px}
+  .shell-a .a-status span:nth-child(2),.shell-a .a-status span:nth-child(3){display:none}
+  .shell-a .a-crow{flex-wrap:nowrap}
+  .shell-a .a-crow .a-modelpill{max-width:148px;overflow:hidden;white-space:nowrap;gap:5px;padding:0 8px}
+  .shell-a .a-crow .a-send{flex:none;white-space:nowrap;padding:0 11px;gap:4px}
+  .shell-a .a-agents{display:block;height:auto}
+  .shell-a .a-cats,.shell-a .a-preview{display:none}
+  .shell-a .a-aglist{overflow:visible;padding-right:0}
+  .shell-a .a-aggrid{grid-template-columns:1fr}
+  .shell-a .a-models{display:block;height:auto}
+  .shell-a .a-stats{grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  .shell-a .a-modelsbody{display:block}
+  .shell-a .a-panelbox{overflow:visible}
+  .shell-a .a-mright{display:none}
+  .shell-a .a-tabspace{display:none}
+  .shell-a .a-tabs{flex-wrap:wrap;gap:4px;height:auto;padding:8px}
+  .shell-a .a-tabs .a-btn{display:none}
+  .shell-a .a-table{min-width:560px}
+  .shell-a .a-tablewrap{overflow-x:auto}
+  .shell-a .a-filters{flex-wrap:wrap}
+  .shell-a .a-minisearch{display:none}
+  .shell-a .a-hfsearch{flex-wrap:wrap}
+  .shell-a .a-eng{display:block;height:auto;overflow:visible;padding-right:0}
+  .shell-a .a-engcol + .a-engcol{margin-top:10px}
+  .shell-a .a-settings{display:block;height:auto}
+  .shell-a .a-setnav,.shell-a .a-sidenote{display:none}
+  .shell-a .a-inline{grid-template-columns:1fr}
+  .shell-a .a-engacts{flex-wrap:wrap;gap:8px}
+  .shell-a .a-scrim{z-index:50}
+  .shell-a .a-drawer{z-index:60;top:48px;width:94vw}
+  .shell-a .a-modal{z-index:60}
+  .shell-a .a-download{z-index:55;right:10px;bottom:10px;width:calc(100vw - 20px)}
+
+  /* ── B 白瓷书桌 ── */
+  .shell-b .b-top{height:50px;padding:0 12px;gap:8px}
+  .shell-b .b-cmd,.shell-b .b-live,.shell-b .b-topnav{display:none}
+  .shell-b .b-brand{margin-right:auto}
+  .shell-b .b-body{display:block}
+  .shell-b .b-library{display:none}
+  .shell-b .b-stage{height:calc(100vh - 50px)}
+  .shell-b .b-page{padding:14px;overflow-y:auto}
+  .shell-b .b-page.b-chatpage{padding:0;overflow:hidden}
+  .shell-b .b-phead{flex-direction:column;align-items:flex-start;gap:10px;margin-bottom:12px}
+  .shell-b .b-phead h1{font-size:22px}
+  .shell-b .b-pacts{margin-left:0;flex-wrap:wrap}
+  .shell-b .b-chathead{padding:10px 14px;gap:8px}
+  .shell-b .b-chathead .crumb{display:none}
+  .shell-b .b-chathead h2{font-size:15px}
+  .shell-b .b-chathead .acts .b-btn{display:none}
+  .shell-b .b-chatgrid{grid-template-columns:1fr}
+  .shell-b .b-peek{display:none}
+  .shell-b .b-reader{padding:14px 14px 6px}
+  .shell-b .b-readerin{gap:16px}
+  .shell-b .b-contact{gap:6px}
+  .shell-b .b-contact .b-photo{height:84px}
+  .shell-b .b-contact figcaption span{display:none}
+  .shell-b .b-replylead{font-size:17px}
+  .shell-b .b-shot{grid-template-columns:30px minmax(0,1fr) 44px;gap:8px;padding:9px 0}
+  .shell-b .b-shot .tech{display:none}
+  .shell-b .b-composerwrap{padding:6px 12px 10px}
+  .shell-b .b-composer{padding:10px 11px;border-radius:16px}
+  .shell-b .b-cinput{font-size:14.5px;min-height:40px}
+  .shell-b .b-crow{flex-wrap:wrap}
+  .shell-b .b-crow .b-cbtn.opt{display:none}
+  .shell-b .b-modelpill{max-width:168px;overflow:hidden}
+  .shell-b .b-under .push{display:none}
+  .shell-b .b-agwrap{display:block}
+  .shell-b .b-agpeek{display:none}
+  .shell-b .b-agtools{flex-wrap:wrap}
+  .shell-b .b-aggrid{grid-template-columns:1fr;overflow:visible}
+  .shell-b .b-modelstop{grid-template-columns:1fr 1fr;gap:8px}
+  .shell-b .b-mstat{padding:10px 11px}
+  .shell-b .b-mstat .v{font-size:20px}
+  .shell-b .b-modelwrap{display:block}
+  .shell-b .b-modelpeek{display:none}
+  .shell-b .b-modelsheet{border-radius:14px}
+  .shell-b .b-mtablewrap{overflow-x:auto}
+  .shell-b .b-mtable{min-width:560px}
+  .shell-b .b-enggrid{display:block;overflow:visible;padding-right:0}
+  .shell-b .b-engcol + .b-engcol{margin-top:12px}
+  .shell-b .b-setwrap{display:block}
+  .shell-b .b-setnav,.shell-b .b-sidenotes{display:none}
+  .shell-b .b-inline{grid-template-columns:1fr}
+  .shell-b .b-scrim{z-index:50}
+  .shell-b .b-sheet{z-index:60;width:94vw}
+  .shell-b .b-modal{z-index:60}
+  .shell-b .b-download{z-index:55;right:10px;bottom:10px;width:calc(100vw - 20px)}
+
+  /* ── C 指挥舱 ── */
+  .shell-c .c-cmd{height:48px;padding:0 12px;gap:8px}
+  .shell-c .c-cmdbox,.shell-c .c-livechips .c-lchip,.shell-c .c-win{display:none}
+  .shell-c .c-livechips{margin-left:auto}
+  .shell-c .c-brand small{display:none}
+  .shell-c .c-body{display:block}
+  .shell-c .c-rail,.shell-c .c-dock{display:none}
+  .shell-c .c-page{height:calc(100vh - 48px);overflow-y:auto}
+  .shell-c .c-page[data-page="chat"]{overflow:hidden}
+  .shell-c .c-phead{height:auto;padding:10px 12px;gap:8px;flex-wrap:wrap}
+  .shell-c .c-phead .t{flex-wrap:wrap;gap:3px 8px}
+  .shell-c .c-phead h1{font-size:16px}
+  .shell-c .c-phead .sub{display:none}
+  .shell-c .c-pacts{margin-left:0;flex-wrap:wrap}
+  .shell-c .c-pacts .c-btn:not(.primary),.shell-c .c-pacts .c-tag{display:none}
+  .shell-c .c-split,.shell-c .c-models,.shell-c .c-engsplit,.shell-c .c-setwrap{grid-template-columns:1fr}
+  .shell-c .c-rail2{display:none}
+  .shell-c .c-chatpage.c-split{display:flex !important;flex-direction:column;min-height:0}
+  .shell-c .c-chatcol{flex:1;min-height:0}
+  .shell-c .c-chathead{height:auto;padding:8px 12px;gap:6px;flex-wrap:wrap}
+  .shell-c .c-chathead .c-tag{display:none}
+  .shell-c .c-chathead h2{font-size:12.5px}
+  .shell-c .c-chathead .acts{margin-left:auto}
+  .shell-c .c-feed{padding:10px 12px 6px;gap:10px}
+  .shell-c .c-msghead{font-size:10px;padding:0 8px;gap:6px}
+  .shell-c .c-msghead span:nth-child(2){display:none}
+  .shell-c .c-msgbody{padding:9px 10px 10px}
+  .shell-c .c-msgbody p{font-size:12px}
+  .shell-c .c-atts{gap:5px}
+  .shell-c .c-att{flex-direction:column;align-items:stretch;gap:4px;padding:4px}
+  .shell-c .c-att .c-photo{width:100%;height:56px}
+  .shell-c .c-table th:nth-child(3),.shell-c .c-table td:nth-child(3),.shell-c .c-table th:nth-child(4),.shell-c .c-table td:nth-child(4){display:none}
+  .shell-c .c-table th,.shell-c .c-table td{padding:5px 6px;font-size:10.5px}
+  .shell-c .c-compwrap{padding:6px 10px 8px}
+  .shell-c .c-comp{padding:8px 9px}
+  .shell-c .c-input{font-size:12.5px;min-height:36px}
+  .shell-c .c-crow{flex-wrap:wrap}
+  .shell-c .c-model{max-width:100%}
+  .shell-c .c-effort,.shell-c .c-cbtn.on{display:none}
+  .shell-c .c-send{margin-left:auto}
+  .shell-c .c-under .push{display:none}
+  .shell-c .c-statusline{display:none}
+  .shell-c .c-agwrap{overflow-y:auto}
+  .shell-c .c-toolrow{padding:10px 12px 6px}
+  .shell-c .c-find{width:100%}
+  .shell-c .c-catrow{padding:0 12px 8px;overflow-x:auto;flex-wrap:nowrap}
+  .shell-c .c-cat{flex:none}
+  .shell-c .c-aglist{padding:0 12px 12px;grid-template-columns:1fr;overflow:visible}
+  .shell-c .c-kpis{grid-template-columns:1fr 1fr;gap:6px;padding:10px 12px 8px}
+  .shell-c .c-tablebox{margin:0 12px 12px}
+  .shell-c .c-tabs{height:auto;padding:6px;flex-wrap:wrap;gap:4px}
+  .shell-c .c-tabs .c-btn{display:none}
+  .shell-c .c-mpane{overflow-y:auto}
+  .shell-c .c-mtool{flex-wrap:wrap}
+  .shell-c .c-msearch{display:none}
+  .shell-c .c-mtable{min-width:560px}
+  .shell-c .c-mtablewrap{overflow-x:auto}
+  .shell-c .c-engleft{padding:10px 12px 14px;overflow:visible}
+  .shell-c .c-updhead{flex-wrap:wrap}
+  .shell-c .c-kpigrid{grid-template-columns:1fr 1fr}
+  .shell-c .c-setleft{grid-template-columns:1fr;padding:10px 12px 14px}
+  .shell-c .c-setnav{display:none}
+  .shell-c .c-setform{overflow:visible}
+  .shell-c .c-two{grid-template-columns:1fr}
+  .shell-c .c-scrim{z-index:50}
+  .shell-c .c-drawer{z-index:60;top:48px;width:94vw}
+  .shell-c .c-modal{z-index:60}
+  .shell-c .c-download{z-index:55;right:10px;bottom:10px;width:calc(100vw - 20px)}
+}
+</style>
+<script>
+(function () {
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  function shellOf(el) { return el ? el.closest('.shell') : null; }
+
+  function setStyle(style) {
+    $$('.shell').forEach(function (s) {
+      var on = s.getAttribute('data-shell') === style;
+      s.classList.toggle('is-on', on);
+      if (on) resetShell(s);
+    });
+    $$('[data-style]').forEach(function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-style') === style);
+    });
+  }
+
+  function resetShell(shell) {
+    if (!shell) return;
+    $$('[data-overlay]', shell).forEach(function (o) { o.classList.remove('is-open'); });
+    $$('.a-scrim,.b-scrim,.c-scrim', shell).forEach(function (o) { o.classList.remove('is-open'); });
+    $$('.a-chat-center,.b-chatmain,.c-chatcol', shell).forEach(function (o) { o.classList.remove('is-empty'); });
+    $$('[data-agent]', shell).forEach(function (a, i) { a.classList.toggle('is-on', i === 0); });
+    $$('.a-preset,.b-preset,.c-preset', shell).forEach(function (p, i) { p.classList.toggle('is-on', i === 1); });
+    $$('.a-quant,.b-quant,.c-quant', shell).forEach(function (q, i) { q.classList.toggle('is-on', i === 0); });
+    /* model tabs reset to local */
+    $$('[data-mtab]', shell).forEach(function (t) {
+      t.classList.toggle('is-on', t.getAttribute('data-mtab') === 'local');
+    });
+    $$('[data-mpane]', shell).forEach(function (p) {
+      p.classList.toggle('is-on', p.getAttribute('data-mpane') === 'local');
+    });
+    setBSetIn(shell, 'net');
+    setPageIn(shell, 'chat');
+  }
+
+  function setBSetIn(shell, name) {
+    if (!shell || shell.getAttribute('data-shell') !== 'b') return;
+    $$('.b-setnav [data-bset]', shell).forEach(function (b) {
+      b.classList.toggle('is-on', b.getAttribute('data-bset') === name);
+    });
+    $$('[data-bsetpane]', shell).forEach(function (p) {
+      p.classList.toggle('is-on', p.getAttribute('data-bsetpane') === name);
+    });
+  }
+
+  function setPageIn(shell, page) {
+    if (!shell) return;
+    $$('.a-page,.b-page,.c-page', shell).forEach(function (p) {
+      p.classList.toggle('is-on', p.getAttribute('data-page') === page);
+    });
+    $$('.a-navbtn,.b-nav,.c-rbtn', shell).forEach(function (b) {
+      if (b.hasAttribute('data-page')) b.classList.toggle('is-on', b.getAttribute('data-page') === page);
+    });
+    var crumb = $('#a-crumb', shell);
+    if (crumb) {
+      var names = { chat: '对话', agents: '智能体', models: '模型中心', engine: '引擎与更新', settings: '设置' };
+      crumb.textContent = names[page] || '对话';
+    }
+    if (page !== 'chat') {
+      $$('.a-chat-center,.b-chatmain,.c-chatcol', shell).forEach(function (o) { o.classList.remove('is-empty'); });
+    }
+  }
+
+  function openOverlay(shell, name) {
+    if (!shell) return;
+    $$('[data-overlay]', shell).forEach(function (o) {
+      o.classList.toggle('is-open', o.getAttribute('data-overlay') === name);
+    });
+    var scrim = $('.a-scrim,.b-scrim,.c-scrim', shell);
+    if (scrim) scrim.classList.add('is-open');
+  }
+
+  function closeOverlays(shell) {
+    if (!shell) return;
+    $$('[data-overlay]', shell).forEach(function (o) { o.classList.remove('is-open'); });
+    var scrim = $('.a-scrim,.b-scrim,.c-scrim', shell);
+    if (scrim) scrim.classList.remove('is-open');
+  }
+
+  function resetAll() {
+    $$('.shell').forEach(resetShell);
+    setStyle('b');
+  }
+
+  document.addEventListener('click', function (e) {
+    var styleBtn = e.target.closest('[data-style]');
+    if (styleBtn) { setStyle(styleBtn.getAttribute('data-style')); return; }
+
+    var shell = shellOf(e.target);
+    if (!shell) return;
+
+    var openBtn = e.target.closest('[data-open]');
+    if (openBtn) { openOverlay(shell, openBtn.getAttribute('data-open')); return; }
+
+    if (e.target.closest('[data-close]')) { closeOverlays(shell); return; }
+
+    var chatNew = e.target.closest('[data-chat-new]');
+    if (chatNew) {
+      closeOverlays(shell);
+      var center = $('.a-chat-center,.b-chatmain,.c-chatcol', shell);
+      if (center) center.classList.toggle('is-empty', !center.classList.contains('is-empty'));
+      return;
+    }
+
+    var bset = e.target.closest('.shell-b [data-bset]');
+    if (bset) { setBSetIn(shell, bset.getAttribute('data-bset')); return; }
+
+    var mtab = e.target.closest('[data-mtab]');
+    if (mtab) {
+      var val = mtab.getAttribute('data-mtab');
+      $$('[data-mtab]', shell).forEach(function (t) { t.classList.toggle('is-on', t === mtab); });
+      $$('[data-mpane]', shell).forEach(function (p) { p.classList.toggle('is-on', p.getAttribute('data-mpane') === val); });
+      return;
+    }
+
+    var agent = e.target.closest('[data-agent]');
+    if (agent) {
+      $$('[data-agent]', shell).forEach(function (a) { a.classList.toggle('is-on', a === agent); });
+      return;
+    }
+
+    var preset = e.target.closest('.a-preset,.b-preset,.c-preset');
+    if (preset) {
+      $$('.a-preset,.b-preset,.c-preset', preset.parentElement).forEach(function (p) { p.classList.toggle('is-on', p === preset); });
+      return;
+    }
+
+    var quant = e.target.closest('.a-quant,.b-quant,.c-quant');
+    if (quant) {
+      $$('.a-quant,.b-quant,.c-quant', quant.parentElement).forEach(function (q) { q.classList.toggle('is-on', q === quant); });
+      return;
+    }
+
+    var sw = e.target.closest('.a-switch,.b-switch,.c-switch');
+    if (sw) { sw.classList.toggle('on'); return; }
+
+    var pageBtn = e.target.closest('button[data-page]');
+    if (pageBtn) { closeOverlays(shell); setPageIn(shell, pageBtn.getAttribute('data-page')); return; }
+
+    var conv = e.target.closest('.a-conv,.b-conv,.c-session');
+    if (conv) {
+      $$('.a-conv,.b-conv,.c-session', shell).forEach(function (c) { c.classList.toggle('is-on', c === conv); });
+      var center2 = $('.a-chat-center,.b-chatmain,.c-chatcol', shell);
+      if (center2) center2.classList.remove('is-empty');
+      return;
+    }
+
+    /* small local segmented controls / filter chips */
+    var seg = e.target.closest('.a-seg button,.b-seg button,.c-segline button,.a-filter button,.b-agsort button,.a-drawer .a-seg button');
+    if (seg) {
+      $$('button', seg.parentElement).forEach(function (b) { b.classList.toggle('is-on', b === seg); });
+      return;
+    }
+    var cat = e.target.closest('.a-cats .a-cat,.b-catbar .b-cat,.c-catrow .c-cat');
+    if (cat) {
+      $$('button', cat.parentElement).forEach(function (b) { b.classList.toggle('is-on', b === cat); });
+      return;
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      $$('.shell').forEach(function (s) { closeOverlays(s); });
+    }
+  });
+
+  /* 声明式截图状态：A/B/C 各 5 页 + 1 个浮层/空态，共 18 屏 */
+  function state(style, page, extra) {
+    return function () {
+      setStyle(style);
+      var shell = $('.shell[data-shell="' + style + '"]');
+      setPageIn(shell, page);
+      if (extra) extra(shell);
+    };
+  }
+
+  function openOn(name) {
+    return function (shell) { openOverlay(shell, name); };
+  }
+  function emptyChat(shell) {
+    var center = $('.a-chat-center,.b-chatmain,.c-chatcol', shell);
+    if (center) center.classList.add('is-empty');
+  }
+
+  window.__UI_CAPTURE__ = {
+    reset: function () { resetAll(); },
+    states: [
+      { id: 'b-chat', label: 'B 白瓷书桌 · 对话', go: state('b', 'chat') },
+      { id: 'b-empty', label: 'B 白瓷书桌 · 新对话空态', go: state('b', 'chat', emptyChat) },
+      { id: 'b-agents', label: 'B 白瓷书桌 · 智能体', go: state('b', 'agents') },
+      { id: 'b-models', label: 'B 白瓷书桌 · 模型书架', go: state('b', 'models') },
+      { id: 'b-settings', label: 'B 白瓷书桌 · 设置', go: state('b', 'settings') },
+      { id: 'b-settings-engine', label: 'B 白瓷书桌 · 设置·引擎更新', go: state('b', 'settings', function (sh) {
+          setBSetIn(sh, 'engine');
+      }) }
+    ]
+  };
+})();
+</script>
+</body>
+</html>
