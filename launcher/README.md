@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v3.8.0`（已发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v3.9.0`（本地验收通过，待发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -18,8 +18,8 @@ launcher/
 │  ├─ main.js                主进程：窗口、设置校验与持久化、llama 子进程管理、日志、IPC、冒烟
 │  ├─ preload.js             contextBridge 暴露 window.launcher（含 engine 命名空间；无 Node 集成）
 │  ├─ main/
-│  │  ├─ engine-updater.js   v3.7 引擎更新：版本解析/检查更新/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
-│  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / 代理 / 预检 / 断点续传下载
+│  │  ├─ engine-updater.js   v3.7–v3.9 引擎更新：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
+│  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / HTTP 正向代理 / 预检 / 断点续传下载
 │  │  └─ skill-store.js      聊天技能存储：读取 catalog、从 URL/文本导入 SKILL.md、去重与移除（不执行脚本）
 │  ├─ shared/
 │  │  ├─ model-doctor.js     GGUF 头解析、架构白名单、分片合并、PLE/mmproj 诊断
@@ -168,6 +168,10 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
 | `test-unit-v37-engine-updater.js` | 单测 | v3.7 引擎更新器单元/集成（20 项：版本/检查更新分页与 gzip、说明清洗、下载取消 Range 续传、SHA256 拒绝、暂存解压、停服失败中止、自动回滚、手动导入与空 asset 保护、备份上限、客户端更新持久化、U19/U20 网络健壮性与 20s 总时限） |
+| `test-unit-v39-sources.js` | 单测 | v3.9 多自定义加速源与测速单元/集成（10 项：S1–S10 规范化/多源顺序/404/500 回退/摘要不符切源/全失败汇总/旧单源兼容/测速排序与推荐/测速全失败安全/测速走统一代理） |
+| `test-e2e-v39-sources.js` | Mock E2E | v3.9 设置与测速界面专项（7 项：W1 旧单源迁移/W2 三源保存与摘要 ×3/W3 拒绝 4 源与非法源/W4 测速自动重排/W5 全失败不阻塞保存/W6 首源 404 切次源升级/W7 无异常；6 张截图） |
+| `test-e2e-v39-real-proxy.js` | 真实代理 E2E | v3.9 真实 HTTP 代理端到端（6 项：R1–R6；内置 `--proxy-child` 独立 Node HTTP 正向代理子进程，转发附加 `X-Via-Test-Proxy: 1`，Mock 上游拒绝直连；覆盖模型检索/下载、引擎检查/下载升级、代理不可用中文提示；3 张截图） |
+| `test-real-v39-autorollback-fault.js` | 真机故障注入 | v3.9 扩展自动回滚故障注入（6 项：F0 基线/F1 缺 `ggml-vulkan.dll` 自动回滚/F2 版本输出异常替换前拦截/F2b 空输出拦截/F3 真实端口占用子进程自动回滚/F4 隔离校验；8 张截图） |
 | `test-e2e-v37-engine-center.js` | Mock E2E | v3.7 引擎更新中心专项（14 项：状态卡/检查更新/下载取消/SHA 拒绝/升级成功/回滚/手动导入/客户端更新与关于/预检拦截；隔离 userData + Mock GitHub API，输出 16 张截图） |
 | `test-real-v37-engine-upgrade.js` | 真实升级/回滚 E2E | v3.7 真机升级/回滚（7 项：内置 b13605 → 真实 GitHub 检查 → 升级 b13721/备份/重启探活 → 真实 Q4_K_M 对话 → 两步确认回滚 b13605 → 隔离清理；支持 `LLAMA_REAL_PRESEED_ZIP` 预置已校验官方缓存） |
 | `test-v35-recovery.js` | 单测 | v3.5 思考退化检测、自动恢复决策与恢复提示文案（8 项） |
@@ -193,6 +197,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v3.9.0 Release 正文](docs/v3.9.0-Release正文.md)
+- [v3.9.0 验收记录](docs/v3.9.0-验收记录.md)（下载源优选与引擎更新可靠性补完；本地验收通过，待发布）
 - [v3.8.0 Release 正文](docs/v3.8.0-Release正文.md)
 - [v3.8.0 验收记录](docs/v3.8.0-验收记录.md)（引擎下载韧性与升级可靠性；已发布）
 - [v3.7.0 Release 正文](docs/v3.7.0-Release正文.md)

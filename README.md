@@ -4,16 +4,16 @@
 
 本地优先 · 数据不出本机 · 一键启动 · 对话 / 智能体 / 提示词工坊 / 模型体检 / 在线模型库
 
-[![Release](https://img.shields.io/badge/release-v3.8.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0)
+[![Release](https://img.shields.io/badge/release-v3.9.0-8fb3a8?style=flat-square)](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.9.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4b5563?style=flat-square)](#安装与快速开始)
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新版本 v3.8.0 已发布**：引擎下载韧性与升级可靠性——下载器低速/停滞超时自动重试与 Range 续传、统一「网络与下载」设置（代理 + 引擎下载源/自定义加速源）、始终强制校验官方 SHA256；真机应用内完整下载 b13721（取消后续传完成 357.1s）→ 升级 → 回滚闭环 7/7，自动回滚故障注入 4/4，升级后 4 轮长回答 tok/s 23.9（相对 b13605 的 24.4 为 -2%，全部 ≥ 20）；v3.8 专项 36/36，全量回归 33 套 373 项 0 失败；安装包 `LlamaLauncher-Setup-3.8.0.exe` 已随 Release 上传。  
-> **上一版本 v3.7.0**：新增「引擎更新中心」——设置内查看 llama.cpp 版本/来源/备份容量，一键检查更新与升级（SHA256 校验、停服备份、重启冒烟、失败自动回滚），支持手动导入官方 zip、回滚历史备份（最多 5 份）与客户端自身更新提示；全量回归 31 套 354 项 0 失败；QA 67/67 通过、19/19 验收通过、准出结论 go。  
-> 安装包下载：[Releases · v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0) · [v3.5.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0)  
-> v3.8.0 与 v3.7.0 安装包均为累积升级包，从 v3.6.0 或更早版本可直接覆盖安装（v3.6.3 稳固补丁已并入 v3.7.0）。
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) ｜ v3.6.3：[验收记录](launcher/docs/v3.6.3-验收记录.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) · [验收记录](launcher/docs/v3.6.2-验收记录.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
+> **最新版本 v3.9.0（本地验收通过，待发布）**：下载源优选与引擎更新可靠性补完——最多 3 个自定义加速源与旧单源配置迁移、加速源测速与自动优选、真实 HTTP 代理端到端验证（模型检索/下载、引擎检查/下载/测速 6/6）、扩展自动回滚故障注入（缺 DLL / 版本输出异常前置拦截 / 端口被占 6/6）；v3.9 专项 29/29，全量回归 37 套 402 项 0 失败；安装包 `LlamaLauncher-Setup-3.9.0.exe` 已本地构建并通过静默安装/安装版冒烟/静默卸载，待确认后随 Release 上传。  
+> **上一版本 v3.8.0**：引擎下载韧性与升级可靠性——下载器低速/停滞超时自动重试与 Range 续传、统一「网络与下载」设置（代理 + 引擎下载源/自定义加速源）、始终强制校验官方 SHA256；真机应用内完整下载 b13721（取消后续传完成 357.1s）→ 升级 → 回滚闭环 7/7，自动回滚故障注入 4/4，升级后 4 轮长回答 tok/s 23.9（相对 b13605 的 24.4 为 -2%，全部 ≥ 20）；v3.8 专项 36/36，全量回归 33 套 373 项 0 失败。  
+> 安装包下载：[Releases · v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0) · [v3.5.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.5.0)（v3.9.0 待发布）  
+> v3.9.0 与 v3.8.0 均为累积升级包；已发布安装包可从 v3.6.0 或更早版本直接覆盖安装（v3.6.3 稳固补丁已并入 v3.7.0）。
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) ｜ v3.6.3：[验收记录](launcher/docs/v3.6.3-验收记录.md) ｜ v3.6.2：[Release 正文](launcher/docs/v3.6.2-Release正文.md) · [验收记录](launcher/docs/v3.6.2-验收记录.md) ｜ v3.6 方案：[性能优化与学习创作技能库方案](launcher/docs/v3.6-性能优化与学习创作技能库方案.md) · [验收记录](launcher/docs/v3.6-验收记录.md) ｜ v3.5 方案：[思考退化保护与聊天技能库方案](launcher/docs/v3.5-思考退化保护与聊天技能库方案.md) · [验收记录](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -116,6 +116,7 @@
 - 自动拉起 `llama.exe serve`（router 模式，默认 `127.0.0.1:9931`），实时状态与运行日志，可一键打开官方 WebUI；关闭窗口时结束整棵子进程树，不留残留。
 - **引擎更新中心（v3.7.0）**：设置内查看当前引擎版本/来源/备份容量，检查最新 llama.cpp 构建并一键升级（SHA256 校验、停服备份、重启冒烟、失败自动回滚），也支持手动导入官方 zip、回滚历史备份与客户端自身更新提示。
 - **网络与下载 / 下载韧性（v3.8.0）**：设置内统一配置 HTTP 代理（模型下载与引擎更新共用）与引擎下载源（GitHub 官方直连或自定义加速源，失败自动回退官方）；下载器新增停滞 20s / 低速 12s 窗口判定（官方直连 20 KB/s、自定义源 8 KB/s）与每来源最多 3 次退避重试、Range 续传、429/5xx 重试与 416 重下，进度实时显示来源/次数/速度；任意来源均强制校验 GitHub 官方 SHA256。
+- **下载源优选与更新可靠性补完（v3.9.0，本地验收通过、待发布）**：自定义加速源扩展为最多 3 个并自动迁移旧单源配置，按顺序回退官方且始终校验官方 SHA256；新增「测速并优选」（官方与各自定义源延迟/速度、推荐源、按速度自动重排并保存，全部失败不阻塞保存）；修复 HTTP 正向代理（绝对 URL 转发、`Proxy-Authorization`、代理连接失败/超时中文提示），模型检索/下载与引擎检查/下载/测速全链路经真实代理验证；版本输出异常在替换前 `BAD_PACKAGE` 拦截，缺 DLL 与端口被占真机走通自动回滚。
 - Electron 安全基线：`contextIsolation: true`、`sandbox: true`、渲染进程无 Node 集成；CSP 仅允许访问本机 `127.0.0.1` / `localhost` 端口。
 - 数据位置：设置与日志在 `%APPDATA%\Llama 启动台`，会话 / 智能体覆盖在本地浏览器存储；**没有账号体系，没有云端上传，没有遥测**。
 
@@ -125,11 +126,20 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 打开 [Releases · v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0)，下载 **`LlamaLauncher-Setup-3.8.0.exe`**（当前最新已发布版本）。
+1. 打开 [Releases · v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0)，下载 **`LlamaLauncher-Setup-3.8.0.exe`**（当前最新已发布版本；v3.9.0 已完成本地验收与构建，待发布后替换此入口）。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线模型库**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载到 GPU」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，在输入框下方选择模型与思考强度、技能，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
+
+**v3.9.0 本地验收安装包（待发布，尚未上传 Release）**
+
+- 文件名：`LlamaLauncher-Setup-3.9.0.exe`
+- 大小：138.6 MB（`145,319,766` 字节）
+- SHA256：`A46C75ABFB2679F827778C8F8E7AB3876DB113687F171AA67342FDA5C670B595`（与 `launcher/dist/SHA256SUMS.txt` 一致）
+- 范围：多自定义加速源（最多 3 个）与旧配置迁移、加速源测速与自动优选、真实 HTTP 代理链路修复与验证、版本输出校验与自动回滚故障注入扩展（缺 DLL / 版本输出异常 / 端口被占）。
+- 验证：v3.9 专项 29/29 PASS；全量回归 37 套 / 402 项 / 0 失败；构建一致性 `allOk=true`；源码隔离冒烟 PASS（port=59157）；全新目录静默安装 13.2 秒（130 个文件 / 458,395,159 字节）；安装版隔离冒烟 **PASS**（version=3.9.0、packaged=true、about=v3.9.0、内置 b13605、真实配置与模型零污染）；静默卸载 4.5 秒后安装目录、卸载注册表项、桌面与开始菜单快捷方式清零。详见 [v3.9.0 验收记录](launcher/docs/v3.9.0-验收记录.md) 与 [Release 正文](launcher/docs/v3.9.0-Release正文.md)。
+- 发布状态：本地验收完成、准出 go；待确认后提交、打 tag `v3.9.0`、推送 GitHub 并上传安装包与 `SHA256SUMS.txt`。
 
 **v3.8.0 已发布安装包校验**
 
@@ -138,7 +148,7 @@
 - SHA256：`ED3044BE133A0295636FE8491828EF151A9CA67F3706C9FD016798017D5DB848`（与 Release 附件 `SHA256SUMS.txt` 一致）
 - 安装说明：当前为 oneClick 模式，静默参数为 `/S`；支持在命令行追加 `/D=自定义目录`（需放在参数最后）。
 - 覆盖升级：直接运行新版安装包即可，**不需要卸载**，保留你的设置、会话和模型目录配置（卸载默认也不删除用户数据）。
-- 安装与验证：构建一致性 `allOk=true`；源码隔离冒烟 PASS（port=59186）；全新目录静默安装 13.1 秒（130 个文件 / 458,370,240 字节，15 秒后不变）；安装版隔离冒烟 **PASS**（临时 userData、随机端口、`isPackaged=true`、关于面板 `v3.8.0`、真实配置与模型零污染）；静默卸载 4.4 秒后安装目录、卸载注册表项、桌面快捷方式清零。v3.4.0 起修复的安全软件按文件名拦截 `d3dcompiler_47.dll` / `vulkan-1.dll` 问题（安装包内使用 `.runtime-dll` 暂存名，安装后以硬链接恢复原名）继续沿用。
+- 安装与验证（v3.8.0）：构建一致性 `allOk=true`；源码隔离冒烟 PASS（port=59186）；全新目录静默安装 13.1 秒（130 个文件 / 458,370,240 字节，15 秒后不变）；安装版隔离冒烟 **PASS**（临时 userData、随机端口、`isPackaged=true`、关于面板 `v3.8.0`、真实配置与模型零污染）；静默卸载 4.4 秒后安装目录、卸载注册表项、桌面快捷方式清零。v3.4.0 起修复的安全软件按文件名拦截 `d3dcompiler_47.dll` / `vulkan-1.dll` 问题（安装包内使用 `.runtime-dll` 暂存名，安装后以硬链接恢复原名）继续沿用。
 - 历史版本校验：v3.7.0 安装包（`145,310,874` 字节，SHA256 `CC82CFD0DB44263F7F299085E2A8D8D1D34C3C6E79D756732F3BBD373B580077`）；v3.6.2 安装包（`145,291,030` 字节，SHA256 `C1745F25984886C0968391935ED0D3F4539AFAF3CE458FFE124AF6B8FB216986`）；v3.6.0 安装包（`145,290,384` 字节，SHA256 `B0608DAA31B71077F02D9199A63B035FB6BB9489A2E960AEAC3D9690E75C672E`）；v3.4.0 安装包（`145,262,378` 字节，SHA256 `A16FDC039855933312DEC7D7974F9A02052BD58F49A393F6D4E1563997B0BF5A`）；v3.2.0 安装包（`145,258,783` 字节，SHA256 `4E7DDC1EA7BFC91BC6DA864D01772008A371E6595F35EFF1E3E887B74FBC4243`）均可在各自 GitHub Release 页面下载核对。
 
 ### 系统要求
@@ -228,6 +238,7 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
+| **v3.9.0**（本地验收通过，待发布） | 2026-12-27 | 下载源优选与引擎更新可靠性补完：多自定义加速源（最多 3 个）与旧单源配置迁移、依次回退官方并始终校验官方 SHA256；新增「测速并优选」（官方与各自定义源延迟/速度、推荐源、按速度自动重排保存，全部失败不阻塞保存）；修复 HTTP 正向代理（绝对 URL 转发、`Proxy-Authorization`、代理连接失败/超时中文提示）并以独立 HTTP 代理子进程完成模型检索/下载、引擎检查/下载/测速全链路 6/6；版本输出异常在替换前 `BAD_PACKAGE` 拦截，缺 DLL 与真实端口被占真机自动回滚，故障注入 6/6；v3.9 专项 29/29、全量回归 37 套 402 项 0 失败；安装包 `LlamaLauncher-Setup-3.9.0.exe`（145,319,766 字节，SHA256 `A46C75AB…C670B595`）构建/源码冒烟/静默安装/安装版冒烟/静默卸载全部 PASS |
 | **v3.8.0**（已发布） | 2026-12-27 | 引擎下载韧性与升级可靠性：下载器新增连接 30s / 停滞 20s / 低速 12s 判定（官方直连 20 KB/s、自定义加速源 8 KB/s）、每来源 3 次退避重试与 Range 续传、429/5xx 重试、416 重下；统一「网络与下载」设置（HTTP 代理共用 + 引擎下载源/自定义加速源，失败回退官方）；全来源强制校验官方 SHA256；真机应用内下载 b13721（取消点 8.24MB/71.4s → 续传完成 357.1s）→ 升级 → 回滚闭环 7/7；自动回滚故障注入 4/4；升级后 4 轮长回答 tok/s 23.9（b13605 24.4，-2%，全部 ≥20）；v3.8 专项 36/36、全量回归 33 套 373 项 0 失败；安装包 145,315,111 字节，SHA256 `ED3044BE…D5DB848`，安装/卸载冒烟 PASS |
 | **v3.7.0**（已发布） | 2026-12-26 | 引擎更新中心：设置内版本探测/状态卡与检查更新（gzip、分页、20s 总时限、说明清洗）；一键升级闭环（下载/取消续传/SHA256 校验/暂存解压/停服备份/原子替换/重启探活/失败自动回滚）；手动 zip 导入（错误包拒绝、合法包导入）；自定义/外部引擎与生成中预检拦截；回滚两步确认与最多 5 份备份；客户端更新提示、关于入口与两步确认回滚。真机升级 b13721 4.8s + Q4_K_M 20.5 tok/s + 回滚 b13605 通过；全量回归 31 套 354 项 0 失败；v3.7.0 安装包 145,310,874 字节且安装/卸载冒烟 PASS |
 | **v3.6.3**（本地构建，已并入 v3.7.0） | 2026-12-26 | 稳固补丁：P0 加载失败/超时/停止/单流分支实测 7/7，RM-LOAD-001 转已验证（29/29）；`mmap+mlock` 内存不足回退真机复现（中文 warn 日志 + 错误 toast + 不中断 + 设置不变）；预热超时 20→30 秒、冷加载文案 45–150 / 15–45 秒、预热 3–20 秒、运行参数保存 toast 只列变更字段、技能导入超时/网络中文提示、混合选择提示被拒文件；全量回归 22 套 0 失败、真机 23.3 / 23.9 tok/s；QA 55/55 通过、准出 go（离线）；安装包 `LlamaLauncher-Setup-3.6.3.exe`（145,292,599 字节，SHA256 `422C0495…FCFB79`），未发布 |
@@ -244,6 +255,8 @@
 | v3.0.0 | 2026-12-23 | 三工作区（对话 / 模型 / 智能体）；模型加载卸载；内置 + 自定义智能体系统；导出 Markdown |
 | v2.0.0 | 2026-12-23 | 内嵌聊天客户端 + 设置抽屉 |
 | v1.0.0 | 2026-12-23 | 首个可用版本：llama.cpp b13605 Vulkan x64 一键启动桌面客户端 |
+
+**v3.9.0 测试与质量摘要**：v3.9 专项 29/29 PASS（单元/集成 10/10、Mock UI E2E 7/7、真实 HTTP 代理 E2E 6/6、真机自动回滚故障注入 6/6）；全量回归 37 套 / 402 项 / 0 失败（含重跑 v3.8 三套 26 项与补跑 v3.7 单元 20/20、E2E 14/14）；安装包 `LlamaLauncher-Setup-3.9.0.exe`（145,319,766 字节，SHA256 `A46C75ABFB2679F827778C8F8E7AB3876DB113687F171AA67342FDA5C670B595`）构建一致性 `allOk=true`、源码隔离冒烟 PASS（port 59157）、全新目录静默安装 13.2 秒（130 文件 / 458,395,159 字节）、安装版隔离冒烟 PASS（version=3.9.0、about=v3.9.0、内置 b13605）、静默卸载 4.5 秒后目录/注册表/快捷方式零残留；本地验收完成、准出 go，待确认发布。详见 [v3.9.0 验收记录](launcher/docs/v3.9.0-验收记录.md) 与 [Release 正文](launcher/docs/v3.9.0-Release正文.md)。
 
 **v3.8.0 测试与质量摘要**：v3.8 专项 36/36 通过（单元/集成 15/15、Mock E2E 7/7、真机应用内下载升级回滚 7/7、真机自动回滚故障注入 4/4、真机 tok/s 回归 3/3）；全量回归 33 套 373 项 0 失败，叠加独立真机专项 10 项合计 35 套 383 项 0 失败；安装包 `LlamaLauncher-Setup-3.8.0.exe`（145,315,111 字节，SHA256 `ED3044BE133A0295636FE8491828EF151A9CA67F3706C9FD016798017D5DB848`）构建一致性 `allOk=true`、源码隔离冒烟 PASS、全新目录静默安装 13.1 秒（130 文件 / 458,370,240 字节）、安装版隔离冒烟 PASS（version=3.8.0、about=v3.8.0）、静默卸载 4.4 秒无残留；真机下载 b13721 取消后续传完成 357.1s、升级与回滚成功，升级后 tok/s 23.9（相对 b13605 的 24.4 为 -2%）；**已发布**至 GitHub（tag `v3.8.0` / Release 附件 `LlamaLauncher-Setup-3.8.0.exe` 与 `SHA256SUMS.txt`）。详见 [v3.8.0 验收记录](launcher/docs/v3.8.0-验收记录.md) 与 [Release 正文](launcher/docs/v3.8.0-Release正文.md)。
 

@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('launcher', {
   },
   engine: {
     status: () => ipcRenderer.invoke('engine:status'),
+    testSources: (payload) => ipcRenderer.invoke('engine:testSources', payload || {}),
     check: (opts) => ipcRenderer.invoke('engine:check', opts || {}),
     upgrade: (payload) => ipcRenderer.invoke('engine:upgrade', payload || {}),
     cancel: () => ipcRenderer.invoke('engine:cancel'),

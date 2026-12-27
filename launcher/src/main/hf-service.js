@@ -143,7 +143,27 @@ function parseModelIntent(prompt) {
   return { family, sizeB, smallPreferred, sort, query: query || 'Qwen3' };
 }
 
-/** 底层 HTTP/HTTPS 请求（支持 HTTP CONNECT 代理，响应头到达即 resolve，不消费流） */
+function maskProxyUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    const auth = u.username ? `${u.username}${u.password ? ':•••' : ''}@` : '';
+    return `${u.protocol}//${auth}${u.hostname}${u.port ? ':' + u.port : ''}`;
+  } catch {
+    return '(无效代理地址)';
+  }
+}
+
+function proxyErr(err) {
+  const code = err && err.code ? err.code : '';
+  if (code === 'ECONNREFUSED') return `连接被拒绝（ECONNREFUSED）`;
+  if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return '连接超时（ETIMEDOUT）';
+  if (code === 'ECONNRESET' || code === 'EPIPE') return '连接被重置（' + code + '）';
+  return (err && err.message) || String(err || '未知错误');
+}
+
+/** 底层 HTTP/HTTPS 请求（支持 HTTP CONNECT 与普通 HTTP 正向代理，响应头到达即 resolve，不消费流） */
 function rawHttpRequest(urlStr, opts = {}) {
   const {
     method = 'GET',
@@ -198,6 +218,62 @@ function rawHttpRequest(urlStr, opts = {}) {
     };
 
     const proxyRaw = String(proxyUrl || '').trim();
+    // v3.9：非 HTTPS 目标也支持 HTTP 正向代理（绝对 URL 请求），便于本机/自定义 http 镜像与隔离代理测试
+    if (proxyRaw && !isHttps) {
+      let proxy;
+      try {
+        proxy = new URL(/^https?:\/\//i.test(proxyRaw) ? proxyRaw : `http://${proxyRaw}`);
+      } catch {
+        fail(new Error(`代理地址格式无效：${proxyRaw}`));
+        return;
+      }
+      if (proxy.protocol !== 'http:' && proxy.protocol !== 'https:') {
+        fail(new Error('代理仅支持 http:// 或 https://'));
+        return;
+      }
+      const pLib = proxy.protocol === 'https:' ? https : http;
+      const pPort = Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : 80);
+      const authHeader = proxy.username || proxy.password
+        ? `Basic ${Buffer.from(`${decodeURIComponent(proxy.username || '')}:${decodeURIComponent(proxy.password || '')}`).toString('base64')}`
+        : '';
+      const viaHeaders = { ...reqHeaders, Host: target.host };
+      if (authHeader) viaHeaders['Proxy-Authorization'] = authHeader;
+      const req = pLib.request(
+        {
+          protocol: proxy.protocol,
+          hostname: proxy.hostname,
+          port: pPort,
+          path: urlStr,
+          method,
+          headers: viaHeaders,
+          timeout: timeoutMs
+        },
+        (res) => {
+          if (settled) {
+            try {
+              res.resume();
+            } catch {
+              /* 忽略 */
+            }
+            return;
+          }
+          settled = true;
+          resolve({ statusCode: res.statusCode || 0, headers: res.headers || {}, res, req });
+        }
+      );
+      req.on('timeout', () => {
+        const e = new Error(`代理请求超时（${Math.round(timeoutMs / 1000)} 秒无响应）`);
+        e.code = 'ETIMEDOUT';
+        req.destroy(e);
+      });
+      req.on('error', (err) => {
+        const wrapped = new Error(`代理连接失败：${proxyErr(err)}`);
+        wrapped.code = err && err.code;
+        fail(wrapped);
+      });
+      req.end();
+      return;
+    }
     if (proxyRaw && isHttps) {
       let proxy;
       try {
@@ -210,7 +286,11 @@ function rawHttpRequest(urlStr, opts = {}) {
       const pHost = proxy.hostname;
       const sock = net.connect({ host: pHost, port: pPort });
       let handshakeBuf = '';
-      const onError = (err) => fail(new Error(`代理连接失败：${err.message}`));
+      const onError = (err) => {
+        const e = new Error(`代理连接失败：${proxyErr(err)}`);
+        e.code = err && err.code;
+        fail(e);
+      };
       sock.once('error', onError);
       sock.setTimeout(timeoutMs, () => {
         sock.destroy();
@@ -473,11 +553,14 @@ function createHfService(deps) {
       throw err;
     }
     const msg = lastErr && lastErr.message ? lastErr.message : '网络连接失败';
-    const err = new Error(
-      /timeout|超时|aborted|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|socket hang up/i.test(msg)
+    const proxyRaw = String(s.hfProxy || '').trim();
+    const networkish = /timeout|超时|aborted|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|socket hang up|代理连接失败|代理请求超时/i.test(msg);
+    const errMsg = proxyRaw && networkish
+      ? `模型仓库请求失败：无法通过代理 ${maskProxyUrl(proxyRaw)} 访问 Hugging Face（${msg}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试。`
+      : networkish
         ? `连接 Hugging Face 超时或被重置（已尝试：${bases.join('、')}）。如果你所在网络限制直连，默认「自动优选」会走国内镜像，也可在「网络设置」里填写本地代理。`
-        : msg
-    );
+        : msg;
+    const err = new Error(errMsg);
     err.causeCode = lastErr && lastErr.code;
     throw err;
   }
@@ -515,12 +598,17 @@ function createHfService(deps) {
             message: ok ? `直连正常（${ms} ms）` : r.statusCode === 429 ? '可连接，但接口限流中（429）' : `HTTP ${r.statusCode}`
           };
         } catch (err) {
+          const rawErr = (err && err.message) || String(err);
+          const proxyRaw = String(s.hfProxy || '').trim();
+          const netLike = /超时|timeout|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|代理连接失败|代理请求超时/i.test(rawErr);
           return {
             ...t,
             ok: false,
             status: 0,
             ms: Date.now() - t0,
-            message: `连接超时/失败（${(err && err.message) || err}）`
+            message: proxyRaw && netLike
+              ? `代理不可用（${maskProxyUrl(proxyRaw)}）：${rawErr}`
+              : `连接超时/失败（${rawErr}）`
           };
         }
       })
@@ -1284,7 +1372,12 @@ function createHfService(deps) {
         pushLogSafe(`已取消模型下载：${task.repoId}`, 'warn');
       } else {
         task.status = 'error';
-        task.error = (err && err.message) || String(err);
+        const rawTaskErr = (err && err.message) || String(err);
+        const sNow = getSettings();
+        const pNow = String(sNow.hfProxy || '').trim();
+        task.error = pNow && /timeout|超时|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|代理连接失败|代理请求超时|socket hang up/i.test(rawTaskErr)
+          ? `无法通过代理 ${maskProxyUrl(pNow)} 下载（${rawTaskErr}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试。`
+          : rawTaskErr;
         task.message = `下载失败：${task.error}`;
         pushLogSafe(`模型下载失败：${task.repoId} → ${task.error}`, 'error');
       }

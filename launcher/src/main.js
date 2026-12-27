@@ -66,7 +66,8 @@ const DEFAULT_SETTINGS = {
   hfProxy: '', // 兼容别名：v3.8 起由 netProxy 同步写入，保证 HF 模型下载沿用同一代理
   netProxy: '', // v3.8 统一 HTTP 代理（模型下载与引擎更新共用；留空为直连）
   engineDownloadSource: 'official', // v3.8 引擎下载源：official（GitHub 官方直连）| custom（自定义加速源优先，失败自动回退官方）
-  engineCustomSource: '', // v3.8 自定义引擎加速源前缀（https；本机调试允许 http://127.0.0.1 / localhost；支持 {url} 占位符）
+  engineCustomSource: '', // v3.8 旧单源字段（保留兼容；v3.9 起与 engineCustomSources 首项同步）
+  engineCustomSources: [], // v3.9 自定义引擎加速源列表（最多 3 个，按顺序回退）
   hfToken: '' // 可选 HF Access Token，提升接口限流额度
 };
 
@@ -219,26 +220,46 @@ function validateSettingsPatch(patch) {
     if (!['official', 'custom'].includes(patch.engineDownloadSource)) return fail('引擎下载源选项无效');
     value.engineDownloadSource = patch.engineDownloadSource;
   }
-  if ('engineCustomSource' in patch) {
-    const raw = String(patch.engineCustomSource || '').trim();
-    let cs = '';
-    if (raw) {
-      if (!/^https?:\/\/[^\s]+$/i.test(raw)) return fail('自定义加速源需以 https:// 开头，例如 https://gh-proxy.com');
-      let u;
-      try {
-        u = new URL(raw.includes('{url}') ? raw.replace('{url}', 'placeholder') : raw);
-      } catch {
-        return fail('自定义加速源地址格式无效');
-      }
-      const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-      const local = host === 'localhost' || host === '::1' || host === '0.0.0.0' || /^127(?:\.\d{1,3}){3}$/.test(host);
-      if (u.password) return fail('自定义加速源地址不应包含账号密码');
-      if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
-        return fail('自定义加速源仅允许 https://（本机调试允许 http://127.0.0.1 或 localhost）');
-      }
-      cs = raw.replace(/\/+$/, '');
+  // v3.9：解析单个自定义加速源（供单源兼容字段与多源列表复用）
+  const normalizeEngineCustomSource = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return { ok: true, value: '' };
+    if (!/^https?:\/\/[^\s]+$/i.test(s)) return { ok: false, message: '自定义加速源需以 https:// 开头，例如 https://gh-proxy.com' };
+    let u;
+    try {
+      u = new URL(s.includes('{url}') ? s.replace('{url}', 'placeholder') : s);
+    } catch {
+      return { ok: false, message: '自定义加速源地址格式无效' };
     }
-    value.engineCustomSource = cs.slice(0, 300);
+    const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    const local = host === 'localhost' || host === '::1' || host === '0.0.0.0' || /^127(?:\.\d{1,3}){3}$/.test(host);
+    if (u.password) return { ok: false, message: '自定义加速源地址不应包含账号密码' };
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) {
+      return { ok: false, message: '自定义加速源仅允许 https://（本机调试允许 http://127.0.0.1 或 localhost）' };
+    }
+    return { ok: true, value: s.replace(/\/+$/, '').slice(0, 300) };
+  };
+  if ('engineCustomSources' in patch) {
+    const raw = patch.engineCustomSources;
+    let items;
+    if (Array.isArray(raw)) items = raw;
+    else if (typeof raw === 'string') items = raw.split(/\r?\n/);
+    else return fail('自定义加速源列表格式无效');
+    const nonEmpty = items.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+    if (nonEmpty.length > 3) return fail('自定义加速源最多填写 3 个');
+    const list = [];
+    for (let i = 0; i < nonEmpty.length; i++) {
+      const one = normalizeEngineCustomSource(nonEmpty[i]);
+      if (!one.ok) return fail(nonEmpty.length > 1 ? `第 ${i + 1} 个自定义加速源无效：${one.message}` : one.message);
+      if (one.value && !list.includes(one.value)) list.push(one.value);
+    }
+    value.engineCustomSources = list;
+    value.engineCustomSource = list[0] || '';
+  } else if ('engineCustomSource' in patch) {
+    const one = normalizeEngineCustomSource(patch.engineCustomSource);
+    if (!one.ok) return fail(one.message);
+    value.engineCustomSource = one.value;
+    value.engineCustomSources = one.value ? [one.value] : [];
   }
   if ('hfToken' in patch) {
     const tk = String(patch.hfToken || '').trim();
@@ -262,9 +283,11 @@ function sanitizeSettings(raw) {
     const r = validateSettingsPatch({ [key]: src[key] });
     if (r.ok && key in r.value) Object.assign(out, r.value);
   }
-  // v3.8：旧版只有 hfProxy 时，上面的 hfProxy 校验已把同一值同步到 netProxy；新键 netProxy 排在 hfProxy 之后会覆盖
-  // 自定义下载源未填写地址时回退官方直连，避免无效配置导致无源可用
-  if (out.engineDownloadSource === 'custom' && !out.engineCustomSource) out.engineDownloadSource = 'official';
+  // v3.9：兼容旧单源字段；无任何有效自定义源时回退官方直连
+  if (!Array.isArray(out.engineCustomSources)) out.engineCustomSources = [];
+  if (!out.engineCustomSources.length && out.engineCustomSource) out.engineCustomSources = [out.engineCustomSource];
+  if (out.engineCustomSource !== (out.engineCustomSources[0] || '')) out.engineCustomSource = out.engineCustomSources[0] || '';
+  if (out.engineDownloadSource === 'custom' && !out.engineCustomSources.length) out.engineDownloadSource = 'official';
   // 旧配置兼容：settings.json 只有 thinkingMode（default/off）时迁移为 thinkingLevel
   if ((src.thinkingLevel === undefined || src.thinkingLevel === null || src.thinkingLevel === '') && 'thinkingMode' in src) {
     const legacy = validateSettingsPatch({ thinkingMode: src.thinkingMode });
@@ -436,7 +459,8 @@ function probeLlamaVersion(exe) {
       execFile(exe, ['--version'], { cwd: path.dirname(exe), windowsHide: true, timeout: 8000 }, (err, stdout, stderr) => {
         const text = `${stdout || ''}\n${stderr || ''}`;
         const m = text.match(/version:\s*(.+)/i);
-        resolve(m ? m[1].trim() : '');
+        // 非零退出视为探测失败，避免异常 exe 仅凭输出一行文字被当正常引擎
+        resolve(m && !err ? m[1].trim() : '');
       });
     } catch {
       resolve('');
@@ -1596,8 +1620,8 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     }
     const prev = { ...settings };
     const next = { ...settings, ...validated.value };
-    if (next.engineDownloadSource === 'custom' && !next.engineCustomSource) {
-      return { ok: false, message: '开启自定义加速源前请先填写加速源地址（https:// 开头）', info: buildInfo() };
+    if (next.engineDownloadSource === 'custom' && !(next.engineCustomSources && next.engineCustomSources.length)) {
+      return { ok: false, message: '开启自定义加速源前请先填写至少一个加速源地址（https:// 开头）', info: buildInfo() };
     }
     const changed = Object.keys(validated.value).filter((k) => next[k] !== prev[k]);
     if (!changed.length) return { ok: true, message: '', info: buildInfo() };
@@ -1645,7 +1669,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     if (['autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'netProxy', 'hfToken'].some((k) => changed.includes(k))) {
       parts.push('模型下载与网络设置已保存');
     }
-    if (['engineDownloadSource', 'engineCustomSource'].some((k) => changed.includes(k))) {
+    if (['engineDownloadSource', 'engineCustomSource', 'engineCustomSources'].some((k) => changed.includes(k))) {
       parts.push('引擎下载源设置已保存（下次下载生效）');
     }
     if (!parts.length) parts.push('设置已保存');
@@ -1805,6 +1829,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
   });
   // v3.7 引擎更新中心：版本探测 / 一键升级 / 取消 / 手动 zip 导入 / 回滚 / 客户端更新提示
   ipcMain.handle('engine:status', () => getEngineUpdater().getStatus());
+  ipcMain.handle('engine:testSources', (_e, payload) => getEngineUpdater().testSources(payload || {}));
   ipcMain.handle('engine:check', (_e, opts) => getEngineUpdater().check(opts || {}));
   ipcMain.handle('engine:upgrade', (_e, payload) => getEngineUpdater().upgrade(payload || {}));
   ipcMain.handle('engine:cancel', () => getEngineUpdater().cancel());

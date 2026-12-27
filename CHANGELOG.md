@@ -3,6 +3,30 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v3.9.0] — 2026-12-27（本地验收通过，待发布）
+
+**下载源优选与引擎更新可靠性补完：最多 3 个自定义加速源与旧配置迁移、加速源测速与自动优选、真实 HTTP 代理端到端验证、扩展自动回滚故障注入（缺 DLL / 版本输出异常 / 端口被占）**
+
+### 新增与增强
+
+- **多自定义加速源（P0-1）**：`engineCustomSources` 数组最多 3 个，按输入顺序依次尝试、失败自动回退 GitHub 官方；始终强制校验官方 SHA256，摘要不符立即丢弃该来源并切换下一来源；旧 `engineCustomSource` 单源配置自动迁移回填，保存后写入数组；设置界面 3 个输入框（`#inputEngineCustomSource` / `2` / `3`），摘要显示「自定义加速源 ×N（依次回退，失败回退官方）」；主进程拒绝 4 个源与任一非法源，中文提示明确且磁盘不变。
+- **加速源测速与自动优选（P0-2）**：新增 IPC `engine:testSources`（`preload.js` 暴露 `engine.testSources`），按顺序测官方直连与各自定义源，输出延迟/速度、失败项、推荐源及 `order/orderChanged/invalidCount`；UI 新增 `#btnEngineSourceTest` 与 `#engineSourceTestResult`，测速成功自动按速度重排并保存顺序；成功源按速度降序、失败项排最后；全部失败时顺序不变、不阻塞保存、不影响官方兜底；测速复用统一 HTTP 代理。
+- **真实 HTTP 代理链路（P1-1）**：修复 `hf-service.js` 仅 HTTPS 走代理的缺陷，HTTP 正向代理支持绝对 URL 转发与 `Proxy-Authorization`，新增「代理连接失败」「代理请求超时」错误包装；`apiRequestJson`/`testNetwork`/`runDownloadTask` 与 `engine-updater.js` 检查/下载/测速在代理不可用时均给出可操作中文提示（确认代理软件运行 / 清空代理后重试）。
+- **版本输出校验与故障注入扩展（P1-2）**：`probeEngineDir` 拒绝版本输出异常、`probeLlamaVersion` 非零退出返回空；替换前对 `--version` 输出无法识别或空输出给出 `BAD_PACKAGE` 明确拦截；真机故障注入覆盖缺 DLL、版本输出异常（无法识别 / 空输出）、端口被占。
+- **新增专项测试脚本**：`test-unit-v39-sources.js`、`test-e2e-v39-sources.js`、`test-e2e-v39-real-proxy.js`（含 `--proxy-child` 独立 Node HTTP 正向代理子进程）、`test-real-v39-autorollback-fault.js`（含 `--port-occupier-child` 真实端口占用子进程）。
+
+### 验证
+
+- **v3.9 专项 29/29 PASS**：
+  - 单元/集成 10/10（S1 规范化最多 3 个/去重保序/非法忽略；S2 首源成功即止；S3 首源 404 切次源；S4 摘要不符丢弃切源；S5 前两源 500 重试耗尽回退官方；S6 全失败含「已尝试所有下载源」；S7 旧单源兼容；S8 测速排序与推荐；S9 测速全失败安全且顺序不变；S10 测速走统一代理）。
+  - Mock Electron UI E2E 7/7（W1 旧单源迁移；W2 三源保存与摘要 ×3；W3 拒绝 4 源与非法源且磁盘不变；W4 测速自动重排并保存；W5 全失败不阻塞保存；W6 首源 404 切次源升级 b13719；W7 无异常；6 张截图）。
+  - 真实 HTTP 代理 E2E 6/6（R1 模型检索经代理返回 `MockOrg/MockModel-GGUF`；R2 经代理下载 4100B GGUF 完整落盘；R3 引擎检查经代理发现 b13720；R4 经代理下载并升级 b13720；R5 代理不可用时模型检索/下载、引擎检查、引擎测速均中文提示且不崩溃；R6 无异常；3 张截图）。代理子进程对所有转发附加 `X-Via-Test-Proxy: 1`，Mock 上游对缺少该头的直连返回 403，确保请求真实经过代理。
+  - 真机故障注入 6/6（F0 基线 b13605 健康；F1 缺 `ggml-vulkan.dll` 的 b13722 服务退出 → 自动回滚 b13605，横幅「新引擎服务健康检查失败：服务意外退出（退出码 1），已自动回滚到 b13605」，/health ok、marker 清除、引擎哈希与 vendor 一致；F2 b13723 版本输出异常在替换前 `BAD_PACKAGE` 拦截，旧服务仍 running；F2b b13724 空输出前置拦截；F3 真实占位子进程抢占端口，新引擎绑定失败退出 → 自动回滚 b13605 并恢复 `/health` 200，耗时约 5.1s；F4 端口释放、vendor/真实配置未变、exceptions=0；8 张截图）。
+- **全量回归 37 套 / 402 项 / 0 失败**：既有批次 1–4 共 28 套 313 项（含 9 单测 134 + 19 套 E2E 179）+ v3.8 三套 26（含重跑 v38-real-autorollback-fault 4/4）+ v3.9 四套 29 + 补跑 v3.7 引擎更新器单元 20/20 与 E2E 14/14。汇总 `qa-results/v3.9.0/regression-20261227/batch-summary.json`（37 套）与 `logs/`。
+- **安装包 `LlamaLauncher-Setup-3.9.0.exe`**（**145,319,766 字节**，138.6 MB，SHA256 `A46C75ABFB2679F827778C8F8E7AB3876DB113687F171AA67342FDA5C670B595`）：构建一致性 `allOk=true`（asarVersion 3.9.0、about/about2 v3.9.0、v3.9 关键标记齐全、内置引擎 53 文件 / 81,216,797 字节 / build 13605、Setup 摘要与清单一致、latest.yml version=3.9.0）；源码隔离冒烟 PASS（port 59157）；全新目录静默安装 exit 0 / 13.2s / 130 文件 / 458,395,159 字节；安装版隔离冒烟 PASS（version=3.9.0、packaged=true、about=v3.9.0、内置 b13605、真实配置与模型零污染、8 张截图）；静默卸载 4.5s 后安装目录、卸载注册表项、桌面与开始菜单快捷方式均清零。
+- 验收记录见 `launcher/docs/v3.9.0-验收记录.md`，Release 正文见 `launcher/docs/v3.9.0-Release正文.md`；证据目录 `qa-results/v3.9/`、`qa-results/v3.9.0/`。
+- **发布状态**：本地验收完成、准出 go；尚未提交 git / 推送 GitHub / 创建 Release，待用户确认后发布。
+
 ## [v3.8.0] — 2026-12-27
 
 **引擎下载韧性与升级可靠性：低速/停滞超时自动重试与断点续传、统一「网络与下载」设置（代理 + 引擎下载源/自定义加速源）、始终强制校验官方 SHA256、真机应用内完整下载升级回滚闭环、自动回滚真机故障注入、升级后多轮长回答 tok/s 回归**

@@ -6216,6 +6216,14 @@ body {
   margin-top: 8px;
 }
 
+/* v3.9 下载源测速结果 */
+.eng-source-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* 6. 量化版本选择弹窗 & 诊断弹窗 */
 .modal.modal-lg {
   width: min(840px, calc(100vw - 56px));

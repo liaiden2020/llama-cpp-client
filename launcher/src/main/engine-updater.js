@@ -31,6 +31,7 @@ const MAX_ZIP_BYTES = 512 * 1024 * 1024;
 const MAX_JSON_BYTES = 8 * 1024 * 1024; // 响应体上限（压缩后 8MB / 解压后 16MB）
 const MAX_JSON_DECODED_BYTES = 16 * 1024 * 1024;
 const REQUIRED_FILES = ['llama.exe', 'llama-server.exe'];
+const MAX_CUSTOM_SOURCES = 3;
 // v3.8 下载器默认阈值（可被 deps.downloadTuning 覆盖，用于隔离测试）
 const DEFAULT_DOWNLOAD_TUNING = {
   connectTimeoutMs: 30000,
@@ -43,6 +44,12 @@ const DEFAULT_DOWNLOAD_TUNING = {
   connectTimeoutMs: 30000,
   maxAttempts: 3,
   retryBackoffMs: [1000, 2500]
+};
+// v3.9 下载源测速默认参数（每项最多读取 512 KB 或 2 秒即停止）
+const DEFAULT_SPEED_TEST_TUNING = {
+  connectTimeoutMs: 4000,
+  readWindowMs: 2000,
+  maxBytes: 512 * 1024
 };
 
 const isEngineFile = (name) => /\.(exe|dll)$/i.test(name) || name === 'LICENSE-LLVM-OpenMP';
@@ -98,6 +105,28 @@ function normalizeCustomSource(raw) {
   return s.replace(/\/+$/, '');
 }
 
+/** v3.9：规范化自定义加速源列表（最多 3 个，去重保序，非法项忽略） */
+function normalizeCustomSources(rawList) {
+  const arr = Array.isArray(rawList) ? rawList : typeof rawList === 'string' ? rawList.split(/\r?\n/) : [];
+  const out = [];
+  for (const raw of arr) {
+    const one = normalizeCustomSource(raw);
+    if (!one || out.includes(one)) continue;
+    out.push(one);
+    if (out.length >= MAX_CUSTOM_SOURCES) break;
+  }
+  return out;
+}
+
+/** v3.9：读取设置中的自定义加速源列表，兼容 v3.8 单源字段 engineCustomSource */
+function customSourcesFromSettings(settings) {
+  const s = settings && typeof settings === 'object' ? settings : {};
+  const list = normalizeCustomSources(s.engineCustomSources);
+  if (list.length) return list;
+  const legacy = normalizeCustomSource(s.engineCustomSource);
+  return legacy ? [legacy] : [];
+}
+
 function buildMirrorUrl(prefix, officialUrl) {
   const p = normalizeCustomSource(prefix);
   const official = String(officialUrl || '');
@@ -113,6 +142,28 @@ function buildMirrorUrl(prefix, officialUrl) {
   if (!p || !officialOk) return '';
   if (p.includes('{url}')) return p.replace('{url}', officialUrl);
   return `${p}/${officialUrl}`;
+}
+
+function maskProxyUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    const auth = u.username ? `${u.username}${u.password ? ':•••' : ''}@` : '';
+    return `${u.protocol}//${auth}${u.hostname}${u.port ? ':' + u.port : ''}`;
+  } catch {
+    return '(无效代理地址)';
+  }
+}
+
+function formatProxyNetError(err, proxyRaw, action) {
+  const base = (err && err.message) || String(err || '网络请求失败');
+  if (!proxyRaw) return base;
+  const code = String((err && err.code) || '');
+  if (/ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时/.test(`${code} ${base}`)) {
+    return `${action || '网络请求'}失败：无法通过代理 ${maskProxyUrl(proxyRaw)} 连接目标（${base}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试`;
+  }
+  return base;
 }
 
 function mapNetError(e) {
@@ -490,6 +541,8 @@ function createEngineUpdater(deps) {
   let lastAppUpdate = null;
   let lastPhaseLogged = '';
   let persistLoaded = false;
+  let speedTesting = false;
+  const speedTuning = Object.assign({}, DEFAULT_SPEED_TEST_TUNING, deps.speedTestTuning || {});
 
   const log = (msg, level = 'sys') => {
     try {
@@ -523,14 +576,200 @@ function createEngineUpdater(deps) {
     const mode = s.engineDownloadSource === 'custom' ? 'custom' : 'official';
     const out = [];
     if (mode === 'custom') {
-      const prefix = normalizeCustomSource(s.engineCustomSource);
-      if (prefix) {
-        const u = buildMirrorUrl(prefix, asset.url);
-        if (u && u !== asset.url) out.push({ id: 'custom', label: '自定义加速源', url: u });
+      const prefixes = customSourcesFromSettings(s);
+      const labelBase = prefixes.length > 1 ? '自定义加速源 ' : '自定义加速源';
+      for (let i = 0; i < prefixes.length; i++) {
+        const u = buildMirrorUrl(prefixes[i], asset.url);
+        if (!u || u === asset.url) continue;
+        out.push({
+          id: i === 0 ? 'custom' : `custom${i + 1}`,
+          label: prefixes.length > 1 ? `${labelBase}${i + 1}` : labelBase,
+          kind: 'custom',
+          url: u
+        });
       }
     }
-    out.push({ id: 'official', label: 'GitHub 官方', url: asset.url });
+    out.push({ id: 'official', label: 'GitHub 官方', kind: 'official', url: asset.url });
     return out;
+  }
+
+  /** v3.9：测速使用的官方探测地址（优先环境变量/注入，其次上次检查到的最新资产，最后用内置版本对应资产） */
+  function speedProbeUrl() {
+    const injected = process.env.LLAMA_LAUNCHER_SPEED_TEST_URL || deps.probeAssetUrl;
+    if (injected) return String(injected);
+    loadPersisted();
+    if (lastCheck && lastCheck.latest && lastCheck.latest.url) return lastCheck.latest.url;
+    let local = null;
+    try {
+      local = deps.getEngine ? deps.getEngine() : null;
+    } catch {
+      local = null;
+    }
+    const tag = local && /^b\d+$/i.test(String(local.tag || '')) ? String(local.tag) : 'b13605';
+    return `https://github.com/${LLAMA_REPO}/releases/download/${tag}/llama-${tag}-bin-win-vulkan-x64.zip`;
+  }
+
+  /** v3.9：单源测速（延迟 + 512KB/2s 窗口内平均速度），不读取超过 maxBytes */
+  function probeOneSource(seed, proxyRaw) {
+    const maxBytes = Math.max(16 * 1024, Number(speedTuning.maxBytes) || 512 * 1024);
+    const readWindowMs = Math.max(300, Number(speedTuning.readWindowMs) || 2000);
+    const connectTimeoutMs = Math.max(500, Number(speedTuning.connectTimeoutMs) || 4000);
+    const start = Date.now();
+    return new Promise((resolve) => {
+      let settled = false;
+      let latencyMs = 0;
+      let bytes = 0;
+      let resRef = null;
+      let readTimer = null;
+      let hardTimer = null;
+      const finish = (ok, extra = {}) => {
+        if (settled) return;
+        settled = true;
+        if (readTimer) clearTimeout(readTimer);
+        if (hardTimer) clearTimeout(hardTimer);
+        const elapsedMs = Math.max(1, Date.now() - start);
+        const speedBps = ok && bytes > 0 ? Math.round(bytes / (Math.max(50, elapsedMs) / 1000)) : 0;
+        const out = {
+          id: seed.id,
+          label: seed.label,
+          kind: seed.kind,
+          url: seed.url,
+          ok: !!ok,
+          latencyMs: latencyMs || (ok || extra.latencyMs === undefined ? elapsedMs : extra.latencyMs),
+          speedBps,
+          bytes,
+          error: ok ? '' : extra.error || '测速失败'
+        };
+        if (seed.prefix) out._prefix = seed.prefix;
+        try {
+          if (resRef && !resRef.destroyed) resRef.destroy();
+        } catch {
+          /* 忽略 */
+        }
+        resolve(out);
+      };
+      hardTimer = setTimeout(() => finish(false, { error: `连接超时（${Math.round(connectTimeoutMs / 1000)} 秒无响应）` }), connectTimeoutMs + readWindowMs + 1500);
+      openResponse(seed.url, {
+        headers: { Range: `bytes=0-${maxBytes - 1}`, Accept: 'application/octet-stream', 'Accept-Encoding': 'identity' },
+        timeoutMs: connectTimeoutMs,
+        proxyUrl: proxyRaw
+      })
+        .then(({ res }) => {
+          if (settled) {
+            try {
+              res.destroy();
+            } catch {
+              /* 忽略 */
+            }
+            return;
+          }
+          resRef = res;
+          latencyMs = Date.now() - start;
+          const status = Number(res.statusCode) || 0;
+          if (status !== 200 && status !== 206) {
+            try {
+              res.resume();
+            } catch {
+              /* 忽略 */
+            }
+            finish(false, { error: `HTTP ${status || '无响应'}` });
+            return;
+          }
+          const stopRead = () => {
+            if (settled) return;
+            if (bytes > 0) finish(true);
+            else finish(false, { error: '测速窗口内未收到数据' });
+          };
+          readTimer = setTimeout(stopRead, readWindowMs);
+          res.on('data', (chunk) => {
+            if (settled) return;
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            bytes += buf.length;
+            if (bytes >= maxBytes) finish(true);
+          });
+          res.on('end', () => {
+            if (!settled) finish(bytes > 0, { error: '响应提前结束，未收到有效数据' });
+          });
+          res.on('error', (e) => {
+            if (!settled) finish(false, { error: formatProxyNetError(e, proxyRaw, '测速') });
+          });
+          res.on('close', () => {
+            if (!settled) finish(bytes > 0, { error: '连接关闭，未收到有效数据' });
+          });
+        })
+        .catch((err) => {
+          finish(false, { error: formatProxyNetError(err, proxyRaw, '测速'), latencyMs: Date.now() - start });
+        });
+    });
+  }
+
+  /**
+   * v3.9：测速官方直连 + 自定义加速源（最多 3 个），返回延迟/速度与自定义源优选顺序。
+   * 任何单项失败都不会抛错阻塞设置保存；全部失败时 order 保持原顺序，官方直连兜底不受影响。
+   */
+  async function testSources(payload = {}) {
+    if (busy) return { ok: false, code: 'BUSY', message: '已有引擎更新任务正在进行，请稍候再测速' };
+    if (speedTesting) return { ok: false, code: 'BUSY', message: '正在测速中，请稍候' };
+    speedTesting = true;
+    try {
+      const s = getSettingsSafe();
+      let rawList;
+      if (payload && payload.customSources !== undefined) {
+        rawList = Array.isArray(payload.customSources) ? payload.customSources : [payload.customSources];
+      } else {
+        rawList = customSourcesFromSettings(s);
+      }
+      const nonEmpty = rawList.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+      const prefixes = normalizeCustomSources(nonEmpty);
+      const invalidCount = Math.max(0, nonEmpty.length - prefixes.length);
+      const probeUrl = speedProbeUrl();
+      const proxyRaw = proxyUrl();
+      const seeds = prefixes.map((prefix, i) => {
+        const u = buildMirrorUrl(prefix, probeUrl);
+        const label = prefixes.length > 1 ? `自定义加速源 ${i + 1}` : '自定义加速源';
+        return u ? { id: i === 0 ? 'custom' : `custom${i + 1}`, label, kind: 'custom', prefix, url: u } : null;
+      }).filter(Boolean);
+      const officialSeed = { id: 'official', label: 'GitHub 官方直连', kind: 'official', url: probeUrl };
+      log(`[引擎更新] 开始下载源测速：${[officialSeed, ...seeds].map((x) => x.label).join('、')}${proxyRaw ? '（经代理）' : ''}`, 'sys');
+      const results = [];
+      // 顺序测速，避免多个源并发抢占带宽导致速度排名失真
+      for (const seed of [officialSeed, ...seeds]) {
+        const r = await probeOneSource(seed, proxyRaw);
+        results.push(r);
+      }
+      const customResults = results.filter((r) => r.kind === 'custom');
+      const okCustom = customResults.filter((r) => r.ok && r.bytes > 0).sort((a, b) => b.speedBps - a.speedBps || a.latencyMs - b.latencyMs);
+      const failCustom = customResults.filter((r) => !(r.ok && r.bytes > 0));
+      const sortedCustom = [...okCustom, ...failCustom];
+      const order = sortedCustom.map((r) => r._prefix).filter(Boolean);
+      const orderChanged = order.join('|') !== prefixes.join('|');
+      const allOk = results.filter((r) => r.ok && r.bytes > 0).sort((a, b) => b.speedBps - a.speedBps || a.latencyMs - b.latencyMs);
+      const best = allOk[0] || null;
+      const recommended = best ? { id: best.id, label: best.label, kind: best.kind, speedBps: best.speedBps, latencyMs: best.latencyMs } : null;
+      const cleanResults = results.map((r) => {
+        const { _prefix, ...pub } = r;
+        return pub;
+      });
+      log(
+        `[引擎更新] 下载源测速完成：${cleanResults.map((r) => (r.ok ? `${r.label} ${fmtSpeed(r.speedBps)}/${r.latencyMs}ms` : `${r.label} 失败(${r.error})`)).join('；')}`,
+        'sys'
+      );
+      return {
+        ok: true,
+        probeUrl,
+        testedAt: Date.now(),
+        proxy: proxyRaw ? maskProxyUrl(proxyRaw) : '',
+        invalidCount,
+        results: cleanResults,
+        recommended,
+        order,
+        orderChanged
+      };
+    } catch (err) {
+      return { ok: false, code: (err && err.code) || 'SPEED_TEST_FAILED', message: (err && err.message) || String(err) };
+    } finally {
+      speedTesting = false;
+    }
   }
 
   function loadPersisted() {
@@ -1076,6 +1315,10 @@ function createEngineUpdater(deps) {
     const m = /version:\s*(.+)/i.exec(raw);
     const version = m ? m[1].trim() : raw.trim();
     if (!version) return { ok: false, message: 'llama.exe --version 无输出' };
+    // v3.9：拒绝明显异常的版本输出（正常版本形如 1.2.0-dev (build 13605, commit …) 或含 build 号）
+    if (!/^(?:\d|b\d)/i.test(version) && !/build\s*\d+/i.test(version)) {
+      return { ok: false, message: `llama.exe --version 输出异常（无法识别版本：${version.slice(0, 60)}）` };
+    }
     const bm = /build\s*(\d+)/i.exec(raw);
     return { ok: true, version, tag: bm ? `b${bm[1]}` : '', build: bm ? Number(bm[1]) : 0 };
   }
@@ -1216,9 +1459,10 @@ function createEngineUpdater(deps) {
       log(`[引擎更新] 检查完成：当前 ${local.tag || '未知'}，最新 ${latest.tag}${hasUpdate ? `（落后 ${lastCheck.behind} 个构建）` : '（已是最新）'}`, 'sys');
       return Object.assign({ ok: true }, lastCheck);
     } catch (e) {
-      const message = e && e.message ? e.message : '检查更新失败';
+      const rawMsg = e && e.message ? e.message : '检查更新失败';
+      const message = formatProxyNetError(e, proxyUrl(), '检查更新');
       lastCheckError = message;
-      log(`[引擎更新] 检查失败：${message}`, 'warn');
+      log(`[引擎更新] 检查失败：${message}${rawMsg && rawMsg !== message ? `（原始错误：${rawMsg}）` : ''}`, 'warn');
       emitProgress({ phase: 'failed', label: `检查更新失败：${message}`, percent: 100, done: true });
       return { ok: false, code: e.code || 'CHECK_FAILED', message, local: collectLocal(), latest: lastCheck ? lastCheck.latest : null };
     } finally {
@@ -1288,7 +1532,7 @@ function createEngineUpdater(deps) {
   async function downloadAndVerifyAsset(asset, ctx, bumpPercent) {
     const settings = getSettingsSafe();
     const sources = downloadSources(asset);
-    if (settings.engineDownloadSource === 'custom' && !normalizeCustomSource(settings.engineCustomSource)) {
+    if (settings.engineDownloadSource === 'custom' && !customSourcesFromSettings(settings).length) {
       log('[引擎更新] 自定义加速源地址无效或未配置，已回退 GitHub 官方直连', 'warn');
     }
     const maxAttempts = Math.max(1, Number(tuning.maxAttempts) || 1);
@@ -1325,7 +1569,7 @@ function createEngineUpdater(deps) {
           const dl = await downloadAsset(Object.assign({}, asset, { url: src.url }), partPath, {
             proxyUrl: proxyUrl(),
             tuning,
-            sourceKind: src.id === 'custom' ? 'custom' : 'official',
+            sourceKind: src.kind === 'custom' ? 'custom' : 'official',
             isCancelled: () => cancelRequested,
             onProgress: (p) => {
               const ratio = p.total ? Math.min(1, p.received / p.total) : 0;
@@ -1410,7 +1654,11 @@ function createEngineUpdater(deps) {
       LOW_SPEED: '可点击「一键升级」重试、在「网络与下载」配置加速源，或手动导入 zip',
       DOWNLOAD_STALLED: '可点击「一键升级」重试（将续传已下载部分），或手动导入 zip'
     };
-    const tip = tips[err.code] ? `；${tips[err.code]}` : '';
+    const tip = tips[err.code]
+      ? `；${tips[err.code]}`
+      : proxyUrl() && /ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时/i.test(`${err.code || ''} ${err.message || ''}`)
+        ? `；当前配置了代理 ${maskProxyUrl(proxyUrl())}，请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试`
+        : '';
     const suffix = sources.length > 1 ? '（已尝试所有下载源）' : '';
     throw codedError(err.code || 'DOWNLOAD_FAILED', `${err.message || '下载失败'}${suffix}${tip}`);
   }
@@ -1853,6 +2101,7 @@ function createEngineUpdater(deps) {
 
   return {
     getStatus,
+    testSources,
     check,
     upgrade,
     cancel,
@@ -1873,8 +2122,11 @@ module.exports = {
   cleanReleaseNotes,
   isEngineFile,
   normalizeCustomSource,
+  normalizeCustomSources,
   buildMirrorUrl,
   isRetryableDownloadError,
   DEFAULT_DOWNLOAD_TUNING,
+  DEFAULT_SPEED_TEST_TUNING,
+  MAX_CUSTOM_SOURCES,
   MAX_BACKUPS
 };

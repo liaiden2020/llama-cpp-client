@@ -658,7 +658,7 @@
           <button class="set-nav-item" type="button" data-set="engine" role="tab" aria-selected="false" id="setNavEngine">引擎更新<span class="set-nav-dot" id="engineNavDot" hidden title="发现新版本"></span></button>
           <button class="set-nav-item" type="button" data-set="about" role="tab" aria-selected="false">关于</button>
           <div class="set-nav-foot">
-            <span class="set-nav-ver mono" id="aboutVersion">v3.8.0</span>
+            <span class="set-nav-ver mono" id="aboutVersion">v3.9.0</span>
             <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
           </div>
         </nav>
@@ -798,10 +798,29 @@
             </div>
             <div class="field">
               <div class="field-head">
-                <label class="field-label" for="inputEngineCustomSource">自定义加速源地址</label>
+                <label class="field-label" for="inputEngineCustomSource">自定义加速源地址（主）</label>
               </div>
               <input class="input input-wide mono" id="inputEngineCustomSource" type="text" placeholder="例如 https://gh-proxy.com（仅示例，不默认启用）" spellcheck="false" autocomplete="off" />
-              <div class="field-tip">前缀方式：加速源地址 + 原始 GitHub 下载地址，也支持 <span class="mono">{url}</span> 占位符；仅允许 <span class="mono">https://</span>（本机调试允许 http://127.0.0.1 或 localhost）。加速源只负责传输字节，下载完成后仍用 GitHub 官方摘要校验，不一致会立即丢弃并回退官方源。</div>
+              <div class="field-tip">最多可填写 3 个，按从上到下顺序依次尝试，失败自动回退下一个，最后回退 GitHub 官方直连。前缀方式：加速源地址 + 原始 GitHub 下载地址，也支持 <span class="mono">{url}</span> 占位符；仅允许 <span class="mono">https://</span>（本机调试允许 http://127.0.0.1 或 localhost）。加速源只负责传输字节，下载完成后仍用 GitHub 官方 SHA256 校验，不一致会立即丢弃并回退下一个来源。</div>
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputEngineCustomSource2">备用加速源 1（可选）</label>
+              </div>
+              <input class="input input-wide mono" id="inputEngineCustomSource2" type="text" placeholder="留空表示不使用；主源失败后依次尝试" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label class="field-label" for="inputEngineCustomSource3">备用加速源 2（可选）</label>
+              </div>
+              <input class="input input-wide mono" id="inputEngineCustomSource3" type="text" placeholder="留空表示不使用；最多 3 个自定义加速源" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <div class="field-row net-btn-row">
+                <button class="btn btn-mini" id="btnEngineSourceTest" type="button">测速并优选</button>
+              </div>
+              <div class="field-tip">测试官方直连与当前填写的自定义加速源（不保存也能测），显示延迟与下载速度；测速成功的加速源会按速度从快到慢自动调整顺序，失败项排在最后。测速失败不会修改已保存设置，也不影响官方直连兜底。</div>
+              <div class="hf-net-result eng-source-result" id="engineSourceTestResult" hidden></div>
             </div>
             <div class="field">
               <div class="field-head">
@@ -855,7 +874,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.8.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v3.9.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>

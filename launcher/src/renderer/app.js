@@ -248,6 +248,10 @@
     inputHfProxy: $('inputHfProxy'),
     selectEngineSource: $('selectEngineSource'),
     inputEngineCustomSource: $('inputEngineCustomSource'),
+    inputEngineCustomSource2: $('inputEngineCustomSource2'),
+    inputEngineCustomSource3: $('inputEngineCustomSource3'),
+    btnEngineSourceTest: $('btnEngineSourceTest'),
+    engineSourceTestResult: $('engineSourceTestResult'),
     inputHfToken: $('inputHfToken'),
     btnHfNetSave: $('btnHfNetSave'),
     btnHfNetTest: $('btnHfNetTest'),
@@ -5856,25 +5860,156 @@
     }
   }
 
+  function engineSourcesFromSettings(s) {
+    const obj = s || {};
+    const list = Array.isArray(obj.engineCustomSources) ? obj.engineCustomSources.map((x) => String(x || '').trim()).filter(Boolean) : [];
+    if (list.length) return list.slice(0, 3);
+    return obj.engineCustomSource ? [String(obj.engineCustomSource).trim()].filter(Boolean) : [];
+  }
+
+  function engineSourceInputEls() {
+    return [els.inputEngineCustomSource, els.inputEngineCustomSource2, els.inputEngineCustomSource3].filter(Boolean);
+  }
+
+  function collectEngineSourcesFromForm() {
+    const out = [];
+    for (const el of engineSourceInputEls()) {
+      const v = String(el.value || '').trim();
+      if (v && !out.includes(v)) out.push(v);
+      if (out.length >= 3) break;
+    }
+    return out;
+  }
+
+  function setEngineSourceInputs(list, skipFocused = false) {
+    const arr = Array.isArray(list) ? list : [];
+    engineSourceInputEls().forEach((el, i) => {
+      if (skipFocused && document.activeElement === el) return;
+      el.value = arr[i] || '';
+    });
+  }
+
   function syncHfSettingsForm() {
     const s = (info && info.settings) || {};
     if (els.selectHfRoute) els.selectHfRoute.value = s.hfRoute || 'auto';
     if (els.inputHfMirror) els.inputHfMirror.value = s.hfCustomMirror || '';
     if (els.inputHfProxy) els.inputHfProxy.value = s.netProxy || s.hfProxy || '';
     if (els.selectEngineSource) els.selectEngineSource.value = s.engineDownloadSource || 'official';
-    if (els.inputEngineCustomSource) els.inputEngineCustomSource.value = s.engineCustomSource || '';
+    setEngineSourceInputs(engineSourcesFromSettings(s));
     if (els.inputHfToken) els.inputHfToken.value = s.hfToken || '';
+  }
+
+  function renderEngineSourceTestResult(box, r) {
+    if (!box) return;
+    box.hidden = false;
+    box.dataset.auto = '0';
+    box.textContent = '';
+    for (const item of (r && r.results) || []) {
+      const row = document.createElement('div');
+      row.className = 'net-result-row ' + (item.ok ? 'is-ok' : 'is-fail');
+      const name = document.createElement('b');
+      name.textContent = item.label || '下载源';
+      const st = document.createElement('span');
+      st.textContent = item.ok
+        ? `✓ 延迟 ${item.latencyMs || 0} ms · ${fmtEngSpeed(item.speedBps || 0)}（${fmtBytes(item.bytes || 0)}）`
+        : `✕ ${item.error || '不可达'}（${item.latencyMs || 0} ms）`;
+      row.append(name, st);
+      box.append(row);
+    }
+    const tip = document.createElement('div');
+    tip.className = 'net-result-tip';
+    const rec = r && r.recommended;
+    if (rec && rec.label) {
+      const orderNote = r.order && r.order.length ? (r.orderChanged ? '；自定义加速源已按速度从快到慢重新排序' : '；自定义加速源顺序保持不变') : '';
+      tip.textContent = `推荐：${rec.label}${rec.speedBps ? '（' + fmtEngSpeed(rec.speedBps) + '）' : ''}${orderNote}`;
+    } else {
+      tip.textContent = '所有下载源测速均未成功；已保存设置不受影响，下载时仍会按原顺序尝试并回退 GitHub 官方直连。';
+    }
+    if (r && Number(r.invalidCount) > 0) {
+      tip.textContent += `（已跳过 ${r.invalidCount} 个无效或重复的加速源地址）`;
+    }
+    box.append(tip);
+  }
+
+  async function runEngineSourceTest() {
+    if (!api.engine || typeof api.engine.testSources !== 'function') {
+      toast('当前客户端不支持下载源测速', true);
+      return null;
+    }
+    const btn = els.btnEngineSourceTest;
+    const box = els.engineSourceTestResult;
+    const sources = collectEngineSourcesFromForm();
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '测速中…';
+    }
+    if (box) {
+      box.hidden = false;
+      box.dataset.auto = '0';
+      box.textContent = sources.length
+        ? `正在测速官方直连与 ${sources.length} 个自定义加速源（每项最多约 6 秒）…`
+        : '正在测速官方直连（最多约 6 秒）…';
+    }
+    try {
+      const r = await api.engine.testSources({ customSources: sources });
+      if (!r || r.ok === false || !Array.isArray(r.results)) {
+        const msg = (r && r.message) || '测速失败';
+        if (box) {
+          box.textContent = '';
+          const p = document.createElement('div');
+          p.className = 'net-result-err';
+          p.textContent = `测速失败：${msg}（已保存设置不受影响）`;
+          box.append(p);
+        }
+        toast(`下载源测速失败：${msg}`, true);
+        return r;
+      }
+      renderEngineSourceTestResult(box, r);
+      const order = Array.isArray(r.order) ? r.order.filter(Boolean).slice(0, 3) : [];
+      let applied = false;
+      if (order.length && order.join('|') !== sources.join('|')) {
+        setEngineSourceInputs(order);
+        const saveR = await api.updateSettings({ engineCustomSources: order, engineCustomSource: order[0] || '' });
+        if (saveR && saveR.ok) {
+          if (saveR.info) applyInfo(saveR.info);
+          applied = true;
+        } else {
+          toast(`测速排序未能保存：${(saveR && saveR.message) || '设置无效'}（可点击「保存网络设置」重试）`, true);
+        }
+      }
+      if (applied) toast('已按测速结果调整自定义加速源顺序并保存（下次下载生效）');
+      else toast('下载源测速完成');
+      return r;
+    } catch (err) {
+      const msg = (err && err.message) || String(err);
+      if (box) {
+        box.textContent = '';
+        const p = document.createElement('div');
+        p.className = 'net-result-err';
+        p.textContent = `测速失败：${msg}（已保存设置不受影响）`;
+        box.append(p);
+      }
+      toast(`下载源测速失败：${msg}`, true);
+      return null;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '测速并优选';
+      }
+    }
   }
 
   async function saveHfSettingsAndTest() {
     const proxyVal = els.inputHfProxy ? els.inputHfProxy.value.trim() : '';
+    const customSources = collectEngineSourcesFromForm();
     const payload = {
       hfRoute: els.selectHfRoute ? els.selectHfRoute.value : 'auto',
       hfCustomMirror: els.inputHfMirror ? els.inputHfMirror.value.trim() : '',
       hfProxy: proxyVal,
       netProxy: proxyVal,
       engineDownloadSource: els.selectEngineSource ? els.selectEngineSource.value : 'official',
-      engineCustomSource: els.inputEngineCustomSource ? els.inputEngineCustomSource.value.trim() : '',
+      engineCustomSource: customSources[0] || '',
+      engineCustomSources: customSources,
       hfToken: els.inputHfToken ? els.inputHfToken.value.trim() : ''
     };
     try {
@@ -7660,7 +7795,7 @@
     if (els.inputHfMirror && document.activeElement !== els.inputHfMirror) els.inputHfMirror.value = s.hfCustomMirror || '';
     if (els.inputHfProxy && document.activeElement !== els.inputHfProxy) els.inputHfProxy.value = s.netProxy || s.hfProxy || '';
     if (els.selectEngineSource && document.activeElement !== els.selectEngineSource) els.selectEngineSource.value = s.engineDownloadSource || 'official';
-    if (els.inputEngineCustomSource && document.activeElement !== els.inputEngineCustomSource) els.inputEngineCustomSource.value = s.engineCustomSource || '';
+    setEngineSourceInputs(engineSourcesFromSettings(s), true);
     if (els.inputHfToken && document.activeElement !== els.inputHfToken) els.inputHfToken.value = s.hfToken || '';
 
     // llama.exe
@@ -7773,14 +7908,19 @@
     const busy = !!(st && st.busy) || engineActionBusy;
     const prog = engineProgressState || (busy && st && st.progress) || null;
 
-    // 下载源 / 代理摘要（v3.8）
+    // 下载源 / 代理摘要（v3.8 单源 → v3.9 多源）
     if (els.engineNetSummary) {
       const s = (info && info.settings) || {};
-      const customOn = s.engineDownloadSource === 'custom' && !!s.engineCustomSource;
-      const srcText = customOn ? '自定义加速源（失败回退官方）' : 'GitHub 官方直连';
+      const sources = engineSourcesFromSettings(s);
+      const customOn = s.engineDownloadSource === 'custom' && sources.length > 0;
+      const srcText = customOn
+        ? sources.length > 1
+          ? `自定义加速源 ×${sources.length}（依次回退，失败回退官方）`
+          : '自定义加速源（失败回退官方）'
+        : 'GitHub 官方直连';
       const proxyOn = !!String(s.netProxy || s.hfProxy || '').trim();
       els.engineNetSummary.textContent = '下载源：' + srcText + ' · 代理：' + (proxyOn ? '已配置' : '直连');
-      els.engineNetSummary.title = customOn ? ('自定义加速源：' + s.engineCustomSource) : '官方直连（可在「网络与下载」中配置加速源或代理）';
+      els.engineNetSummary.title = customOn ? ('自定义加速源顺序：' + sources.join(' → ')) : '官方直连（可在「网络与下载」中配置加速源或代理）';
     }
 
     // 当前引擎卡
@@ -8699,6 +8839,7 @@
         await saveHfSettingsAndTest();
       });
     }
+    if (els.btnEngineSourceTest) els.btnEngineSourceTest.addEventListener('click', () => runEngineSourceTest());
 
     // 仓库弹窗
     if (els.btnRepoCloseX) els.btnRepoCloseX.addEventListener('click', closeRepoModal);
