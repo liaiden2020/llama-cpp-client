@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v3.9.0`（本地验收通过，待发布；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v4.0.0`（已发布；白瓷书桌 Porcelain Desk 全站 UI 重构，Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -27,12 +27,15 @@ launcher/
 │  ├─ skills/
 │  │  └─ catalog.js          30 个内置精选技能（中文蒸馏聊天指令、来源/许可/建议/图标）与 6 个技能分类
 │  ├─ renderer/
-│  │  ├─ index.html          标题栏、可折叠侧栏、对话 / 智能体 / 模型三工作区、设置（含引擎更新中心与关于）、抽屉与弹窗
-│  │  ├─ style.css           石墨 / 冷雾白 / 青瓷 / 月白主题与各组件样式
-│  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型、运行参数、设置、引擎更新中心、客户端更新提示与关于
+│  │  ├─ index.html          白瓷书桌外壳：标题栏、四入口顶栏（对话 / 智能体 / 模型 / 设置）、三工作区、设置 7 节、全局搜索、抽屉与弹窗
+│  │  ├─ porcelain.css       v4.0.0 白瓷书桌主样式（白瓷底 + 纸面卡片 + 青瓷深绿主按钮 + 中性墨色文字）
+│  │  ├─ tokens.css          设计 token（颜色 / 字体 / 圆角 / 阴影 / 间距）
+│  │  ├─ icons.svg           内置 SVG 图标精灵
+│  │  ├─ style.css           历史主题兼容层与弹窗 / 抽屉 / 设置组件样式（白瓷变量覆盖）
+│  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型书架、运行参数、设置、引擎更新中心、全局搜索与关于
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
-│  │  ├─ agent-core.js       纯函数：内置智能体、分类、覆盖合并、附件上下文、导出
-│  │  └─ prompt-studio.js    纯函数：6 领域提示词工坊的领域识别、3×5 提问、合成模板
+│  │  ├─ agent-core.js       纯函数：12 个内置智能体（4 分类）、覆盖合并、附件上下文、导出
+│  │  └─ prompt-studio.js    已停用保留兼容：旧提示词工坊纯函数，界面不加载入口
 │  └─ assets/                应用图标各尺寸 PNG / ICO
 ├─ scripts/
 │  ├─ build.js               一键打包：同步 vendor → electron-builder --dir → NSIS → SHA256
@@ -126,7 +129,8 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **AI 优化提示词**：离线五段式（角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式）与在线润色共用预览态；「采用此版本」只回填不自动保存；每次异步请求递增 `seq`，并结合弹窗生命周期丢弃迟到响应。
-- **提示词工坊**：`prompt-studio.js` 纯函数识别 6 个领域并生成恰好 3 组 × 5 选项；画面 / 视频类输出中文分镜描述、60-30-10 配色、英文 Prompt 与负面词；笑话类输出受众 / 三段反转 / 禁忌清单，并可由用户点击「让模型生成」调用本地模型输出正文。
+- **v4.0.0 白瓷书桌**：`porcelain.css` + `tokens.css` 落地全站浅色视觉；顶栏四入口（对话 / 智能体 / 模型 / 设置），独立「引擎」页并入「设置 → 引擎更新」，去掉右上角风格切换器、生图 / 剧本 / 分镜 / 提示词工坊与项目记忆；`Ctrl K` 全局搜索覆盖会话 / 智能体 / 模型；设置 7 节（服务与目录 / 推理参数 / 通用 / 下载与网络 / 运行日志 / 引擎更新 / 关于）；1440×900 / 1280×800 / 1180×720 三档响应式。
+- **历史遗留**：`prompt-studio.js` 仅保留纯函数与历史单测，界面不再提供入口。
 - **v3.5 思考自动保护**：`chat-core.js` 新增 `detectDegenerateReasoning`（连续同字符 ≥60 / 最近 160+ 字符 ≤3 种 / 2–8 字符循环 ≥24 次；去空白后 ≥100 字符才判定）、`shouldAutoRecoverTurn`、`recoveryNoteText`；`app.js` 的 `runCompletion` 最多尝试 2 次，第 2 次移除原思考字段并优先发 `enable_thinking:false`（不支持再 `low`/auto），重置正文/思考/usage/finishReason/统计/计时器，展示「思考 已自动关闭」与 `.msg-recovery-note`；`stopGeneration` 先置 `msg.stopped=true` 再 `reader.cancel()` + `controller.abort()`，避免取消与 `AbortError` 竞态。
 - **v3.5 聊天技能库**：`catalog.js` + `skill-pack.js` + `skill-store.js` + IPC `skills:list/importUrl/importText/remove`；`#skillModal` 提供分类筛选、查看指令/来源、URL 或粘贴导入、二次确认移除；聊天菜单按 `AgentCore.SKILL_CATEGORIES` 分组（通用助手置顶 + 6 个类目，共 43 项）。所有技能只作为提示词注入，不执行外部脚本；导入写入 `userData/skills.json`。
 - **v3.6 学习与创作技能**：新增 `study` 分类与 8 个权威开源技能（学习教练、批判性思维与证据评估、文献综述与论文精读、文章成稿打磨、中文写作润色、商业文案写作、剧本结构诊断、剧本对白打磨），内置技能 30 个、skill 徽标 30。
@@ -163,7 +167,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | 脚本 | 类型 | 说明 |
 | --- | --- | --- |
 | `test-unit-formal-v313.js` | 单测 | v3.1.3 正式契约 7 组（启动参数、原子校验、采样合并、工坊、覆盖层、五段模板等） |
-| `test-prompt-studio.js` | 单测 | 提示词工坊领域识别、3×5 提问、合成结构 |
+| `test-prompt-studio.js` | 单测（历史遗留） | `prompt-studio.js` 纯函数（界面入口已移除） |
 | `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
 | `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
@@ -197,8 +201,11 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.0.0 Release 正文](docs/v4.0.0-Release正文.md)
+- [v4.0.0 验收记录](docs/v4.0.0-验收记录.md)（白瓷书桌全站 UI 重构 + 发布验证；已发布）
+- [v4.0 界面截图归档](docs/screenshots/v4.0/) / [白瓷书桌参考实现](docs/porcelain-desk-reference.html)
 - [v3.9.0 Release 正文](docs/v3.9.0-Release正文.md)
-- [v3.9.0 验收记录](docs/v3.9.0-验收记录.md)（下载源优选与引擎更新可靠性补完；本地验收通过，待发布）
+- [v3.9.0 验收记录](docs/v3.9.0-验收记录.md)（下载源优选与引擎更新可靠性补完；已并入 v4.0.0 发布）
 - [v3.8.0 Release 正文](docs/v3.8.0-Release正文.md)
 - [v3.8.0 验收记录](docs/v3.8.0-验收记录.md)（引擎下载韧性与升级可靠性；已发布）
 - [v3.7.0 Release 正文](docs/v3.7.0-Release正文.md)
