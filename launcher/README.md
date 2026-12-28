@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.1.0`（本地构建，待截图核验后推送 GitHub；GitHub 最新已发布为 `v4.0.0`。v4.1.0 聚焦输入体验与生图/生视频提示词技能，Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v4.2.0`（本地构建，暂不推送 GitHub；GitHub 最新已发布为 `v4.0.0`。v4.2.0 为全流程系统测试修复与体验收口，累积包含 v4.1.0 输入体验与生图/生视频提示词技能、v4.0.0 白瓷书桌；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -182,6 +182,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-v35-recovery.js` | 单测 | v3.5 思考退化检测、自动恢复决策与恢复提示文案（8 项） |
 | `test-v35-skills.js` | 单测 | v3.5/v3.6 内置技能目录、字段归一化、SKILL.md 解析/限长/GitHub raw 解析、技能存储导入/去重/持久化/移除/安全拒绝（9 项，含 study=8 与 30 技能；v4.1.0 更新为 8000 字上限并新增 7,290 字渲染层不截断断言） |
 | `test-unit-v36-skill-import.js` | 单测 | 技能导入边界（9 项；v4.1.0 越界正文 10000 字期望截为 8000 字） |
+| `test-e2e-v42-fullflow.js` | Mock E2E | v4.2.0 全流程系统测试（24 项：启动首屏、仅文本附件发送、发送/停止/重新生成、视觉模型边界、右键键盘、伪装 PDF 拒绝、侧栏展开、会话切换无残留、会话/智能体/模型全局搜索定位、工具执行锁会话、弹窗快捷键隔离、自定义智能体 CRUD、技能导入/预览/搜索/移除、Mock HF 寻模、本地模型页、设置 7 分区与校验、响应式、内置工具拒附件、异常边界；自带 Mock llama/HF，支持 `--out` / `--shots`） |
 | `test-e2e-v41-input.js` | Mock E2E | v4.1.0 输入体验专项（12 项：拖入图片 / 混合文件 / 坏图拒绝、模型页不误投放、Ctrl+V 文本与图片、右键菜单状态与关闭、右键粘贴文本/图片、带粘贴图片发送、6 附件上限、右键复制/剪切/全选；隔离 userData + 随机 Mock 端口；支持 `--out` / `--shots`） |
 | `test-e2e-v362-chat-image-boundary.js` | Mock E2E | 聊天图片边界回归（6 项；v4.1.0 复验通过） |
 | `install-v41-skills.js` | 安装脚本 | 通过真实 `createSkillStore({ userDataDir }).installFromUrl()` 安装 `image-prompt` 与 `seedance-prompt-zh` 到真实技能库（默认 `%APPDATA%\Llama 启动台`，先备份 `skills.json`；支持 `--user-data=`） |
@@ -206,6 +207,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.2.0 Release 正文](docs/v4.2.0-Release正文.md)
+- [v4.2.0 验收记录](docs/v4.2.0-验收记录.md)（全流程系统测试 24/24 + 10 类缺陷与设置页视觉修复 + 本地构建安装验证；暂不推送 GitHub）
 - [v4.1.0 Release 正文](docs/v4.1.0-Release正文.md)
 - [v4.1.0 验收记录](docs/v4.1.0-验收记录.md)（输入体验 + 生图/生视频技能 + 本地构建安装验证；待截图核验后发布）
 - [v4.0.0 Release 正文](docs/v4.0.0-Release正文.md)

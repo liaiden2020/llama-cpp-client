@@ -698,11 +698,13 @@
    * 参考文件在前、用户问题在后；用四反引号围栏包住正文，避免正文里的三反引号破坏结构。
    */
   function buildAttachmentContext(text, attachments) {
-    const question = String(text == null ? '' : text);
+    const rawQuestion = String(text == null ? '' : text);
     const list = Array.isArray(attachments)
       ? attachments.filter((a) => a && typeof a.content === 'string' && a.content.length > 0)
       : [];
-    if (!list.length) return question;
+    if (!list.length) return rawQuestion;
+    // 仅附附件、不输入文字也可以直接发送：补一个明确的默认问题，避免模型收到空的「用户的问题」。
+    const question = rawQuestion.trim() ? rawQuestion : '请阅读以上附件，总结要点并给出清晰、完整的回答。';
     const blocks = list.map((a, i) => {
       const name = a.name || `附件 ${i + 1}`;
       const body = a.content.replace(/\r\n/g, '\n');

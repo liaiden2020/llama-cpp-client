@@ -38,10 +38,10 @@ test('iconSvg 输出带尺寸的 svg，未知 key 回退到 spark', () => {
   assert.ok(fallback.includes(AgentCore.AGENT_ICONS.spark));
 });
 
-test('内置智能体：13 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
+test('内置智能体：12 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
   const list = AgentCore.BUILTIN_AGENTS;
-  assert.equal(list.length, 13);
-  assert.equal(new Set(list.map((a) => a.id)).size, 13);
+  assert.equal(list.length, 12);
+  assert.equal(new Set(list.map((a) => a.id)).size, 12);
   assert.deepEqual(AgentCore.CUSTOM_CATEGORY_KEYS, ['ops', 'office', 'dev', 'study']);
   for (const key of AgentCore.CUSTOM_CATEGORY_KEYS) {
     const inCat = list.filter((a) => a.category === key);
@@ -265,16 +265,19 @@ test('buildConversationMarkdown：用户消息的附件名写入导出', () => {
 
 console.log(`\n${passed} passed${process.exitCode ? ' (with failures)' : ''}`);
 
-test('prompt-studio 内置智能体：位于 ops 类目，工具声明合法，温度数值', () => {
-  const a = AgentCore.BUILTIN_AGENTS.find((x) => x.id === 'prompt-studio');
-  assert.ok(a && a.name === '提示词工坊');
-  assert.equal(a.category, 'ops');
-  assert.deepEqual(a.tools, ['prompt-studio']);
-  assert.equal(a.icon, 'wand');
-  assert.equal(typeof a.temperature, 'number');
-  assert.ok(AgentCore.TOOL_IDS.includes('prompt-studio'));
-  assert.ok(AgentCore.BUILTIN_AGENTS.findIndex((x) => x.id === 'prompt-studio') > AgentCore.BUILTIN_AGENTS.findIndex((x) => x.id === 'model-scout'));
+test('buildAttachmentContext：仅附件未输入问题时补默认提问，不生成空问题', () => {
+  const out = AgentCore.buildAttachmentContext('   ', [{ name: '备注.txt', content: '正文内容' }]);
+  assert.ok(out.includes('【附件 1：备注.txt】'));
+  assert.ok(out.includes('用户的问题：'));
+  assert.ok(out.includes('请阅读以上附件，总结要点并给出清晰、完整的回答。'));
+  assert.ok(!out.endsWith('用户的问题：\n'));
+});
+
+test('内置智能体：通用助手居首，旧「提示词工坊」不再作为内置智能体/工具存在', () => {
   assert.equal(AgentCore.BUILTIN_AGENTS[0].id, 'general');
+  assert.equal(AgentCore.BUILTIN_AGENTS.find((x) => x.id === 'prompt-studio'), undefined);
+  assert.ok(!AgentCore.TOOL_IDS.includes('prompt-studio'));
+  assert.deepEqual(AgentCore.TOOL_IDS, ['model-doctor', 'hf-search']);
 });
 
 test('resolveChatConfig 采样合并优先级：智能体非空覆盖全局，全局覆盖默认', () => {
@@ -293,7 +296,7 @@ test('内置智能体覆盖层：applyAgentOverrides 锁定 id/tools/category/bu
   const customs = [{ id: 'u_abc123', name: '我的自定义', builtin: false, category: 'dev', tools: [] }];
   const ov = { 'model-doctor': { prompt: '我的定制体检提示词', temperature: 0.5, category: 'dev', tools: ['evil'], id: 'hacked' } };
   const merged = AgentCore.applyAgentOverrides(AgentCore.BUILTIN_AGENTS, customs, ov);
-  assert.equal(merged.length, 14);
+  assert.equal(merged.length, 13);
   const doc = merged.find((a) => a.id === 'model-doctor');
   assert.equal(doc.prompt, '我的定制体检提示词'); assert.equal(doc.temperature, 0.5);
   assert.equal(doc.category, 'ops'); assert.deepEqual(doc.tools, ['model-doctor']); assert.equal(doc.builtin, true);

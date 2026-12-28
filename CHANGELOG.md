@@ -3,6 +3,35 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.2.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+
+**全流程系统测试与体验收口：修复 10 类真实缺陷与设置页导航样式串扰；仅文本附件可发送、附件扩展名白名单、右键菜单键盘操作、侧栏收起后展开入口、会话切换清草稿、全局搜索清除筛选并纳入技能、工具执行锁会话、浮层快捷键隔离、非法端口回填、内置工具入口拦截附件**
+
+### 修复与优化
+
+- **仅文本附件无法发送（P1）**：`updateComposer` 的发送条件由只看图片扩展为 `hasAttachments`，Enter 与 `#btnSend` 支持 `text.trim() || pendingAttachments.length > 0`；`sendMessage` 标题兜底为 `文件：<name>`；`agent-core.js` 的 `buildAttachmentContext` 在仅有文本附件且问题为空时补默认提问「请阅读以上附件，总结要点并给出清晰、完整的回答。」。
+- **附件扩展名未校验（P1）**：`main.js` `readAttachmentFile` 在魔数图片兼容分支后新增 `ATTACH_EXTS` 白名单，拒绝伪装成 ASCII 的 `.pdf` 等；NUL 检查改为整段 `buf.includes(0)`，错误文案说明仅支持图片或纯文本/代码文件。
+- **右键菜单键盘不可用（P2）**：打开菜单后聚焦首个可用 `.ctx-item`；capture keydown 增加 ArrowUp / ArrowDown / Home / End 循环导航，Escape / Tab 关闭并回焦 `#input`。
+- **侧栏收起后无展开入口（P1）**：顶栏新增 `#btnSidebarExpand` 与 `.b-sidebar-expand` 样式，收起时显示；`setSidebarCollapsed` 同步 aria、`inert`、`aria-hidden` 与焦点迁移。
+- **会话切换附件/草稿残留（P1）**：新增 `resetComposerForConvSwitch()`，在 `selectConversation`、`deleteConversation`（当前会话）、`startNewChat`、`clearActiveChat` 调用；`startWithAgent` 清空输入框。
+- **全局搜索在已有筛选时激活失效（P1）**：`activateSearchResult` 分别清空会话搜索、智能体搜索/分类筛选与 storage、模型关键词筛选后再切换视图并定位高亮；结果列表增加 mouseover 同步选中项。
+- **全局搜索纳入已安装技能（P1）**：`renderSearchPalette` 拆出智能体与技能两组（`kind: 'skill'`、组名「技能」、动作「查看技能」）；激活后调用 `openSkillPreview(id)` 打开技能库并滚动高亮对应卡片。
+- **工具执行期间会话守卫不一致（P1）**：`executeToolTurn` 期间的新建/切换/删除/清空/导出/打开智能体弹窗/附件选择、拖入、粘贴统一使用 `if (stream || toolRunning)` 守卫，工具运行中文案「正在执行工具，请稍候…」。
+- **弹窗/浮层下快捷键穿透（P2）**：新增 `isOverlayBlockingShortcuts()` 检测可见 modal、运行参数抽屉、草稿浮层、右键菜单、搜索面板、模型/智能体菜单；浮层打开时拦截全局 `Ctrl+B/N/,/K`；`openSearchPalette` 打开前先关闭其他浮层。
+- **非法端口保存失败未回填（P2）**：`btnPortSave` 失败分支重置 `portDirty=false` 并回填服务端当前端口后再提示。
+- **内置工具附件入口拦截（优化）**：新增 `rejectAttachmentsForToolAgent()`，在 `addAttachmentFiles`、`pickAttachments`、`readDroppedOrPastedFileList`、`pasteClipboardImageAsAttachment` 入口提前拒绝并提示切换对话型智能体，避免先落盘 `chat-images` 产生孤儿文件。
+- **设置页导航样式串扰（视觉修复）**：`porcelain.css` 覆盖旧 `style.css` 的 `#setNavEngine` 布局，修复「引擎更新」导航项图标与文字被拉开的问题。
+- **测试脚本更新**：`test-agent-core.js` 同步内置智能体数量（12）与 `applyAgentOverrides` 断言，新增仅文本附件默认提问用例；新建全流程隔离 E2E `scripts/test-e2e-v42-fullflow.js`（24 项，含 Mock llama/HF、稳定 `waitChatIdle`、内置工具拒附件 TC-FLOW-024）。
+
+### 验证
+
+- **全流程隔离 E2E 24/24 PASS**（`qa-results/v4.2.0/final/results.json`）：v4.1.0 基线 r2 为 10 passed / 13 failed，修复后 `failed=0`、`exceptions=0`、`consoleErrors=0`；覆盖启动、文本附件发送、发送/停止/重新生成、视觉模型边界、右键键盘、PDF 拒绝、侧栏展开、会话切换、会话/智能体/模型全局搜索定位、工具执行锁会话、弹窗快捷键隔离、自定义智能体 CRUD、技能导入/预览/搜索/移除、Mock HF 寻模、本地模型页、设置 7 分区与校验、响应式、内置工具拒附件；截图 14 张。
+- **回归与单测**：v4.1 输入专项 12/12 PASS；图片边界 6/6 PASS；TC-LOAD-007 改口径 3/3 PASS；v3.6.3 加载失败 7/7 PASS；15 个单元脚本全部 exit 0；`test-unit-formal-v313.js` 7/7 PASS。
+- **构建与安装卸载**：`allOk=true`（asarVersion/about 均 4.2.0、修复标记齐全、内置引擎 53 文件 / 81,216,797 字节 / build 13605）；静默安装 exit 0（45,037ms，130 文件 / 458,670,806 字节）；安装版隔离冒烟 PASS（version=4.2.0、packaged=true、about=v4.2.0、portAfter=false、realSettingsUnchanged=true、tempRemoved=true）；静默卸载 exit 0（4,776ms）零残留，真实 `skills.json` 保留 2 个导入技能；历史 4.1.0 安装包保留。
+- **安装包**：`LlamaLauncher-Setup-4.2.0.exe`，`145,357,286` 字节（138.6 MB），SHA256 `63EE21F926CDCC517691946D047706F836CCDD5169A43C83DDB03359F8BD1E07`。
+- 验收记录 `launcher/docs/v4.2.0-验收记录.md`，Release 正文 `launcher/docs/v4.2.0-Release正文.md`。
+- **发布状态**：仅本地构建与提交，**未推送 GitHub**（用户明确暂缓，待其确认无问题后再统一推送 main/tag/Release）。
+
 ## [v4.1.0] — 2026-12-29（本地构建，待用户验收后发布）
 
 **输入体验优化与生图/生视频技能安装：文件管理器拖图入聊天框、系统剪贴板文本/图片 Ctrl+V、聊天输入框右键中文编辑菜单（剪切/复制/粘贴/粘贴图片/全选）；技能导入上限 5000→8000 字并安装 2 个高星权威提示词技能**

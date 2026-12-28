@@ -9,11 +9,11 @@
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新本地构建 v4.1.0：输入体验与生图/生视频技能**（待截图核验后发布）：文件管理器拖图直接进聊天框；系统剪贴板文本/图片 `Ctrl+V`；输入框右键中文菜单（剪切 / 复制 / 粘贴 / 粘贴图片 / 全选）；技能导入上限提升到 8000 字，真实技能库已安装 `image-prompt`（★4,453，任意生图模型通用 4 版提示词）与 `seedance-prompt-zh`（★4,721，Seedance 2.0 中文提示词指南）。本地安装包 `LlamaLauncher-Setup-4.1.0.exe`（138.6 MB，SHA256 `043E62FD…7B048FE`）已通过专项 12/12、回归、打包一致性与安装卸载验证。  
+> **最新本地构建 v4.2.0：全流程系统测试与体验收口**（暂不推送 GitHub，待确认）：完成从启动到退出的全流程隔离系统测试，修复 10 类真实缺陷与 1 项设置页视觉串扰——仅文本附件可直接发送、附件扩展名白名单拒绝伪装 PDF、右键菜单键盘可用、侧栏收起后顶栏提供展开按钮、会话切换不再残留附件/草稿、全局搜索清筛选并纳入已安装技能、工具执行期间锁定会话与附件、弹窗/浮层下快捷键不穿透、非法端口失败回填、内置工具入口拦截附件。本地安装包 `LlamaLauncher-Setup-4.2.0.exe`（138.6 MB，SHA256 `63EE21F9…BD1E07`）已通过全流程 24/24、输入专项 12/12、图片边界 6/6、15 个单测、构建一致性与安装卸载验证。  
 > **GitHub 最新已发布 v4.0.0「白瓷书桌」**：全站界面重构——统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话 / 智能体 / 模型 / 设置 7 节与全部弹窗抽屉重绘、`Ctrl K` 全局搜索、`1440×900 / 1280×800 / 1180×720` 三档适配；去掉生图 / 剧本 / 分镜 / 提示词工坊与独立引擎页。已合并全部 v3.9.0 引擎更新可靠性改动（多自定义加速源、测速优选、真实 HTTP 代理验证、自动回滚故障注入扩展）。安装包 `LlamaLauncher-Setup-4.0.0.exe`（138.6 MB，SHA256 `3583068A…7B9D3207`）。  
 > 安装包下载：[Releases · v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0) · [v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0)（v3.9.0 未单独发布，已并入 v4.0.0）
-> v4.0.0 与 v4.1.0 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
+> v4.0.0 至 v4.2.0 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.2.0：[Release 正文](launcher/docs/v4.2.0-Release正文.md) · [验收记录](launcher/docs/v4.2.0-验收记录.md)（本地构建，暂不推送） ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -60,6 +60,7 @@
 - **手动停止更可靠（v3.5）**：点击停止先锁定「已停止生成」状态并关闭连接，不会被误判为正常完成或触发自动重试，停止后可立即继续对话。
 - **加载/预热分阶段提示（v3.6）**：首次发送若模型未就绪先显示「正在加载模型…」（已等待秒数 + 45–100 秒冷加载估计 + 后台大内存程序提醒），加载后显示「正在预热模型…」（约 3–10 秒 + 说明不改变模型/采样/上下文）；可随时点停止中断等待；性能元信息新增「加载 Xs」「预热 Xs」。
 - 支持添加最多 6 个文本 / 代码附件（单文件 ≤256KB）作为上下文、重新生成、停止生成、导出 Markdown、回到底部按钮。
+- **全流程稳定性与体验收口（v4.2.0）**：仅文本附件可不配文字直接发送并自动补默认提问；`.pdf` 等非白名单扩展名被拒绝；输入框右键菜单支持方向键、Home/End、Enter 与 Esc；侧栏收起后顶栏提供「展开侧栏」按钮；切换/新建/删除会话自动清空未发送附件与草稿；全局搜索会先清除列表筛选并定位目标，同时可搜索已安装技能并打开预览；内置工具执行期间锁定会话与附件；弹窗/抽屉/浮层打开时全局快捷键不穿透；非法端口保存失败后回填当前值；内置工具智能体在入口拒绝附件不再产生孤儿图片。
 - **输入体验（v4.1.0）**：从 Windows 文件管理器把图片 / 文本 / 代码文件直接拖进聊天框，悬停出现白瓷投放遮罩、松手进入附件区并自动聚焦；`Ctrl+V` 粘贴文本沿用原生行为，粘贴图片自动生成 `粘贴图片-<时间戳>.png` 附件且不覆盖已输入文字；输入框右键出现中文菜单 `剪切 / 复制 / 粘贴 / 粘贴图片 / 全选`，粘贴插在右键光标处。仅聊天页可投放，非聊天页与弹窗打开时不会误触发。
 - 中文输入法保护：组合态（`isComposing` / `keyCode=229`）下 Enter 不误发送、Esc 不误关弹窗。
 - 快捷键：`Ctrl+N` 新对话 · `Ctrl+K` 搜索 · `Ctrl+B` 收起/展开侧栏 · `Ctrl+,` 设置 · `Esc` 关闭弹层。
@@ -132,11 +133,19 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 当前 GitHub 已发布最新版为 [v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)，可下载 **`LlamaLauncher-Setup-4.0.0.exe`**；本轮本地验收的 v4.1.0 安装包为 `launcher/dist/LlamaLauncher-Setup-4.1.0.exe`（校验见下，待截图核验后再推送 GitHub Release）。
+1. 当前 GitHub 已发布最新版为 [v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)，可下载 **`LlamaLauncher-Setup-4.0.0.exe`**；本轮本地验收的 v4.2.0 安装包为 `launcher/dist/LlamaLauncher-Setup-4.2.0.exe`（校验见下，**暂不推送 GitHub**，待用户确认无问题后再发布）。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线寻模 · Hugging Face**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，在底栏「模型与思考强度」入口选择模型与档位，在「底部智能体入口」选择智能体，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
+
+**v4.2.0 本地构建安装包校验（暂不推送）**
+
+- 文件：`launcher/dist/LlamaLauncher-Setup-4.2.0.exe`（本地产物，尚未上传 GitHub）
+- 大小：138.6 MB（`145,357,286` 字节）
+- SHA256：`63EE21F926CDCC517691946D047706F836CCDD5169A43C83DDB03359F8BD1E07`（与 `launcher/dist/SHA256SUMS.txt` 一致）
+- 范围：v4.2.0 全流程系统测试修复（仅文本附件发送、附件扩展名白名单、右键菜单键盘操作、侧栏展开入口、会话切换清草稿、全局搜索清筛选并纳入技能、工具执行锁会话、浮层快捷键隔离、非法端口回填、内置工具拒附件、设置页导航对齐）；包含 v4.1.0 输入体验与生图/生视频提示词技能、v4.0.0 及更早版本全部内容。
+- 验证：全流程隔离 E2E 24/24（基线 10/23）；v4.1 输入专项 12/12；图片边界 6/6；TC-LOAD-007 3/3；v3.6.3 加载失败 7/7；15 个单测脚本 exit 0 + formal unit 7/7；源码与安装版隔离冒烟 PASS；构建一致性 `allOk=true`；全新目录静默安装 exit 0（130 文件 / 458,670,806 字节）；静默卸载 exit 0 且目录/注册表/快捷方式零残留、真实技能库保留 2 个技能；历史 4.1.0 安装包保留。详见 [v4.2.0 验收记录](launcher/docs/v4.2.0-验收记录.md) 与 [Release 正文](launcher/docs/v4.2.0-Release正文.md)。
 
 **v4.1.0 本地构建安装包校验（待发布）**
 

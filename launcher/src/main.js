@@ -1366,11 +1366,11 @@ function readAttachmentFile(filePath) {
     };
   }
 
-  if (stat.size > ATTACH_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
+  if (stat.size > IMAGE_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
   const buf = fs.readFileSync(filePath);
+  // 兼容「内容其实是图片、只是扩展名写错」的文件：按魔数识别为图片。
   const sniffedImage = sniffImageMime(buf);
   if (sniffedImage) {
-    if (stat.size > IMAGE_MAX_BYTES) throw new Error(`图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限`);
     const saved = persistChatImage(buf, sniffedImage);
     return {
       kind: 'image',
@@ -1381,8 +1381,12 @@ function readAttachmentFile(filePath) {
       dataUrl: `data:${sniffedImage};base64,${buf.toString('base64')}`
     };
   }
-  const probe = buf.subarray(0, Math.min(buf.length, 4096));
-  if (probe.includes(0)) throw new Error('仅支持纯文本或图片文件');
+  // 非图片附件必须先通过扩展名白名单，避免把伪装成 .pdf 等二进制/未知格式按 UTF-8 文本硬读进来。
+  if (!ATTACH_EXTS.includes(ext)) {
+    throw new Error(`不支持 .${ext || '无扩展名'} 文件，仅支持图片或纯文本/代码文件（txt、md、json、csv、代码等）`);
+  }
+  if (stat.size > ATTACH_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
+  if (buf.includes(0)) throw new Error('仅支持纯文本或图片文件');
   const content = buf.toString('utf8').replace(/^\uFEFF/, '');
   return { kind: 'text', name, size: stat.size, content };
 }

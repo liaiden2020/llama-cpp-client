@@ -18,6 +18,10 @@
 .shell-b .b-brand{display:flex;align-items:center;gap:9px;flex:none;margin-right:6px}
 .shell-b .b-logo{width:30px;height:30px;border-radius:10px;background:var(--ink);color:#f6faf8;display:grid;place-items:center;font-weight:800;font-size:11px;letter-spacing:-.04em}
 .shell-b .b-brand b{font-size:14px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.shell-b .b-sidebar-expand{display:none;width:30px;height:30px;min-height:30px;padding:0;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--muted);flex:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 0 rgba(23,32,30,.03)}
+.shell-b .b-sidebar-expand:hover{color:var(--ink);border-color:var(--line2);background:#fff}
+.shell-b .b-sidebar-expand:focus-visible{outline:2px solid var(--jade);outline-offset:2px}
+body[data-sidebar="collapsed"] .b-sidebar-expand{display:inline-grid;place-items:center}
 .shell-b .b-topnav{display:flex;align-items:center;gap:2px;height:100%}
 .shell-b .b-nav{height:34px;padding:0 13px;border-radius:999px;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .shell-b .b-nav:hover{background:var(--surface2);color:var(--ink)}
@@ -1737,6 +1741,8 @@ body[data-sidebar="collapsed"] .b-library { width: 0; padding-left: 0; padding-r
   flex: none;
 }
 .shell-b .b-setwrap .b-setnav .set-nav-item svg { color: var(--dim); flex: none; }
+/* 覆盖旧深色版 #setNavEngine 的 space-between，避免白瓷设置页里「引擎更新」图标与文字被拉开 */
+.shell-b .b-setwrap .b-setnav #setNavEngine { justify-content: flex-start; }
 .shell-b .b-setwrap .b-setnav .set-nav-item:hover { background: var(--surface); color: var(--ink); }
 .shell-b .b-setwrap .b-setnav .set-nav-item.is-active {
   background: var(--jade-soft);
