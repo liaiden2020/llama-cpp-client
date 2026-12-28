@@ -577,7 +577,7 @@
                   <svg class="ic sm" aria-hidden="true"><use href="#i-info"></use></svg><span>关于</span>
                 </button>
                 <div class="set-nav-foot">
-                  <span class="set-nav-ver mono" id="aboutVersion">v4.0.0</span>
+                  <span class="set-nav-ver mono" id="aboutVersion">v4.1.0</span>
                   <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
                 </div>
               </nav>
@@ -793,7 +793,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.0.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.1.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
@@ -1334,6 +1334,21 @@
       </footer>
     </aside>
 
+    <!-- v4.1：聊天页拖拽文件投放遮罩 + 输入框右键编辑菜单 -->
+    <div class="chat-drop-overlay" id="chatDropOverlay" hidden aria-hidden="true">
+      <div class="chat-drop-card">
+        <div class="chat-drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4" />
+            <path d="M7.5 8.5 12 4l4.5 4.5" />
+            <path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15" />
+          </svg>
+        </div>
+        <strong>松开鼠标，添加到当前对话</strong>
+        <span>支持图片（PNG / JPG / WebP / GIF / BMP）与文本、代码文件</span>
+      </div>
+    </div>
+    <div class="input-ctx-menu" id="inputCtxMenu" role="menu" aria-label="输入框编辑菜单" hidden></div>
 
     <script src="chat-core.js"></script>
     <script src="agent-core.js"></script>

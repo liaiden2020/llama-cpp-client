@@ -10,7 +10,8 @@ const {
   parseFrontmatter,
   parseSkillMarkdown,
   resolveSkillRawUrl,
-  normalizeSkill
+  normalizeSkill,
+  MAX_PROMPT_CHARS
 } = require('../src/shared/skill-pack');
 const { createSkillStore } = require('../src/main/skill-store');
 
@@ -84,6 +85,12 @@ test('normalizeSkillAgents：接受内置技能，过滤非法 id 并补齐字�
   ]);
   assert.equal(bad.length, 1);
   assert.equal(bad[0].category, 'visual');
+  const longPrompt = '长'.repeat(7290);
+  const longSkill = AgentCore.normalizeSkillAgents([
+    { id: 'sk_u_long_1', name: '长技能', prompt: longPrompt, category: 'visual', imported: true }
+  ]);
+  assert.equal(longSkill.length, 1);
+  assert.equal(longSkill[0].prompt.length, 7290, '渲染层不得把 6000–8000 字技能截断');
 });
 
 test('parseFrontmatter / parseSkillMarkdown：解析标准 SKILL.md 并限长', () => {
@@ -103,11 +110,13 @@ test('parseFrontmatter / parseSkillMarkdown：解析标准 SKILL.md 并限长', 
   assert.equal(noName.ok, false);
 });
 
-test('parseSkillMarkdown：超长正文截断到 5000 字并保留截断提示', () => {
-  const res = parseSkillMarkdown(`---\nname: long-skill\ndescription: 长文\n---\n${'步骤'.repeat(4000)}`, { category: 'study' });
+test('parseSkillMarkdown：超长正文截断到 MAX_PROMPT_CHARS 并保留截断提示', () => {
+  assert.equal(MAX_PROMPT_CHARS, 8000);
+  const res = parseSkillMarkdown(`---\nname: long-skill\ndescription: 长文\n---\n${'步骤'.repeat(5000)}`, { category: 'study' });
   assert.equal(res.ok, true);
-  assert(res.skill.prompt.length < 5100);
+  assert(res.skill.prompt.length < MAX_PROMPT_CHARS + 200);
   assert(res.skill.prompt.includes('已截断'));
+  assert.equal(res.skill.prompt.slice(0, MAX_PROMPT_CHARS).length, MAX_PROMPT_CHARS);
 });
 
 test('resolveSkillRawUrl：GitHub blob / tree / raw 与非法协议', () => {

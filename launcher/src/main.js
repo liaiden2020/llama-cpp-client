@@ -1387,6 +1387,118 @@ function readAttachmentFile(filePath) {
   return { kind: 'text', name, size: stat.size, content };
 }
 
+function clipboardImageStamp() {
+  const d = new Date();
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`;
+}
+
+function importImageBuffer(buf, rawName) {
+  if (!buf || !buf.length) throw new Error('图片内容为空');
+  if (buf.length > IMAGE_MAX_BYTES) throw new Error(`图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限`);
+  const mime = sniffImageMime(buf);
+  if (!mime) throw new Error('图片格式无效或不受支持（仅支持 PNG / JPG / WebP / GIF / BMP）');
+  const saved = persistChatImage(buf, mime);
+  const ext = IMAGE_EXT_FOR_MIME[mime] || 'png';
+  const baseName = String(rawName || '').trim() || `粘贴图片-${clipboardImageStamp()}.${ext}`;
+  return {
+    kind: 'image',
+    imageId: saved.id,
+    name: baseName,
+    size: buf.length,
+    mime,
+    dataUrl: `data:${mime};base64,${buf.toString('base64')}`
+  };
+}
+
+// Electron 45 的 clipboard 使用异步 Web 风格 API（has/read/readText），这里兼容探测与读取图片
+async function clipboardHasImageData() {
+  if (clipboard && typeof clipboard.has === 'function') {
+    for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp']) {
+      try {
+        if (await clipboard.has(mime)) return true;
+      } catch {}
+    }
+    return false;
+  }
+  if (clipboard && typeof clipboard.readImage === 'function') {
+    try {
+      return !clipboard.readImage().isEmpty();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+async function readClipboardImageAttachment() {
+  let buf = null;
+  if (clipboard && typeof clipboard.read === 'function') {
+    let items = [];
+    try {
+      items = await clipboard.read();
+    } catch {}
+    for (const item of items || []) {
+      const types = Array.isArray(item.types) ? item.types.filter((t) => /^image\//i.test(t)) : [];
+      types.sort((a, b) => (b === 'image/png' ? 1 : 0) - (a === 'image/png' ? 1 : 0));
+      for (const t of types) {
+        try {
+          const blob = await item.getType(t);
+          if (!blob) continue;
+          const candidate = Buffer.from(await blob.arrayBuffer());
+          if (candidate.length && sniffImageMime(candidate)) {
+            buf = candidate;
+            break;
+          }
+        } catch {}
+      }
+      if (buf) break;
+    }
+  }
+  if (!buf && clipboard && typeof clipboard.readImage === 'function') {
+    try {
+      const img = clipboard.readImage();
+      if (img && !img.isEmpty()) buf = img.toPNG();
+    } catch {}
+  }
+  if (!buf || !buf.length) return { ok: false, empty: true, error: '剪贴板里没有可粘贴的图片' };
+  const mime = sniffImageMime(buf);
+  if (!mime) return { ok: false, empty: true, error: '剪贴板里没有可粘贴的图片' };
+  const ext = IMAGE_EXT_FOR_MIME[mime] || 'png';
+  const file = importImageBuffer(buf, `粘贴图片-${clipboardImageStamp()}.${ext}`);
+  pushLog(`已从剪贴板读取图片附件：${file.name}`, 'sys');
+  return { ok: true, file };
+}
+
+function readAttachmentPaths(inputPaths) {
+  const paths = (Array.isArray(inputPaths) ? inputPaths : [])
+    .map((p) => (typeof p === 'string' ? p.trim() : ''))
+    .filter(Boolean);
+  if (!paths.length) return { canceled: true, files: [] };
+  const files = [];
+  const errors = [];
+  for (const p of paths.slice(0, ATTACH_MAX_FILES)) {
+    try {
+      files.push(readAttachmentFile(p));
+    } catch (err) {
+      errors.push(`${path.basename(p)}：${(err && err.message) || err}`);
+    }
+  }
+  if (paths.length > ATTACH_MAX_FILES) {
+    errors.push(`一次最多读取 ${ATTACH_MAX_FILES} 个文件，已忽略其余 ${paths.length - ATTACH_MAX_FILES} 个`);
+  }
+  if (!files.length && errors.length) {
+    return { canceled: false, files: [], errors, error: errors[0] };
+  }
+  if (files.length) {
+    const imageCount = files.filter((f) => f.kind === 'image').length;
+    const textCount = files.length - imageCount;
+    const detail = imageCount && textCount ? `（图片 ${imageCount}、文本 ${textCount}）` : imageCount ? '（图片）' : '';
+    pushLog(`已读取 ${files.length} 个附件${detail}：${files.map((f) => f.name).join('、')}`, 'sys');
+  }
+  return { canceled: false, files, errors };
+}
+
 function loadChatImage(imageId) {
   const id = String(imageId || '');
   if (!/^img_[a-z0-9_]{6,48}$/i.test(id)) return { ok: false, error: '无效的图片标识' };
@@ -1428,8 +1540,10 @@ ipcMain.handle('skills:importText', async (_e, payload) => {
   });
 });
 ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
-  ipcMain.handle('app:copyText', (_e, text) => {
-    clipboard.writeText(String(text == null ? '' : text));
+  ipcMain.handle('app:copyText', async (_e, text) => {
+    try {
+      await clipboard.writeText(String(text == null ? '' : text));
+    } catch {}
     return true;
   });
 
@@ -1487,28 +1601,66 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
         if (res.canceled || !res.filePaths.length) return { canceled: true, files: [] };
         paths = res.filePaths;
       }
-      if (!paths.length) return { canceled: true, files: [] };
-      const files = [];
-      const errors = [];
-      for (const p of paths.slice(0, ATTACH_MAX_FILES)) {
-        try {
-          files.push(readAttachmentFile(p));
-        } catch (err) {
-          errors.push(`${path.basename(p)}：${(err && err.message) || err}`);
-        }
-      }
-      if (!files.length && errors.length) {
-        return { canceled: false, files: [], error: errors[0] };
-      }
-      if (files.length) {
-        const imageCount = files.filter((f) => f.kind === 'image').length;
-        const textCount = files.length - imageCount;
-        const detail = imageCount && textCount ? `（图片 ${imageCount}、文本 ${textCount}）` : imageCount ? '（图片）' : '';
-        pushLog(`已读取 ${files.length} 个附件${detail}：${files.map((f) => f.name).join('、')}`, 'sys');
-      }
-      return { canceled: false, files, errors };
+      return readAttachmentPaths(paths);
     } catch (err) {
       return { canceled: false, files: [], error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.1：从聊天框直接拖入的文件路径（由 preload 的 webUtils.getPathForFile 提供真实本地路径）
+  ipcMain.handle('app:readFiles', (_e, paths) => {
+    try {
+      return readAttachmentPaths(paths);
+    } catch (err) {
+      return { canceled: false, files: [], error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.1：剪贴板能力探测（右键菜单置灰状态）
+  ipcMain.handle('app:clipboardInfo', async () => {
+    try {
+      let text = '';
+      try {
+        text = (await clipboard.readText()) || '';
+      } catch {}
+      const hasImage = await clipboardHasImageData();
+      return { hasText: text.length > 0, hasImage };
+    } catch {
+      return { hasText: false, hasImage: false };
+    }
+  });
+
+  ipcMain.handle('app:readClipboardText', async () => {
+    try {
+      return (await clipboard.readText()) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  // v4.1：系统剪贴板里的截图/图片 → 落盘并返回附件对象
+  ipcMain.handle('app:readClipboardImage', async () => {
+    try {
+      return await readClipboardImageAttachment();
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.1：浏览器拖拽 / Ctrl+V 得到的无本地路径图片 File → 字节流落盘
+  ipcMain.handle('app:importImageData', (_e, payload) => {
+    try {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      const b64 = typeof p.dataBase64 === 'string' ? p.dataBase64.replace(/^data:[^;]+;base64,/i, '') : '';
+      if (!b64) return { ok: false, error: '图片内容为空' };
+      if (b64.length > Math.ceil((IMAGE_MAX_BYTES * 4) / 3) + 16) return { ok: false, error: `图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限` };
+      const buf = Buffer.from(b64, 'base64');
+      const ext = path.extname(String(p.name || '')).slice(1).toLowerCase();
+      const fallbackName = `粘贴图片-${clipboardImageStamp()}.${IMAGE_EXTS.includes(ext) ? ext : 'png'}`;
+      const file = importImageBuffer(buf, String(p.name || '').trim() || fallbackName);
+      return { ok: true, file };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
     }
   });
 

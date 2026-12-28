@@ -20,7 +20,7 @@ const ICON_KEYS = [
   'spark', 'code', 'pen', 'translate', 'summary', 'coach', 'book', 'bolt', 'stethoscope', 'compass',
   'grid', 'briefcase', 'check', 'wrench', 'download', 'wand'
 ];
-const MAX_PROMPT_CHARS = 5000;
+const MAX_PROMPT_CHARS = 8000;
 const MAX_IMPORT_BYTES = 200 * 1024;
 const MAX_NAME_CHARS = 24;
 const MAX_DESC_CHARS = 80;

@@ -349,7 +349,7 @@
         },
         version: typeof item.version === 'string' ? item.version : '1.0.0',
         temperature: Number.isFinite(t) && t >= 0 && t <= 2 ? Math.round(t * 100) / 100 : 0.4,
-        prompt: prompt.slice(0, 6000),
+        prompt: prompt.slice(0, 8000),
         suggestions: suggestions.slice(0, 3),
         tools: [],
         builtin: false,

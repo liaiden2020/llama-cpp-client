@@ -1,12 +1,24 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('launcher', {
   info: () => ipcRenderer.invoke('app:info'),
   copyText: (text) => ipcRenderer.invoke('app:copyText', text),
   saveText: (payload) => ipcRenderer.invoke('app:saveText', payload),
   pickFiles: () => ipcRenderer.invoke('app:pickFiles'),
+  readFiles: (paths) => ipcRenderer.invoke('app:readFiles', paths),
+  clipboardInfo: () => ipcRenderer.invoke('app:clipboardInfo'),
+  readClipboardText: () => ipcRenderer.invoke('app:readClipboardText'),
+  readClipboardImage: () => ipcRenderer.invoke('app:readClipboardImage'),
+  importImageData: (payload) => ipcRenderer.invoke('app:importImageData', payload),
+  getPathForFile: (file) => {
+    try {
+      return file ? webUtils.getPathForFile(file) || '' : '';
+    } catch {
+      return '';
+    }
+  },
   loadImage: (imageId) => ipcRenderer.invoke('app:loadImage', imageId),
   start: () => ipcRenderer.invoke('llama:start'),
   stop: () => ipcRenderer.invoke('llama:stop'),

@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.0.0`（已发布；白瓷书桌 Porcelain Desk 全站 UI 重构，Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v4.1.0`（本地构建，待截图核验后推送 GitHub；GitHub 最新已发布为 `v4.0.0`。v4.1.0 聚焦输入体验与生图/生视频提示词技能，Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
 
 ---
 
@@ -129,6 +129,7 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **AI 优化提示词**：离线五段式（角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式）与在线润色共用预览态；「采用此版本」只回填不自动保存；每次异步请求递增 `seq`，并结合弹窗生命周期丢弃迟到响应。
+- **v4.1.0 输入体验与技能**：`app.js` 新增 `bindInputExperience()`（capture 阶段处理聊天页文件拖拽、`paste` 图片、`#inputCtxMenu` 右键中文菜单 `剪切 / 复制 / 粘贴 / 粘贴图片 / 全选`；`#chatDropOverlay` 为投放遮罩）；`preload.js` 引入 `webUtils` 并暴露 `readFiles` / `clipboardInfo` / `readClipboardText` / `readClipboardImage` / `importImageData` / `getPathForFile`；`main.js` 新增 IPC `app:readFiles`、`app:clipboardInfo`、`app:readClipboardText`、`app:readClipboardImage`、`app:importImageData`，`app:copyText` 改为 async，粘贴图片落入 `userData/chat-images`（附件名 `粘贴图片-<时间戳>.png`）。注意 Electron 45 的 `clipboard` 是异步 Web 风格 API（`read()` → `ClipboardItem.getType()` → `Blob.arrayBuffer()`），没有旧 `readImage/writeImage`。技能导入正文上限 `MAX_PROMPT_CHARS=8000`（`shared/skill-pack.js` 与 `renderer/agent-core.js` 同步），真实技能库已安装 `image-prompt` 与 `seedance-prompt-zh`（共 32 个 = 内置 30 + 导入 2），安装脚本 `scripts/install-v41-skills.js`。
 - **v4.0.0 白瓷书桌**：`porcelain.css` + `tokens.css` 落地全站浅色视觉；顶栏四入口（对话 / 智能体 / 模型 / 设置），独立「引擎」页并入「设置 → 引擎更新」，去掉右上角风格切换器、生图 / 剧本 / 分镜 / 提示词工坊与项目记忆；`Ctrl K` 全局搜索覆盖会话 / 智能体 / 模型；设置 7 节（服务与目录 / 推理参数 / 通用 / 下载与网络 / 运行日志 / 引擎更新 / 关于）；1440×900 / 1280×800 / 1180×720 三档响应式。
 - **历史遗留**：`prompt-studio.js` 仅保留纯函数与历史单测，界面不再提供入口。
 - **v3.5 思考自动保护**：`chat-core.js` 新增 `detectDegenerateReasoning`（连续同字符 ≥60 / 最近 160+ 字符 ≤3 种 / 2–8 字符循环 ≥24 次；去空白后 ≥100 字符才判定）、`shouldAutoRecoverTurn`、`recoveryNoteText`；`app.js` 的 `runCompletion` 最多尝试 2 次，第 2 次移除原思考字段并优先发 `enable_thinking:false`（不支持再 `low`/auto），重置正文/思考/usage/finishReason/统计/计时器，展示「思考 已自动关闭」与 `.msg-recovery-note`；`stopGeneration` 先置 `msg.stopped=true` 再 `reader.cancel()` + `controller.abort()`，避免取消与 `AbortError` 竞态。
@@ -179,7 +180,11 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-e2e-v37-engine-center.js` | Mock E2E | v3.7 引擎更新中心专项（14 项：状态卡/检查更新/下载取消/SHA 拒绝/升级成功/回滚/手动导入/客户端更新与关于/预检拦截；隔离 userData + Mock GitHub API，输出 16 张截图） |
 | `test-real-v37-engine-upgrade.js` | 真实升级/回滚 E2E | v3.7 真机升级/回滚（7 项：内置 b13605 → 真实 GitHub 检查 → 升级 b13721/备份/重启探活 → 真实 Q4_K_M 对话 → 两步确认回滚 b13605 → 隔离清理；支持 `LLAMA_REAL_PRESEED_ZIP` 预置已校验官方缓存） |
 | `test-v35-recovery.js` | 单测 | v3.5 思考退化检测、自动恢复决策与恢复提示文案（8 项） |
-| `test-v35-skills.js` | 单测 | v3.5/v3.6 内置技能目录、字段归一化、SKILL.md 解析/限长/GitHub raw 解析、技能存储导入/去重/持久化/移除/安全拒绝（9 项，含 study=8 与 30 技能） |
+| `test-v35-skills.js` | 单测 | v3.5/v3.6 内置技能目录、字段归一化、SKILL.md 解析/限长/GitHub raw 解析、技能存储导入/去重/持久化/移除/安全拒绝（9 项，含 study=8 与 30 技能；v4.1.0 更新为 8000 字上限并新增 7,290 字渲染层不截断断言） |
+| `test-unit-v36-skill-import.js` | 单测 | 技能导入边界（9 项；v4.1.0 越界正文 10000 字期望截为 8000 字） |
+| `test-e2e-v41-input.js` | Mock E2E | v4.1.0 输入体验专项（12 项：拖入图片 / 混合文件 / 坏图拒绝、模型页不误投放、Ctrl+V 文本与图片、右键菜单状态与关闭、右键粘贴文本/图片、带粘贴图片发送、6 附件上限、右键复制/剪切/全选；隔离 userData + 随机 Mock 端口；支持 `--out` / `--shots`） |
+| `test-e2e-v362-chat-image-boundary.js` | Mock E2E | 聊天图片边界回归（6 项；v4.1.0 复验通过） |
+| `install-v41-skills.js` | 安装脚本 | 通过真实 `createSkillStore({ userDataDir }).installFromUrl()` 安装 `image-prompt` 与 `seedance-prompt-zh` 到真实技能库（默认 `%APPDATA%\Llama 启动台`，先备份 `skills.json`；支持 `--user-data=`） |
 | `test-e2e-v35.js` | Mock E2E | v3.5 专项：思考预算/斜杠退化自动重试、正常不重试、手动停止、技能菜单分组、技能注入、技能库弹窗、URL 导入/移除回退、900×760 窄屏（10 项，隔离 userData + 随机 Mock 端口） |
 | `test-e2e-v36.js` | Mock E2E | v3.6 专项：学习与创作菜单/技能库、线程超物理核心警示与保存拦截、首轮预热一次、未加载模型显式加载→预热→回复、加载等待可停止（7 项，隔离 userData + Mock 状态机） |
 | `test-e2e-v35-real.js` | 真实模型 E2E | 隔离 userData 连接本机 19931 的真实 Q4_K_M，验证 `auto / maxTokens=2048` 问候请求与界面（运行前需自行启动隔离 router） |
@@ -201,6 +206,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.1.0 Release 正文](docs/v4.1.0-Release正文.md)
+- [v4.1.0 验收记录](docs/v4.1.0-验收记录.md)（输入体验 + 生图/生视频技能 + 本地构建安装验证；待截图核验后发布）
 - [v4.0.0 Release 正文](docs/v4.0.0-Release正文.md)
 - [v4.0.0 验收记录](docs/v4.0.0-验收记录.md)（白瓷书桌全站 UI 重构 + 发布验证；已发布）
 - [v4.0 界面截图归档](docs/screenshots/v4.0/) / [白瓷书桌参考实现](docs/porcelain-desk-reference.html)

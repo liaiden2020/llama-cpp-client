@@ -5078,6 +5078,394 @@
   }
 
   // ------------------------------------------------------------------
+  // v4.1 输入体验：拖拽文件 / 图片、剪贴板粘贴、输入框右键菜单
+  // ------------------------------------------------------------------
+  let dropDepth = 0;
+  let inputCtxOpen = false;
+  let inputCtxToken = 0;
+  let inputCtxSelection = { start: 0, end: 0 };
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function dragHasFiles(e) {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    try {
+      const types = Array.from(dt.types || []);
+      if (types.includes('Files')) return true;
+      return !!(dt.files && dt.files.length);
+    } catch {
+      return false;
+    }
+  }
+
+  function chatDropAllowed() {
+    if (currentView !== 'chat') return false;
+    if (document.body.dataset.drawer === 'open') return false;
+    // 注意：模态框内部 .modal 子节点本身没有 hidden 属性，必须检查外层 .modal-root
+    if (document.querySelector('.modal-root:not([hidden])')) return false;
+    if (document.querySelector('#runParamsDrawer:not([hidden]), #draftOptPopover:not([hidden]), #searchPalette:not([hidden])')) return false;
+    return true;
+  }
+
+  function hideDropOverlay() {
+    dropDepth = 0;
+    const overlay = $('chatDropOverlay');
+    if (overlay) overlay.hidden = true;
+    document.body.classList.remove('is-file-drag');
+  }
+
+  function showDropOverlay() {
+    const overlay = $('chatDropOverlay');
+    if (!overlay || !chatDropAllowed()) return;
+    overlay.hidden = false;
+    document.body.classList.add('is-file-drag');
+  }
+
+  async function importInlineImageFile(file) {
+    const name = String(file.name || '');
+    const size = Number(file.size) || 0;
+    if (size > 10 * 1024 * 1024) throw new Error('图片超过 10 MB 上限');
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (!bytes.length) throw new Error('图片内容为空');
+    if (!api.importImageData) throw new Error('当前版本不支持导入图片数据');
+    const res = await api.importImageData({ name, dataBase64: bytesToBase64(bytes) });
+    if (!res || !res.ok) throw new Error((res && res.error) || '图片读取失败');
+    return res.file;
+  }
+
+  async function importInlineTextFile(file) {
+    const name = String(file.name || '粘贴文本.txt');
+    const size = Number(file.size) || 0;
+    if (size > 256 * 1024) throw new Error('文件超过 256 KB 上限');
+    const raw = await file.text();
+    const content = raw.replace(/^\uFEFF/, '');
+    if (!content.length) throw new Error('文件内容为空');
+    return { kind: 'text', name, size: content.length, content };
+  }
+
+  async function readDroppedOrPastedFileList(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    if (stream) {
+      toast('正在生成回复，请先停止生成');
+      return;
+    }
+    const paths = [];
+    const inline = [];
+    for (const f of files) {
+      let p = '';
+      try {
+        p = api.getPathForFile ? api.getPathForFile(f) : (f && f.path) || '';
+      } catch {
+        p = '';
+      }
+      if (p && typeof p === 'string') paths.push(p);
+      else inline.push(f);
+    }
+    const allFiles = [];
+    const rejected = [];
+    if (paths.length) {
+      if (!api.readFiles) {
+        toast('当前版本不支持直接读取拖入的文件', true);
+        return;
+      }
+      const r = await api.readFiles(paths);
+      if (r && r.error && !(r.errors || []).length) rejected.push(r.error);
+      if (r && Array.isArray(r.files)) allFiles.push(...r.files);
+      if (r && Array.isArray(r.errors)) rejected.push(...r.errors);
+    }
+    for (const f of inline) {
+      const name = String((f && f.name) || '图片');
+      const type = String((f && f.type) || '').toLowerCase();
+      const isImage = type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+      try {
+        if (isImage) allFiles.push(await importInlineImageFile(f));
+        else if (type.startsWith('text/') || /\.(txt|md|markdown|json|csv|tsv|log|js|mjs|cjs|ts|tsx|jsx|py|java|c|h|cpp|hpp|cs|go|rs|rb|php|html|css|scss|xml|yaml|yml|ini|toml|sh|bat|ps1|sql)$/i.test(name)) {
+          allFiles.push(await importInlineTextFile(f));
+        } else {
+          throw new Error('仅支持图片或文本文件');
+        }
+      } catch (err) {
+        rejected.push(`${name}：${(err && err.message) || err}`);
+      }
+    }
+    if (allFiles.length || rejected.length) addAttachmentFiles(allFiles, rejected);
+  }
+
+  async function pasteClipboardImageAsAttachment() {
+    if (stream) {
+      toast('正在生成回复，请先停止生成');
+      return;
+    }
+    if (!api.readClipboardImage) {
+      toast('当前版本不支持粘贴图片', true);
+      return;
+    }
+    const r = await api.readClipboardImage();
+    if (r && r.ok && r.file) {
+      addAttachmentFiles([r.file]);
+      return;
+    }
+    if (r && r.empty) {
+      toast('剪贴板里没有可粘贴的图片', true);
+      return;
+    }
+    toast(`粘贴图片失败：${(r && r.error) || '未知错误'}`, true);
+  }
+
+  async function handleComposerPasteEvent(e) {
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const plain = dt.getData('text/plain') || '';
+    const files = Array.from(dt.files || []);
+    const items = Array.from(dt.items || []);
+    const imageItems = items.filter((it) => it && it.kind === 'file' && /^image\//i.test(it.type || ''));
+    const hasImageFile = files.some((f) => /^image\//i.test((f && f.type) || '')) || imageItems.length > 0;
+    // 纯文本 / 同时带文本的富内容：保留 Ctrl+V 原生文本粘贴，不抢占
+    if (plain) return;
+    if (!hasImageFile && !files.length) return;
+    e.preventDefault();
+    if (stream) {
+      toast('正在生成回复，请先停止生成');
+      return;
+    }
+    // 优先用主进程读取系统剪贴板位图（Windows 截图 / 浏览器复制图片最稳，命名统一）
+    if (api.readClipboardImage) {
+      try {
+        const r = await api.readClipboardImage();
+        if (r && r.ok && r.file) {
+          addAttachmentFiles([r.file]);
+          return;
+        }
+        if (r && r.error && !r.empty) {
+          toast(`粘贴图片失败：${r.error}`, true);
+          return;
+        }
+      } catch {
+        /* 回退读取 DataTransfer 里的 File */
+      }
+    }
+    const fallback = files.length ? files : imageItems.map((it) => it.getAsFile()).filter(Boolean);
+    if (fallback.length) {
+      await readDroppedOrPastedFileList(fallback);
+      return;
+    }
+    toast('剪贴板里没有可粘贴的图片', true);
+  }
+
+  function closeInputCtxMenu() {
+    inputCtxToken += 1;
+    inputCtxOpen = false;
+    const menu = $('inputCtxMenu');
+    if (menu) menu.hidden = true;
+  }
+
+  async function openInputCtxMenu(x, y) {
+    const menu = $('inputCtxMenu');
+    if (!menu || !els.input) return;
+    const token = ++inputCtxToken;
+    inputCtxSelection = { start: els.input.selectionStart || 0, end: els.input.selectionEnd || 0 };
+    let info = { hasText: false, hasImage: false };
+    try {
+      if (api.clipboardInfo) info = await api.clipboardInfo();
+    } catch {
+      info = { hasText: false, hasImage: false };
+    }
+    if (token !== inputCtxToken || currentView !== 'chat') return;
+    const { start, end } = inputCtxSelection;
+    const hasSel = end > start;
+    menu.textContent = '';
+    const appendItem = (cmd, label, disabled, kind) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ctx-item' + (cmd === 'paste' || cmd === 'paste-image' ? ' is-paste' : '');
+      btn.dataset.cmd = cmd;
+      btn.setAttribute('role', 'menuitem');
+      btn.disabled = !!disabled;
+      const text = document.createElement('span');
+      text.textContent = label;
+      btn.append(text);
+      if (kind) {
+        const k = document.createElement('span');
+        k.className = 'ctx-kind';
+        k.textContent = kind;
+        btn.append(k);
+      }
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        handleInputCtxCommand(cmd);
+      });
+      menu.append(btn);
+    };
+    appendItem('cut', '剪切', !hasSel);
+    appendItem('copy', '复制', !hasSel);
+    if (info.hasText) appendItem('paste', '粘贴', false);
+    else if (!info.hasImage) appendItem('paste', '粘贴', true);
+    if (info.hasImage) appendItem('paste-image', '粘贴图片', false, info.hasText ? '图片' : '');
+    const sep = document.createElement('div');
+    sep.className = 'ctx-sep';
+    sep.setAttribute('role', 'separator');
+    menu.append(sep);
+    appendItem('select-all', '全选', !els.input.value);
+    menu.hidden = false;
+    const mw = menu.offsetWidth || 156;
+    const mh = menu.offsetHeight || 172;
+    const left = Math.max(8, Math.min(x, window.innerWidth - mw - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - mh - 8));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    inputCtxOpen = true;
+  }
+
+  async function handleInputCtxCommand(cmd) {
+    const input = els.input;
+    if (!input) return;
+    const { start, end } = inputCtxSelection;
+    closeInputCtxMenu();
+    input.focus();
+    if (cmd === 'select-all') {
+      input.select();
+      return;
+    }
+    input.setSelectionRange(start, end);
+    if (cmd === 'copy' || cmd === 'cut') {
+      const sel = input.value.slice(start, end);
+      if (!sel) return;
+      try {
+        await api.copyText(sel);
+      } catch {}
+      if (cmd === 'cut') {
+        const ok = document.execCommand('insertText', false, '');
+        if (!ok) {
+          input.setRangeText('', start, end, 'start');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      return;
+    }
+    if (cmd === 'paste' || cmd === 'paste-image') {
+      if (stream) {
+        toast('正在生成回复，请先停止生成');
+        return;
+      }
+      try {
+        if (cmd === 'paste') {
+          const text = api.readClipboardText ? await api.readClipboardText() : '';
+          if (text) {
+            input.focus();
+            input.setSelectionRange(start, end);
+            const ok = document.execCommand('insertText', false, text);
+            if (!ok) {
+              input.setRangeText(text, start, end, 'end');
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            return;
+          }
+        }
+        await pasteClipboardImageAsAttachment();
+      } catch (err) {
+        toast(`粘贴失败：${(err && err.message) || err}`, true);
+      }
+    }
+  }
+
+  function bindInputExperience() {
+    // 全局拦截文件拖放：避免 Electron 默认导航到 file:// 打开文件
+    document.addEventListener('dragenter', (e) => {
+      if (!dragHasFiles(e)) return;
+      e.preventDefault();
+      if (!chatDropAllowed()) {
+        hideDropOverlay();
+        return;
+      }
+      dropDepth += 1;
+      showDropOverlay();
+    }, true);
+    document.addEventListener('dragover', (e) => {
+      if (!dragHasFiles(e)) return;
+      e.preventDefault();
+      const allowed = chatDropAllowed();
+      try {
+        e.dataTransfer.dropEffect = allowed ? 'copy' : 'none';
+      } catch {}
+      if (allowed) showDropOverlay();
+      else hideDropOverlay();
+    }, true);
+    document.addEventListener('dragleave', (e) => {
+      if (!dragHasFiles(e)) return;
+      if (!chatDropAllowed()) {
+        hideDropOverlay();
+        return;
+      }
+      dropDepth = Math.max(0, dropDepth - 1);
+      if (dropDepth === 0) hideDropOverlay();
+    }, true);
+    document.addEventListener('drop', (e) => {
+      if (!dragHasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const allowed = chatDropAllowed();
+      hideDropOverlay();
+      if (!allowed) return;
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (!files || !files.length) return;
+      readDroppedOrPastedFileList(files)
+        .then(() => {
+          if (els.input && !stream) els.input.focus();
+        })
+        .catch((err) => {
+          toast(`添加失败：${(err && err.message) || err}`, true);
+        });
+    }, true);
+
+    // Ctrl+V：纯文本走原生粘贴；剪贴板是图片时转为图片附件
+    if (els.input) {
+      els.input.addEventListener('paste', (e) => {
+        handleComposerPasteEvent(e).catch((err) => {
+          toast(`粘贴失败：${(err && err.message) || err}`, true);
+        });
+      });
+      els.input.addEventListener('contextmenu', (e) => {
+        if (currentView !== 'chat') return;
+        e.preventDefault();
+        const rect = els.input.getBoundingClientRect();
+        const x = Number.isFinite(e.clientX) && (e.clientX || e.clientY) ? e.clientX : rect.left + 18;
+        const y = Number.isFinite(e.clientY) && (e.clientX || e.clientY) ? e.clientY : rect.top + 22;
+        openInputCtxMenu(x, y);
+      });
+    }
+
+    // 点击菜单外 / Esc / 窗口失焦 / 尺寸变化时收起
+    document.addEventListener('mousedown', (e) => {
+      if (!inputCtxOpen) return;
+      const menu = $('inputCtxMenu');
+      if (menu && menu.contains(e.target)) return;
+      closeInputCtxMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !inputCtxOpen) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeInputCtxMenu();
+    }, true);
+    window.addEventListener('blur', () => {
+      hideDropOverlay();
+      closeInputCtxMenu();
+    });
+    window.addEventListener('resize', closeInputCtxMenu);
+  }
+
+  // ------------------------------------------------------------------
   // 重新生成
   // ------------------------------------------------------------------
 
@@ -11078,6 +11466,7 @@
     bindEvents();
     bindV313Events();
     bindSkillEvents();
+    bindInputExperience();
 
     api.onState((s) => applyState(s));
     api.onLog((entry) => appendLog(entry));

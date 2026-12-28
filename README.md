@@ -9,10 +9,11 @@
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新版本 v4.0.0「白瓷书桌」**：全站界面重构——统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话 / 智能体 / 模型 / 设置 7 节与全部弹窗抽屉重绘、`Ctrl K` 全局搜索、`1440×900 / 1280×800 / 1180×720` 三档适配；去掉生图 / 剧本 / 分镜 / 提示词工坊与独立引擎页。已合并全部 v3.9.0 引擎更新可靠性改动（多自定义加速源、测速优选、真实 HTTP 代理验证、自动回滚故障注入扩展）。安装包 `LlamaLauncher-Setup-4.0.0.exe`（138.6 MB，SHA256 `3583068A…7B9D3207`）已通过构建一致性、源码隔离冒烟、全新目录静默安装、安装版隔离冒烟与静默卸载验证。  
+> **最新本地构建 v4.1.0：输入体验与生图/生视频技能**（待截图核验后发布）：文件管理器拖图直接进聊天框；系统剪贴板文本/图片 `Ctrl+V`；输入框右键中文菜单（剪切 / 复制 / 粘贴 / 粘贴图片 / 全选）；技能导入上限提升到 8000 字，真实技能库已安装 `image-prompt`（★4,453，任意生图模型通用 4 版提示词）与 `seedance-prompt-zh`（★4,721，Seedance 2.0 中文提示词指南）。本地安装包 `LlamaLauncher-Setup-4.1.0.exe`（138.6 MB，SHA256 `043E62FD…7B048FE`）已通过专项 12/12、回归、打包一致性与安装卸载验证。  
+> **GitHub 最新已发布 v4.0.0「白瓷书桌」**：全站界面重构——统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话 / 智能体 / 模型 / 设置 7 节与全部弹窗抽屉重绘、`Ctrl K` 全局搜索、`1440×900 / 1280×800 / 1180×720` 三档适配；去掉生图 / 剧本 / 分镜 / 提示词工坊与独立引擎页。已合并全部 v3.9.0 引擎更新可靠性改动（多自定义加速源、测速优选、真实 HTTP 代理验证、自动回滚故障注入扩展）。安装包 `LlamaLauncher-Setup-4.0.0.exe`（138.6 MB，SHA256 `3583068A…7B9D3207`）。  
 > 安装包下载：[Releases · v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0) · [v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0)（v3.9.0 未单独发布，已并入 v4.0.0）
-> v4.0.0 为累积升级包；已发布安装包可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话与模型目录配置。
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
+> v4.0.0 与 v4.1.0 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -59,6 +60,7 @@
 - **手动停止更可靠（v3.5）**：点击停止先锁定「已停止生成」状态并关闭连接，不会被误判为正常完成或触发自动重试，停止后可立即继续对话。
 - **加载/预热分阶段提示（v3.6）**：首次发送若模型未就绪先显示「正在加载模型…」（已等待秒数 + 45–100 秒冷加载估计 + 后台大内存程序提醒），加载后显示「正在预热模型…」（约 3–10 秒 + 说明不改变模型/采样/上下文）；可随时点停止中断等待；性能元信息新增「加载 Xs」「预热 Xs」。
 - 支持添加最多 6 个文本 / 代码附件（单文件 ≤256KB）作为上下文、重新生成、停止生成、导出 Markdown、回到底部按钮。
+- **输入体验（v4.1.0）**：从 Windows 文件管理器把图片 / 文本 / 代码文件直接拖进聊天框，悬停出现白瓷投放遮罩、松手进入附件区并自动聚焦；`Ctrl+V` 粘贴文本沿用原生行为，粘贴图片自动生成 `粘贴图片-<时间戳>.png` 附件且不覆盖已输入文字；输入框右键出现中文菜单 `剪切 / 复制 / 粘贴 / 粘贴图片 / 全选`，粘贴插在右键光标处。仅聊天页可投放，非聊天页与弹窗打开时不会误触发。
 - 中文输入法保护：组合态（`isComposing` / `keyCode=229`）下 Enter 不误发送、Esc 不误关弹窗。
 - 快捷键：`Ctrl+N` 新对话 · `Ctrl+K` 搜索 · `Ctrl+B` 收起/展开侧栏 · `Ctrl+,` 设置 · `Esc` 关闭弹层。
 
@@ -93,7 +95,8 @@
   - 内置：通用助手、模型医生、模型猎手、代码搭子、代码评审、报错排查、文案润色、中英翻译、会议纪要、待办与决议、思路教练、创意策划。
 - **白瓷智能体页（v4.0.0）**：左侧类目点击只在当前页筛选、不跳转对话；卡片网格 + 右侧详情栏（标签、采样参数 2×2 紧凑展示、示例问法、开始对话 / 调优 / 复制一份）。
 - **聊天技能库（v3.5 / v3.6）**：内置 30 个从公开权威仓库蒸馏的中文聊天技能，来源包括 Anthropic `anthropics/skills`、`obra/superpowers`、`vercel-labs/agent-skills`、`mattpocock/skills`、`multica-ai/andrej-karpathy-skills`、`K-Dense-AI/scientific-agent-skills`、`op7418/Humanizer-zh`、`coreyhaines31/marketingskills`、`jtydhr88/screenwriting-skills`；按「文档与办公 6 / 编程开发 11 / 视觉设计 4 / 学习与效率 8 / 模型与工具 1」分类。选中技能后可在对话底部智能体入口直接使用。
-- **技能库与导入**：在「智能体」页顶栏打开「技能库 / 导入」弹窗，可分类筛选、查看每个技能实际注入的提示词与 GitHub 来源、二次确认移除导入技能；支持 GitHub blob/tree 链接自动转 raw、`raw.githubusercontent.com`、普通 http(s) 直链或直接粘贴 `SKILL.md`。导入只作为文本提示词（15 秒超时、200KB 上限、不执行脚本），保存到 `userData/skills.json`，重启仍保留。
+- **技能库与导入**：在「智能体」页顶栏打开「技能库 / 导入」弹窗，可分类筛选、查看每个技能实际注入的提示词与 GitHub 来源、二次确认移除导入技能；支持 GitHub blob/tree 链接自动转 raw、`raw.githubusercontent.com`、普通 http(s) 直链或直接粘贴 `SKILL.md`。导入只作为文本提示词（15 秒超时、200KB 上限、正文上限 8000 字、不执行脚本），保存到 `userData/skills.json`，重启仍保留。
+- **v4.1.0 已安装生图/生视频技能**：真实技能库已导入 2 个高星、MIT、自包含的提示词技能（分类「视觉设计」，技能库共 32 个 = 内置 30 + 导入 2），完整正文无截断：`image-prompt`（`davidondrej/skills`，★4,453，2,630 字；任意生图模型通用的 4 版提示词，适配 Midjourney / Nano Banana / GPT Image / Seedream / FLUX / MOSS-Image 等）与 `seedance-prompt-zh`（`dexhunter/seedance2-skill` 中文版，★4,721，7,290 字；Seedance 2.0 专用：@ 引用、运镜、12 类场景模板、避坑与模版库）。技能只产出提示词文本，不直接调用生图/生视频 API；需要 Kling / MiniMax H3 专属规则时可再按同一标准补装。
 - **内置智能体可直接调优**：名称 / 简介 / 系统提示词 / 温度 / Top P / Top K / 重复惩罚 / 最大输出都能改，保存后写入本地覆盖层 `agentOverrides.v1`，重启软件仍保留；结构字段（`id` / `tools` / `category` / `builtin`）锁定不被覆盖篡改；「恢复内置默认」二次确认后只清除该智能体的覆盖，不影响你自建的智能体。
 - **AI 优化提示词**：
   - 编辑弹窗内提供「AI 优化提示词」：离线即可把一句话扩成“角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式”五段式结构化预览；连上模型后还可用在线深度润色。
@@ -129,11 +132,19 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 打开 [Releases · v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)，下载 **`LlamaLauncher-Setup-4.0.0.exe`**（当前最新已发布版本）。
+1. 当前 GitHub 已发布最新版为 [v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)，可下载 **`LlamaLauncher-Setup-4.0.0.exe`**；本轮本地验收的 v4.1.0 安装包为 `launcher/dist/LlamaLauncher-Setup-4.1.0.exe`（校验见下，待截图核验后再推送 GitHub Release）。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线寻模 · Hugging Face**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，在底栏「模型与思考强度」入口选择模型与档位，在「底部智能体入口」选择智能体，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
+
+**v4.1.0 本地构建安装包校验（待发布）**
+
+- 文件：`launcher/dist/LlamaLauncher-Setup-4.1.0.exe`（本地产物，尚未上传 GitHub）
+- 大小：138.6 MB（`145,355,737` 字节）
+- SHA256：`043E62FDD97F9EC241141200527B7B3C6D88860951180769993C7D5748B048FE`（与 `launcher/dist/SHA256SUMS.txt` 一致）
+- 范围：v4.1.0 输入体验（文件管理器拖图入聊天框、剪贴板文本/图片 Ctrl+V、输入框右键中文编辑菜单）+ 技能导入上限 8000 字 + 已安装 2 个生图/生视频技能；包含 v4.0.0 及更早版本全部内容。
+- 验证：输入专项隔离 E2E 12/12（基线 2/11）；旧图片边界 6/6；技能单测 9/9 + 导入边界 9/9；源码与安装版隔离冒烟 PASS；构建一致性 `allOk=true`；全新目录静默安装 exit 0（130 文件 / 458,660,873 字节）；静默卸载 exit 0 且目录/注册表/快捷方式零残留、真实技能库保留 2 个技能。详见 [v4.1.0 验收记录](launcher/docs/v4.1.0-验收记录.md) 与 [Release 正文](launcher/docs/v4.1.0-Release正文.md)。
 
 **v4.0.0 已发布安装包校验**
 
@@ -184,9 +195,10 @@
 1. **全局搜索**：任意页面按 `Ctrl K`，输入关键词即可在会话、智能体、模型中实时筛选；`↑↓` 选择，`Enter` 打开，`Esc` 关闭。
 2. **切换模型与思考强度**：在对话底栏点模型胶囊，同一浮层里选模型与「跟随 / 不思考 / 低 / 中 / 高」档位；点「更多」看完整参数。
 3. **切换智能体**：点底栏「底部智能体入口」或进入「智能体」页；左侧类目只在当前页筛选，右侧详情栏可「开始对话 / 调优 / 复制一份」。
-4. **新建智能体 / 技能库**：智能体页右上角「新建智能体」支持 16 个图标与 4 个分类；「技能库 / 导入」可查看 30 个内置技能指令与来源，或导入自己的 `SKILL.md`。
-5. **模型书架与在线寻模**：模型页管本地模型（筛选、体检、加载/卸载、调参）；切到「在线寻模 · Hugging Face」搜模型、选量化版本并下载。
-6. **设置收口**：服务与目录、推理参数、通用、下载与网络、运行日志、引擎更新、关于都在「设置」页左侧导航中。
+4. **新建智能体 / 技能库**：智能体页右上角「新建智能体」支持 16 个图标与 4 个分类；「技能库 / 导入」可查看 32 个技能（内置 30 + 已导入 2 个生图/生视频技能）的指令与来源，或导入自己的 `SKILL.md`。
+5. **输入与粘贴**：把图片或文本文件从文件管理器拖进聊天框即可加入附件区；复制文本或图片后在输入框 `Ctrl+V`，或右键输入框选择 `粘贴` / `粘贴图片`；右键菜单还提供 `剪切 / 复制 / 全选`。
+6. **模型书架与在线寻模**：模型页管本地模型（筛选、体检、加载/卸载、调参）；切到「在线寻模 · Hugging Face」搜模型、选量化版本并下载。
+7. **设置收口**：服务与目录、推理参数、通用、下载与网络、运行日志、引擎更新、关于都在「设置」页左侧导航中。
 
 ### 调优智能体
 
@@ -217,6 +229,8 @@
 - 设置：`%APPDATA%\Llama 启动台\settings.json`
 - 运行日志：`%APPDATA%\Llama 启动台\logs\llama-server.log`
 - 会话 / 自定义智能体 / 调优覆盖：Electron 本地存储（`%APPDATA%\Llama 启动台\Local Storage`）
+- 导入技能库：`%APPDATA%\Llama 启动台\skills.json`（当前含 2 个已安装的导入技能）
+- 粘贴图片落盘：`%APPDATA%\Llama 启动台\chat-images\img_<ID>.png`（附件显示名为 `粘贴图片-<日期-时间>.png`，由剪贴板读取后生成）
 - 模型文件：你自己指定的模型目录（只读扫描，客户端不移动、不修改、不删除你的 GGUF）
 
 设置修改做原子校验：非法值整包拒绝，不写配置、不重启服务；改采样类设置不重启模型；仅服务端服务参数变动才重启。
@@ -228,7 +242,8 @@
 - **网络与代理**：Hugging Face 在线库默认走国内镜像 `hf-mirror.com`；访问受限的网络请自行在「设置 → 下载与网络」配置代理或镜像。
 - **端口冲突**：默认端口 9931；如果手动起过另一个 llama 服务，请在「设置 → 服务与目录」改端口，避免冲突。
 - **中文输入法保护**：Windows 不同输入法在组合态下的按键事件可能有细微差异；如遇到回车误发送请反馈。
-- **界面主题**：v4.0.0 仅提供「白瓷书桌」浅色主题，不含暗色模式；界面不提供生图、剧本、分镜、提示词工坊等创作向入口。
+- **输入与技能边界（v4.1.0）**：拖拽与图片粘贴沿用图片附件上限（单图 ≤10MB、最多 6 个附件）与魔数校验；导入的 `image-prompt` / `seedance-prompt-zh` 只注入聊天提示词，不会直接生成图片/视频或调用外部 API，视频技能只针对 Seedance 2.0，不含 Kling / MiniMax H3 专属规则。
+- **界面主题**：v4.0.0 起仅提供「白瓷书桌」浅色主题，不含暗色模式；界面不提供生图、剧本、分镜、提示词工坊等创作向入口（生图/生视频能力通过技能库中的提示词技能在对话中完成）。
 
 ---
 
@@ -238,6 +253,7 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
+| **v4.1.0**（本地构建，待发布） | 2026-12-29 | **输入体验与生图/生视频技能**：文件管理器拖图直接进聊天框（投放遮罩、混合文件、坏图拒绝、非聊天页不误触发）；剪贴板文本/图片 `Ctrl+V`（图片落盘 `粘贴图片-<时间>.png`）；输入框右键中文菜单（剪切 / 复制 / 粘贴 / 粘贴图片 / 全选）；技能导入上限 8000 字；真实技能库装入 `image-prompt`（★4,453）与 `seedance-prompt-zh`（★4,721，7,290 字完整注入）；专项 E2E 基线 2/11 → 12/12，回归与单测全部通过；本地安装包 `LlamaLauncher-Setup-4.1.0.exe`（145,355,737 字节，SHA256 `043E62FD…7B048FE`）安装/卸载冒烟 PASS，未推送 GitHub |
 | **v4.0.0**（已发布） | 2026-12-27 | **「白瓷书桌 Porcelain Desk」全站界面重构**：白瓷浅色视觉 + 四入口顶栏（对话 / 智能体 / 模型 / 设置）；对话三栏与右侧便签、智能体网格 + 详情栏、模型书架 + 在线寻模、设置 7 节（引擎更新并入设置）、`Ctrl K` 全局搜索、运行参数抽屉与全部弹窗浅色化；去掉生图 / 剧本 / 分镜 / 提示词工坊、独立引擎页与风格切换器；三档响应式通过；合并 v3.9.0 引擎更新改动；源码隔离冒烟 / 构建一致性 `allOk` / 静默安装 / 安装版隔离冒烟 / 静默卸载全部通过；安装包 `LlamaLauncher-Setup-4.0.0.exe`（145,349,988 字节，SHA256 `3583068A…7B9D3207`） |
 | **v3.9.0**（已并入 v4.0.0 发布） | 2026-12-27 | 下载源优选与引擎更新可靠性补完：多自定义加速源（最多 3 个）与旧单源配置迁移、依次回退官方并始终校验官方 SHA256；新增「测速并优选」（官方与各自定义源延迟/速度、推荐源、按速度自动重排保存，全部失败不阻塞保存）；修复 HTTP 正向代理（绝对 URL 转发、`Proxy-Authorization`、代理连接失败/超时中文提示）并以独立 HTTP 代理子进程完成模型检索/下载、引擎检查/下载/测速全链路 6/6；版本输出异常在替换前 `BAD_PACKAGE` 拦截，缺 DLL 与真实端口被占真机自动回滚，故障注入 6/6；v3.9 专项 29/29、全量回归 37 套 402 项 0 失败；安装包 `LlamaLauncher-Setup-3.9.0.exe`（145,319,766 字节，SHA256 `A46C75AB…C670B595`）构建/源码冒烟/静默安装/安装版冒烟/静默卸载全部 PASS |
 | **v3.8.0**（已发布） | 2026-12-27 | 引擎下载韧性与升级可靠性：下载器新增连接 30s / 停滞 20s / 低速 12s 判定（官方直连 20 KB/s、自定义加速源 8 KB/s）、每来源 3 次退避重试与 Range 续传、429/5xx 重试、416 重下；统一「网络与下载」设置（HTTP 代理共用 + 引擎下载源/自定义加速源，失败回退官方）；全来源强制校验官方 SHA256；真机应用内下载 b13721（取消点 8.24MB/71.4s → 续传完成 357.1s）→ 升级 → 回滚闭环 7/7；自动回滚故障注入 4/4；升级后 4 轮长回答 tok/s 23.9（b13605 24.4，-2%，全部 ≥20）；v3.8 专项 36/36、全量回归 33 套 373 项 0 失败；安装包 145,315,111 字节，SHA256 `ED3044BE…D5DB848`，安装/卸载冒烟 PASS |
@@ -256,6 +272,8 @@
 | v3.0.0 | 2026-12-23 | 三工作区（对话 / 模型 / 智能体）；模型加载卸载；内置 + 自定义智能体系统；导出 Markdown |
 | v2.0.0 | 2026-12-23 | 内嵌聊天客户端 + 设置抽屉 |
 | v1.0.0 | 2026-12-23 | 首个可用版本：llama.cpp b13605 Vulkan x64 一键启动桌面客户端 |
+
+**v4.1.0 测试与质量摘要**：输入体验专项隔离 E2E 基线 2/11 → 修复后 **12/12 PASS**（`exceptions=0`、`consoleErrors=0`，8 张截图）；旧图片边界回归 6/6；技能单测 9/9（含 7,290 字不截断）；技能导入边界 9/9（8000 字截断）；源码隔离冒烟 PASS；真实与打包版 UI 技能库均显示 32 个（内置 30 + 导入 2），两个技能 `truncated=false`；构建一致性 `allOk=true`；本地安装包 `LlamaLauncher-Setup-4.1.0.exe`（145,355,737 字节，SHA256 `043E62FDD97F9EC241141200527B7B3C6D88860951180769993C7D5748B048FE`）全新目录静默安装 exit 0（25,520ms，130 文件 / 458,660,873 字节）、安装版隔离冒烟 PASS（version=4.1.0、packaged=true、about=v4.1.0、真实配置零污染）、静默卸载 exit 0（4,952ms）且目录 / 注册表 / 快捷方式零残留、真实技能库保留 2 个技能；**本地构建，待截图核验后推送 GitHub**。详见 [v4.1.0 验收记录](launcher/docs/v4.1.0-验收记录.md) 与 [Release 正文](launcher/docs/v4.1.0-Release正文.md)。
 
 **v4.0.0 测试与质量摘要**：全站界面逐页实机核验（1440×900 截图 13 张归档 `launcher/docs/screenshots/v4.0/`，另检查 1280×800 / 1180×720 两档）；源码隔离冒烟 PASS（port=49792、真实设置零改动、临时目录清理）；构建一致性 `allOk=true`（asarVersion 4.0.0、about/about2 v4.0.0、白瓷标记齐全、无提示词工坊文案、内置引擎 53 文件 / 81,216,797 字节 / build 13605）；安装包 `LlamaLauncher-Setup-4.0.0.exe`（145,349,988 字节，SHA256 `3583068AD3E1F2D44D10787B0BFF66AB1F26F4C90E1A6C7FB1BB45F37B9D3207`）全新目录静默安装 exit 0（130 文件 / 458,606,005 字节）、安装版隔离冒烟 PASS（version=4.0.0、packaged=true、about=v4.0.0、内置 b13605、真实配置与模型零污染）、静默卸载 4.5 秒后目录 / 注册表 / 快捷方式零残留；**已发布**至 GitHub（tag `v4.0.0` / Release 附件 `LlamaLauncher-Setup-4.0.0.exe` 与 `SHA256SUMS.txt`）。详见 [v4.0.0 验收记录](launcher/docs/v4.0.0-验收记录.md) 与 [Release 正文](launcher/docs/v4.0.0-Release正文.md)。
 
@@ -368,6 +386,14 @@ node scripts\test-e2e-v313.js realmodel        # 真实大模型冷加载 + 热�
 # 兼容性回归
 node scripts\test-e2e-v312.js
 node scripts\bench-perf-v313.js
+
+# v4.1.0 输入体验专项 E2E（拖拽 / Ctrl+V / 右键菜单 / 发送）
+node scripts\test-e2e-v41-input.js --out=..\qa-results\v4.1.0\input\results.json --shots=..\qa-results\v4.1.0\input\shots
+node scripts\test-e2e-v362-chat-image-boundary.js
+node scripts\test-v35-skills.js
+node scripts\test-unit-v36-skill-import.js
+# 将已核验的 2 个生图/生视频技能安装到真实技能库（会自动备份原 skills.json）
+node scripts\install-v41-skills.js
 ```
 
 > 测试脚本使用隔离临时数据目录与随机空闲端口；`test-e2e-v313.js` 中 `REAL_MODELS_DIR` 默认指向作者的本地模型路径，如运行真实模型用例请改为你自己的模型目录。详细测试结果见 [QA 测试报告 v3.1.3](launcher/docs/QA测试报告-v3.1.3.md)。

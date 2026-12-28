@@ -181,10 +181,10 @@ function startSkillServer() {
     // ---------- 7. 字段上限截断 ----------
     const B = mkUserData('limits');
     const storeB = createSkillStore({ userDataDir: B.userData });
-    await check('S005-07 越界字段（name 30 字 / description 100 字 / 正文 6000 字）：name→24、desc→80、正文截 5000 字并追加截断提示后落盘', async () => {
+    await check('S005-07 越界字段（name 30 字 / description 100 字 / 正文 10000 字）：name→24、desc→80、正文截 8000 字并追加截断提示后落盘', async () => {
       const rawName = '长'.repeat(30);
       const rawDesc = '简'.repeat(100);
-      const bodyText = '# 超限技能\n\n' + '步'.repeat(6000);
+      const bodyText = '# 超限技能\n\n' + '步'.repeat(10000);
       const md = `---\nname: ${rawName}\ndescription: ${rawDesc}\n---\n${bodyText}`;
       const r = await storeB.installFromText(md, { category: 'study' });
       assert.equal(r.ok, true, r.error);
@@ -194,8 +194,8 @@ function startSkillServer() {
       assert.equal(Array.from(s.desc).length, 80, 'desc 应截断到 80 字');
       assert.equal(s.desc, '简'.repeat(80));
       assert.ok(s.prompt.endsWith(NOTICE), '正文应带截断提示');
-      assert.equal(s.prompt.length, MAX_PROMPT_CHARS + NOTICE.length, '存储 prompt 长度 = 5000 + 提示');
-      assert.ok(s.prompt.startsWith(bodyText.slice(0, MAX_PROMPT_CHARS)), '正文前 5000 字段落保留');
+      assert.equal(s.prompt.length, MAX_PROMPT_CHARS + NOTICE.length, `存储 prompt 长度 = ${MAX_PROMPT_CHARS} + 提示`);
+      assert.ok(s.prompt.startsWith(bodyText.slice(0, MAX_PROMPT_CHARS)), `正文前 ${MAX_PROMPT_CHARS} 字段落保留`);
       assert.ok(s.prompt.includes('已截断'));
       // 落盘值
       const disk = JSON.parse(fs.readFileSync(B.storeFile, 'utf8'));

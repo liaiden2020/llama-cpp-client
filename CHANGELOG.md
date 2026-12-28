@@ -3,6 +3,39 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.1.0] — 2026-12-29（本地构建，待用户验收后发布）
+
+**输入体验优化与生图/生视频技能安装：文件管理器拖图入聊天框、系统剪贴板文本/图片 Ctrl+V、聊天输入框右键中文编辑菜单（剪切/复制/粘贴/粘贴图片/全选）；技能导入上限 5000→8000 字并安装 2 个高星权威提示词技能**
+
+### 新增与修复
+
+- **拖拽入聊天框**：新增全屏投放遮罩 `#chatDropOverlay`（青瓷虚线边框 + 白瓷磨砂卡片），支持从 Windows 文件管理器一次拖入多张图片或文本/代码文件；悬停即显示遮罩，松手后进入附件区、提示已添加数量并自动聚焦输入框。
+  - 仅聊天页且无弹窗/抽屉/搜索浮层打开时允许投放（`.modal-root:not([hidden])` 判定，避免隐藏子 `.modal` 误伤）；模型页等非聊天页拖入不显示遮罩、不添加附件、不跳转。
+  - 所有文件拖拽在 capture 阶段 `preventDefault`，避免 Electron 把窗口导航到本地文件；沿用 6 个附件上限、10MB 图片上限、魔数校验与中文错误汇总；伪装坏图被拒绝且不进入附件区。
+- **系统剪贴板 Ctrl+V**：
+  - 纯文本沿用原生粘贴，不污染已输入文本；纯图片剪贴板生成附件（显示名 `粘贴图片-YYYYMMDD-HHmmss-SSS.png`，磁盘文件保存在 `userData/chat-images/img_<ID>.<ext>`），已有文本保持不变；文本+图片同时存在时优先文本，避免丢字。
+  - 适配 Electron 45.6.1 异步 `clipboard` API（`has(mime)` / `read()` → `ClipboardItem.getType()` → `Blob.arrayBuffer()`，不再调用已移除的 `readImage/writeImage`）；新增 IPC `app:clipboardInfo`、`app:readClipboardText`、`app:readClipboardImage`、`app:readFiles`、`app:importImageData`，`app:copyText` 改为异步。
+- **聊天输入框右键菜单**：新增 `#inputCtxMenu` 中文编辑菜单，按选区与剪贴板状态动态启用/禁用：剪切、复制、粘贴、粘贴图片（仅剪贴板有图片时出现）、全选；保留右键时的选区，执行命令前恢复；支持 Esc、点击菜单外、窗口 blur、resize 关闭；按视口自动 clamp 不溢出。
+- **技能导入上限提升与安装**：
+  - `src/shared/skill-pack.js` 的 `MAX_PROMPT_CHARS` 由 5000 提升到 8000；`src/renderer/agent-core.js` 渲染层技能提示词上限同步由 6000 提升到 8000，避免主进程完整导入后被渲染层二次截断（自定义智能体 6000 字限制保持不变）。
+  - 安装 2 个高星、自包含、MIT 许可的提示词技能到真实技能库 `skills.json`（分类「视觉设计」，合计 32 个技能 = 内置 30 + 导入 2）：
+    1. `image-prompt`（`davidondrej/skills`，★4,453，MIT，2026-12-28 更新，2,630 字正文）：任意生图模型通用的 4 版提示词写法，适配 Midjourney / Nano Banana / GPT Image / Seedream / FLUX / MOSS-Image 等，仅输出可粘贴提示词文本。
+    2. `seedance-prompt-zh`（`dexhunter/seedance2-skill` 中文版，★4,721，MIT，7,290 字正文）：即梦 Seedance 2.0 专用，覆盖 @ 引用系统、运镜语言、12 类场景模板、常见错误与提示词模版库；导入后正文完整无截断。
+  - 安装脚本 `scripts/install-v41-skills.js` 可重复执行（同来源去重覆盖），仅把技能作为文本指令保存，不执行任何技能脚本、不调用外部模型 API。
+
+### 验证
+
+- **输入体验专项隔离 E2E**（`scripts/test-e2e-v41-input.js`，`qa-results/v4.1.0/input/results.json`）：
+  - 基线（未改 v4.0.0）：**2/11 通过、9 失败**（`baseline-results.json`），证实无拖拽处理/遮罩、无右键编辑菜单、图片 Ctrl+V 无效、仅原生文本 Ctrl+V 可用、模型页拖入不误触发。
+  - 修复后：**12/12 PASS**，`exceptions=0`、`consoleErrors=0`；覆盖拖入单图/混合文本+图片/伪装坏图拒绝、非聊天页不投放、Ctrl+V 文本、右键菜单状态与关闭、右键粘贴文本、Ctrl+V 图片、右键粘贴图片、带粘贴图片发送（请求 `content` 含 `text` + `image_url`）、6 个附件上限后继续粘贴拦截、右键复制/剪切/全选真实执行；8 张实机截图归档 `qa-results/v4.1.0/input/shots/`。
+- **旧回归**：`test-e2e-v362-chat-image-boundary.js` **6/6 PASS**（非法魔数、11MB 超限、BMP+GIF 发送、未知视觉模型、混合选择提示、零异常）；`test-smoke-isolated-v32.js` PASS（port=56046、真实设置零改动、临时目录清理）。
+- **技能单测/导入边界**：`test-v35-skills.js` **9/9 PASS**（含 7290 字技能渲染层不截断断言）；`test-unit-v36-skill-import.js` **9/9 PASS**（含 8000 字截断与提示）。
+- **真实与打包版技能库核验**：真实 `skills.json` 导入 2 个技能均 `truncated=false`（7,290 / 2,630 字）；源码版与 `win-unpacked` 打包版均实测技能库弹窗显示「已安装 32 个聊天技能：内置精选 30 个 + 你导入的 2 个」，Seedance 指令预览「7.3k 字」且正文完整含 `@ 引用系统`；截图见 `qa-results/v4.1.0/skills/`、`qa-results/v4.1.0/packaging/skills-real-packaged/`。
+- **构建一致性 `allOk=true`**（`qa-results/v4.1.0/packaging/check-build-410.js`）：asarVersion 4.1.0、about/about2 均 v4.1.0、拖拽遮罩/右键菜单/新 IPC/8000 字上限标记齐全、内置引擎 53 文件 / 81,216,797 字节 / build 13605、安装包 SHA256 与 `SHA256SUMS.txt` 一致。
+- **安装包 `LlamaLauncher-Setup-4.1.0.exe`**：`145,355,737` 字节（138.6 MB），SHA256 `043E62FDD97F9EC241141200527B7B3C6D88860951180769993C7D5748B048FE`；全新目录静默安装 exit 0（25,520ms，130 文件 / 458,660,873 字节，主程序 250,904,064 字节）；安装版隔离冒烟 PASS（version=4.1.0、packaged=true、about=v4.1.0、portAfter=false、realSettingsUnchanged=true、tempRemoved=true）；静默卸载 exit 0（4,952ms），安装目录 / 注册表 / 桌面与开始菜单快捷方式零残留，真实用户数据（含已安装 2 个技能）按设计保留。
+- 验收记录见 `launcher/docs/v4.1.0-验收记录.md`，Release 正文见 `launcher/docs/v4.1.0-Release正文.md`。
+- **发布状态**：仅本地构建与验收，尚未推送 GitHub main/tag/Release（按用户偏好待截图核验后再统一更新）。
+
 ## [v4.0.0] — 2026-12-27
 
 **全站界面重构「白瓷书桌 Porcelain Desk」：统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话/智能体/模型/设置与全部弹窗抽屉重绘、Ctrl K 全局搜索、三档响应式；合并 v3.9.0 引擎更新可靠性改动**
