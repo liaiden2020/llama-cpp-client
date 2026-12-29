@@ -6123,7 +6123,8 @@
         copy.innerHTML = `${COPY_ICON_SVG}<span>${msg.toolData ? '复制完整报告' : '复制'}</span>`;
         actions.append(copy);
       }
-      if (idx > 0 && msg.toolData) {
+      const isApprovalCard = !!(msg.toolData && msg.toolData.kind === 'approval');
+      if (idx > 0 && msg.toolData && !isApprovalCard) {
         const regen = document.createElement('button');
         regen.type = 'button';
         regen.className = 'msg-action';
@@ -6132,7 +6133,7 @@
         regen.title = isPsTool ? '重新生成提问卡片' : '重新执行这项工具检测';
         regen.innerHTML = `${REGEN_ICON_SVG}<span>${isPsTool ? '重新提问' : '重新检测'}</span>`;
         actions.append(regen);
-      } else if (idx > 0) {
+      } else if (idx > 0 && !isApprovalCard) {
         const regen = document.createElement('button');
         regen.type = 'button';
         regen.className = 'msg-action';
@@ -9880,6 +9881,60 @@
     return { ok: false, error: { code: (resp && resp.code) || 'ORCHESTRATOR_UNAVAILABLE', message: (resp && resp.error && resp.error.message) || '编排层不可用' } };
   }
 
+  // v4.7.0 P0-②：写工具只能走「planWrite（落账 awaiting-approval）→ 审批卡 → decideApproval（批准后同调用内执行）」。
+  // 写工具没有直连回退：编排层不可用 / 计划被拒绝时一律 fail-closed，绝不改为直连下载。
+  async function planOrchestratedWrite(payload) {
+    const orch = api && api.orchestrator;
+    if (!orch || typeof orch.planWrite !== 'function') {
+      return { ok: false, status: 'unavailable', code: 'ORCHESTRATOR_UNAVAILABLE', error: { code: 'ORCHESTRATOR_UNAVAILABLE', message: '编排层不可用，写工具已停用（不会直连执行）' } };
+    }
+    try {
+      const r = await orch.planWrite(payload || {});
+      if (!r || typeof r !== 'object') {
+        return { ok: false, status: 'unavailable', code: 'ORCHESTRATOR_UNAVAILABLE', error: { code: 'ORCHESTRATOR_UNAVAILABLE', message: '编排层无响应，写工具已停用' } };
+      }
+      return r;
+    } catch (err) {
+      return { ok: false, status: 'unavailable', code: 'ORCHESTRATOR_UNAVAILABLE', error: { code: 'ORCHESTRATOR_UNAVAILABLE', message: (err && err.message) || '编排层不可用' } };
+    }
+  }
+
+  /** 写工具前置探活：编排层不可用（如账本损坏）时直接停用写工具，不发任何检索/下载请求 */
+  async function orchestratorAvailable() {
+    const orch = api && api.orchestrator;
+    if (!orch || typeof orch.status !== 'function' || typeof orch.planWrite !== 'function') return false;
+    try {
+      const st = await orch.status();
+      return !!(st && st.ok === true);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 下载意图 → 选量化规格：先匹配用户文本里的量化名（取最长命中），否则推荐项，否则第一个主模型 */
+  function pickQuantGroupForDownload(groups, userText) {
+    const all = Array.isArray(groups) ? groups : [];
+    const mains = all.filter((g) => g && g.role === 'main');
+    const pool = mains.length ? mains : all;
+    if (!pool.length) return null;
+    const text = String(userText || '').toLowerCase();
+    let best = null;
+    let bestLen = 0;
+    for (const g of pool) {
+      for (const key of [g.label, g.quant]) {
+        const k = String(key || '').toLowerCase();
+        if (k && k.length > bestLen && text.includes(k)) {
+          best = g;
+          bestLen = k.length;
+        }
+      }
+    }
+    if (best) return best;
+    const rec = pool.find((g) => g && g.isRecommended);
+    if (rec) return rec;
+    return pool.find((g) => Array.isArray(g.files) && g.files.length) || pool[0];
+  }
+
   async function executeToolTurn(conv, msg, userText, agent) {
     toolRunning = true;
     msg.toolPending = true;
@@ -10016,7 +10071,74 @@
         const urlMatch = /(?:huggingface\.co|hf-mirror\.com)\/([^/\s]+\/[^/\s?#]+)/i.exec(userText);
         const repoId = urlMatch ? urlMatch[1].replace(/\.git$/i, '') : repoMatch ? `${repoMatch[1]}/${repoMatch[2]}` : '';
         const wantDetail = urlMatch || (repoId && (/详情|这个仓库|下载|看看|版本|量化/.test(userText) || userText.trim().length < repoId.length + 8));
-        if (wantDetail && repoId) {
+        // v4.7.0 P0-②：下载意图（如「帮我下载 MockLab/xxx 的 Q4_K_M」）走写工具审批门禁，先出审批卡，批准后才创建下载任务
+        const hasDlVerb = /下载|下下来|帮我装|装一下|安装|离线包/.test(userText) && !/下载量|下载排行|下载榜|下载次数|下载数|下载进度|下载面板|下载任务|下载按钮|下载链接|下载速度/.test(userText);
+        if (hasDlVerb && repoId) {
+          const orchReady = await orchestratorAvailable();
+          if (!orchReady) {
+            // 账本损坏等导致编排层不可用：写工具一律停用——不发任何 HF 请求、不出可点击审批卡、不直连下载
+            data = { kind: 'tool-error', message: '编排层不可用，写工具已停用：本次没有发起下载，也没有直连下载。请检查本机数据目录后重启启动台再试。' };
+            summary = '编排层不可用，写工具已停用';
+            content = `**编排层不可用**\n\n审批账本不可用，写工具（下载模型）已停用；本次没有发起下载，也没有改为直连下载。\n\n排查建议：\n1. 关闭启动台后检查用户数据目录下的 \`orchestrator-ledger.json\` 是否损坏或被占用；\n2. 如已损坏，可先备份该文件再移除，然后重启启动台重新发起。`;
+          } else {
+          const detRes = await runOrchestratedRead('hf-search', { action: 'detail', repoId }, async () => {
+            const r = await api.hf.detail(repoId);
+            if (!r || r.ok === false) throw new Error((r && r.error) || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
+            return r;
+          });
+          if (!detRes.ok) throw new Error(detRes.error.message || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
+          const repoDetail = detRes.result;
+          const group = pickQuantGroupForDownload(repoDetail.groups, userText);
+          const groupFiles = group && Array.isArray(group.files) ? group.files.filter((f) => f && typeof f.path === 'string' && /\.gguf$/i.test(f.path)) : [];
+          if (!group || !groupFiles.length) {
+            // 没有可下载的 GGUF 文件清单：不落写账本，退回仓库详情卡让用户挑规格
+            data = { kind: 'hf-repo', repo: repoDetail.repo, groups: repoDetail.groups, base: repoDetail.base };
+            for (const g of repoDetail.groups || []) hfGroupRegistry.set(`${repoId}::${g.key}`, { repoId, group: g });
+            const mains = (repoDetail.groups || []).filter((g) => g.role === 'main');
+            summary = `仓库 ${repoId} 里没有可直接下载的 GGUF 文件清单，请在下方选择具体量化规格。`;
+            content = `## 仓库详情：${repoId}\n\n未找到可直接下载的 GGUF 文件，请从下方选择量化规格。`;
+          } else {
+            const files = groupFiles.slice(0, 16).map((f) => ({ path: f.path, size: Number.isFinite(Number(f.size)) ? Number(f.size) : 0 }));
+            const plan = await planOrchestratedWrite({ tool: 'hf-download', args: { repoId, files }, meta: { source: 'executeToolTurn', agent: 'model-scout' } });
+            if (plan && plan.ok === true && plan.status === 'awaiting-approval') {
+              const pv = plan.preview || {};
+              data = {
+                kind: 'approval',
+                tool: plan.tool || 'hf-download',
+                toolLabel: pv.toolLabel || '模型下载',
+                operationId: plan.operationId,
+                approvalId: plan.approvalId,
+                risk: plan.risk || 'write',
+                danger: !!plan.danger,
+                title: plan.title || pv.title || '开始下载模型文件',
+                preview: pv,
+                expiresAt: plan.expiresAt,
+                ttlMs: plan.ttlMs,
+                repoId,
+                files,
+                phase: 'awaiting',
+                decision: '',
+                taskId: '',
+                statusNote: '',
+                reason: ''
+              };
+              summary = '';
+              content =
+                `## 等待你确认：下载 ${repoId}\n\n` +
+                `- 规格：**${group.label || group.quant || ''}**（${group.shardCount > 1 ? `${group.shardCount} 分片` : '单文件'}，${fmtBytes(group.totalBytes)}）\n` +
+                `- 操作编号：\`${plan.operationId}\`\n` +
+                `- 审批编号：\`${plan.approvalId}\`\n\n` +
+                `请在上方卡片点击「${pv.approveLabel || '批准'}」或「拒绝」；**批准前不会写入磁盘，也不会创建下载任务**。审批有效期约 ${Math.max(1, Math.round((Number(plan.ttlMs) || 600000) / 60000))} 分钟。`;
+            } else {
+              const why = (plan && plan.error && plan.error.message) || (plan && plan.code) || '审批门禁不可用';
+              // fail-closed：写工具没有直连兜底，审批没建成就不下载
+              data = { kind: 'tool-error', message: `未能发起下载审批：${why}` };
+              summary = data.message;
+              content = `**未能发起下载审批**\n\n${why}\n\n写工具必须经过审批门禁，本次没有创建任何下载任务，也没有改为直连下载。请稍后重新发起。`;
+            }
+          }
+          }
+        } else if (wantDetail && repoId) {
           const res = await runOrchestratedRead('hf-search', { action: 'detail', repoId }, async () => {
             const r = await api.hf.detail(repoId);
             if (!r || r.ok === false) throw new Error((r && r.error) || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
@@ -10093,6 +10215,501 @@
     updateComposer();
   }
 
+  // ------------------------------------------------------------------
+  // v4.7.0 P0-②：写工具审批卡（.ap-*）
+  //   状态谱：待确认 awaiting / 已批准执行中 executing / 已完成 verified / 已拒绝 rejected /
+  //           已超时 expired / 执行失败 failed / 结果待核对 ambiguous / 需人工处理 handoff(resume-required)
+  //   规则：卡片只是账本状态的投影；批准/拒绝只发 approvalId + decision，执行只发生在主进程 decideApproval 内。
+  // ------------------------------------------------------------------
+
+  const approvalDeciding = new Set(); // operationId：正在提交审批（防双击）
+  const approvalReconciling = new Set(); // operationId：正在向主进程对账（防并发重复 IPC）
+  const approvalReconciled = new Set(); // "opId:aprId"：挂载时已对账过一次（同一张卡不重复触发）
+  let approvalTicker = null;
+
+  function apNode(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function apFmtCountdown(ms) {
+    const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function apStartTicker() {
+    if (approvalTicker) return;
+    approvalTicker = setInterval(() => {
+      const nodes = document.querySelectorAll('[data-ap-expires]');
+      for (const n of nodes) {
+        const exp = Number(n.dataset.apExpires) || 0;
+        if (exp > 0) n.textContent = apFmtCountdown(exp - Date.now());
+      }
+    }, 1000);
+  }
+
+  function findApprovalTarget(operationId, approvalId) {
+    for (const conv of conversations || []) {
+      for (const msg of (conv && conv.messages) || []) {
+        const d = msg && msg.toolData;
+        if (!d || d.kind !== 'approval') continue;
+        if (operationId && d.operationId === operationId) return { conv, msg, data: d };
+        if (!operationId && approvalId && d.approvalId === approvalId) return { conv, msg, data: d };
+      }
+    }
+    return null;
+  }
+
+  function approvalPhaseFromState(st) {
+    if (!st || st.ok !== true) return '';
+    const s = st.status;
+    if (s === 'awaiting-approval') return st.approvalStatus === 'expired' ? 'expired' : 'awaiting';
+    if (s === 'verified') return 'verified';
+    if (s === 'rejected') return 'rejected';
+    if (s === 'failed') return 'failed';
+    if (s === 'ambiguous') return 'ambiguous';
+    if (s === 'handoff') {
+      if (st.reason === 'approval-timeout') return 'expired';
+      if (st.reason === 'resume-required') return 'resume-required';
+      return 'handoff';
+    }
+    if (s === 'planned' || s === 'dispatched' || s === 'observed') return 'executing';
+    return '';
+  }
+
+  /** 已完成核验的审批卡：把下载请求补登到 dlRequests，保证下载面板的「继续下载」可复用原请求参数 */
+  function registerApprovedDownload(data) {
+    if (!data || !data.taskId || !data.repoId || !Array.isArray(data.files) || !data.files.length) return;
+    if (dlTasks.has(data.taskId) || dlRequests.has(data.taskId)) return;
+    dlRequests.set(data.taskId, { repoId: data.repoId, files: data.files, preflight: true, force: false });
+  }
+
+  function applyApprovalState(data, st) {
+    const phase = approvalPhaseFromState(st);
+    if (!phase) return false;
+    data.phase = phase;
+    if (st.approvalStatus) data.approvalStatus = st.approvalStatus;
+    if (st.reason) data.reason = st.reason;
+    if (st.decidedAt) data.decidedAt = st.decidedAt;
+    if (phase === 'awaiting') {
+      if (Number(st.expiresAt) > 0) data.expiresAt = Number(st.expiresAt);
+      if (Number(st.ttlMs) > 0) data.ttlMs = Number(st.ttlMs);
+    }
+    if (st.resultSummary && st.resultSummary.taskId) data.taskId = st.resultSummary.taskId;
+    if (st.error && st.error.message) data.statusNote = st.error.message;
+    if (phase === 'verified') registerApprovedDownload(data);
+    return true;
+  }
+
+  async function reconcileApprovalCard(operationId) {
+    const opId = String(operationId || '');
+    if (!opId || approvalReconciling.has(opId)) return;
+    const orch = api && api.orchestrator;
+    if (!orch || typeof orch.operationState !== 'function') return;
+    approvalReconciling.add(opId);
+    try {
+      const st = await orch.operationState(opId);
+      if (!st || st.ok !== true) return;
+      const target = findApprovalTarget(opId, '');
+      if (!target) return;
+      const data = target.msg.toolData;
+      if (!data || data.kind !== 'approval') return;
+      const snap = () => JSON.stringify([data.phase, !!data.deciding, data.expiresAt || 0, data.taskId || '', data.statusNote || '', data.reason || '', data.approvalStatus || '']);
+      const before = snap();
+      const applied = applyApprovalState(data, st);
+      if (applied && snap() !== before) {
+        saveConversations();
+        if (activeId === target.conv.id) renderMessages();
+      }
+    } catch {
+      /* 对账失败保持本地状态，下一次事件/挂载再试 */
+    } finally {
+      approvalReconciling.delete(opId);
+    }
+  }
+
+  async function handleApprovalAction(act, btn) {
+    if (act !== 'approve' && act !== 'reject') return;
+    const opId = btn.dataset.op || '';
+    const aprId = btn.dataset.apr || '';
+    const target = findApprovalTarget(opId, aprId);
+    if (!target) return;
+    const { conv, data } = target;
+    if (!data || data.kind !== 'approval' || data.phase !== 'awaiting' || data.deciding) return;
+    if (approvalDeciding.has(opId)) return;
+    const orch = api && api.orchestrator;
+    if (!orch || typeof orch.decideApproval !== 'function') {
+      toast('编排层不可用，无法提交审批', true);
+      return;
+    }
+    approvalDeciding.add(opId);
+    data.deciding = true;
+    if (act === 'approve') data.phase = 'executing';
+    saveConversations();
+    if (activeId === conv.id) renderMessages();
+    try {
+      let resp = null;
+      const decision = act === 'approve' ? 'approved' : 'rejected';
+      try {
+        // 网关白名单只接受 approved / rejected（DOM 按钮 data-ap-act 是 approve / reject）
+        resp = await orch.decideApproval({ approvalId: aprId, decision });
+      } catch (err) {
+        resp = { ok: false, code: 'DECIDE_FAILED', error: { code: 'DECIDE_FAILED', message: (err && err.message) || '审批提交失败' } };
+      }
+      const respCode = (resp && resp.code) || (resp && resp.error && resp.error.code) || '';
+      if (resp && resp.ok === true && !resp.alreadySettled) {
+        if (resp.decision === 'rejected') {
+          data.phase = 'rejected';
+        } else if (resp.decision === 'approved') {
+          data.decidedAt = Date.now();
+          const ops = resp.operationStatus;
+          if (ops === 'verified') {
+            data.phase = 'verified';
+            if (resp.result && resp.result.taskId) data.taskId = resp.result.taskId;
+          } else if (ops === 'failed') {
+            data.phase = 'failed';
+            data.statusNote = (resp.error && resp.error.message) || data.statusNote || '';
+          } else if (ops === 'ambiguous') {
+            data.phase = 'ambiguous';
+          } else if (ops === 'handoff') {
+            data.phase = 'handoff';
+            data.statusNote = (resp.error && resp.error.message) || '';
+          } else {
+            data.phase = 'executing';
+          }
+        }
+      } else if (resp && resp.ok === true && resp.alreadySettled) {
+        // 已结算（重复点击 / 迟到 / 已超时）：以账本投影为准，不重新执行
+        const fb = { ok: true, status: resp.operationStatus, approvalStatus: resp.approvalStatus, reason: resp.expired ? 'approval-timeout' : '' };
+        applyApprovalState(data, fb);
+        if (resp.expired || (resp.approvalStatus === 'expired' && (resp.operationStatus === 'handoff' || resp.operationStatus === 'awaiting-approval'))) {
+          data.phase = 'expired';
+        }
+      } else if (respCode === 'APPROVAL_STALE_BINDING') {
+        data.phase = 'handoff';
+        data.reason = 'approval-stale-binding';
+        data.statusNote = (resp.error && resp.error.message) || '';
+      } else if (resp && resp.status === 'unavailable') {
+        data.phase = 'awaiting';
+        toast('编排层不可用，未执行任何操作', true);
+      } else {
+        data.phase = 'awaiting';
+        toast((resp && resp.error && resp.error.message) || '审批未生效，请重试', true);
+      }
+    } finally {
+      approvalDeciding.delete(opId);
+      data.deciding = false;
+      if (data.phase === 'verified') registerApprovedDownload(data);
+      saveConversations();
+      if (activeId === conv.id) renderMessages();
+    }
+    // 对账兜底：仍处未决 / 执行中时向主进程取权威投影（含超时、崩溃恢复等非本端引起的变化）
+    if (data.phase === 'executing' || data.phase === 'awaiting') {
+      approvalReconciled.delete(`${opId}:${aprId}`);
+      setTimeout(() => reconcileApprovalCard(opId), 20);
+    }
+  }
+
+  function initApprovalEvents() {
+    apStartTicker();
+    const orch = api && api.orchestrator;
+    if (!orch || typeof orch.onEvent !== 'function') return;
+    orch.onEvent((evt) => {
+      if (!evt || !evt.operationId) return;
+      const t = String(evt.type || '');
+      if (t === 'approval.expired' || t === 'approval.decided' || t === 'operation.handoff' || t === 'operation.verified' || t === 'operation.failed') {
+        // 事件只带编号/原因：统一回到账本投影取权威状态
+        reconcileApprovalCard(evt.operationId);
+      }
+    });
+  }
+
+  function approvalViewOf(data) {
+    const phase = data.phase || 'awaiting';
+    const pv = data.preview || {};
+    const rows = Array.isArray(pv.rows) ? pv.rows : [];
+    const findRow = (label) => rows.find((r) => r && r.label === label) || null;
+    const fileRow = findRow('文件');
+    const sizeRow = findRow('大小');
+    const repoRow = findRow('仓库');
+    const pathRow = findRow('保存到');
+    const ttlMs = Number(data.ttlMs) || 0;
+    const ttlText = ttlMs >= 60000 ? `${Math.round(ttlMs / 60000)} 分钟` : `${Math.max(1, Math.round(ttlMs / 1000))} 秒`;
+    const note = data.statusNote || '';
+    const files = Array.isArray(data.files) ? data.files : [];
+    const fileNames =
+      files
+        .map((f) => String((f && f.path) || '').split('/').pop())
+        .filter(Boolean)
+        .join('、') || (fileRow && fileRow.value) || '';
+    const totalBytes = files.reduce((acc, f) => acc + (Number(f && f.size) || 0), 0);
+    const sizeText = totalBytes > 0 ? fmtBytes(totalBytes) : (sizeRow && sizeRow.value) || '';
+    const base = {
+      dim: false,
+      icoCls: 'ico-wait',
+      icoInner: 'diamond',
+      kicker: '需要你确认',
+      kCls: 'k-run',
+      pillBad: !!data.danger,
+      right: null,
+      state: null,
+      rows,
+      note: pv.note || '',
+      actions: null,
+      hint: pv.hint || '',
+      footLeft: '审批与执行结果会记录在编排账本'
+    };
+    if (phase === 'awaiting') {
+      if (data.deciding) {
+        return { ...base, right: { text: '正在提交…' }, actions: 'busy', hint: '正在提交，请稍候' };
+      }
+      return { ...base, right: { expiresAt: Number(data.expiresAt) || 0 }, actions: 'approve' };
+    }
+    if (phase === 'executing') {
+      return {
+        ...base,
+        icoCls: 'ico-run',
+        icoInner: 'ring',
+        kicker: '已批准',
+        kCls: 'k-run',
+        right: { text: '执行中…' },
+        state: { cls: 'is-run', spin: true, b: '已批准 · 正在开始下载…', subs: [{ text: '正在创建下载任务，通常只需一两秒' }] },
+        actions: 'busy',
+        hint: '已提交，不可重复操作'
+      };
+    }
+    if (phase === 'verified') {
+      const subs = [];
+      const taskLine = [data.taskId ? `任务 ${data.taskId}` : '', fileNames, sizeText].filter(Boolean).join(' · ');
+      if (taskLine) subs.push({ text: taskLine, mono: true });
+      subs.push({ text: '进度可在右下角下载面板查看，支持暂停与继续。' });
+      return {
+        ...base,
+        icoCls: 'ico-ok',
+        icoInner: '✓',
+        kicker: '已完成',
+        kCls: 'k-ok',
+        right: { text: '已记录 · verified' },
+        state: { cls: 'is-ok', mark: '✓', b: '已批准并开始下载', subs },
+        rows: [repoRow, pathRow].filter(Boolean),
+        note: '',
+        footLeft: '已核验：下载任务已创建并出现在任务列表'
+      };
+    }
+    if (phase === 'rejected') {
+      return {
+        ...base,
+        dim: true,
+        icoCls: 'ico-no',
+        icoInner: '✕',
+        kicker: '已拒绝',
+        kCls: 'k-no',
+        right: { text: '未执行' },
+        state: {
+          cls: 'is-no',
+          mark: '✕',
+          b: '已拒绝 · 未执行任何操作',
+          subs: [{ text: '未写入磁盘，也未创建下载任务。重复回复或迟到的「批准」不会让它复活。' }]
+        },
+        rows: [repoRow, fileRow].filter(Boolean),
+        note: ''
+      };
+    }
+    if (phase === 'expired') {
+      return {
+        ...base,
+        dim: true,
+        icoCls: 'ico-exp',
+        icoInner: '–',
+        kicker: '已超时',
+        kCls: 'k-exp',
+        right: { text: '未执行' },
+        state: {
+          cls: 'is-exp',
+          mark: '–',
+          b: '审批已超时失效 · 未执行任何操作',
+          subs: [{ text: `超过 ${ttlText}未确认，本次请求自动作废；如需下载，请重新发起一次。` }]
+        },
+        rows: [repoRow, fileRow].filter(Boolean),
+        note: ''
+      };
+    }
+    if (phase === 'failed') {
+      return {
+        ...base,
+        icoCls: 'ico-bad',
+        icoInner: '✕',
+        kicker: '执行失败',
+        kCls: 'k-bad',
+        pillBad: true,
+        right: { text: '已记录 · failed' },
+        state: {
+          cls: 'is-bad',
+          mark: '✕',
+          b: '执行失败 · 未开始下载',
+          subs: [{ text: note || '本机下载服务未能创建下载任务' }, { text: '未产生任何写入。清理磁盘或稍后重新发起。' }]
+        },
+        rows: [repoRow, pathRow].filter(Boolean),
+        note: '',
+        footLeft: '失败原因来自本机下载服务'
+      };
+    }
+    if (phase === 'ambiguous') {
+      return {
+        ...base,
+        icoCls: 'ico-warn',
+        icoInner: '?',
+        kicker: '结果待核对',
+        kCls: 'k-warn',
+        right: { text: '不自动重试' },
+        state: {
+          cls: 'is-warn',
+          mark: '?',
+          b: '请求已发出，但没有收到结果',
+          subs: [{ text: '可能是响应超时或进程中断。为避免重复下载，不会自动重试；后续将在「恢复」入口提供对账（P1）。' }]
+        },
+        rows: [repoRow, fileRow].filter(Boolean),
+        note: '',
+        footLeft: '状态保留在编排账本，等待对账'
+      };
+    }
+    // handoff / resume-required / 其他未知终态
+    let bText = '需要你人工处理';
+    let subText = note || '自动化已停止，请人工确认后再决定是否重新发起。';
+    const reason = data.reason || '';
+    if (phase === 'resume-required' || reason === 'resume-required') {
+      bText = '已批准但上次未执行，已停止自动化';
+      subText = '为避免重复操作，批准不会跨重启自动执行；如需下载，请重新发起一次。';
+    } else if (reason === 'VERIFY_FAILED') {
+      bText = '结果校验未通过，已停止自动化';
+      subText = '下载任务可能已创建，但未在任务列表或磁盘中找到对应结果，请人工确认后再决定是否重新发起。';
+    } else if (reason === 'approval-stale-binding') {
+      bText = '审批已失效，未执行任何操作';
+      subText = note || '审批绑定的参数已变化（或账本被改写），本次审批已作废。请重新发起。';
+    } else if (reason === 'approval-timeout') {
+      return approvalViewOf({ ...data, phase: 'expired' });
+    }
+    return {
+      ...base,
+      icoCls: 'ico-warn',
+      icoInner: '!',
+      kicker: '需人工处理',
+      kCls: 'k-warn',
+      right: { text: '已记录 · handoff' },
+      state: { cls: 'is-warn', mark: '!', b: bText, subs: [{ text: subText }] },
+      rows: [repoRow, fileRow].filter(Boolean),
+      note: '',
+      footLeft: 'handoff 状态永不自动执行'
+    };
+  }
+
+  function buildApprovalCardEl(box, msg, data) {
+    const phase = data.phase || 'awaiting';
+    const view = approvalViewOf(data);
+    box.classList.toggle('is-dim', !!view.dim);
+    box.dataset.apPhase = phase;
+    box.dataset.op = data.operationId || '';
+    box.dataset.apr = data.approvalId || '';
+    const pv = data.preview || {};
+    const toolLabel = data.toolLabel || pv.toolLabel || '写操作';
+
+    const head = apNode('div', 'ap-head');
+    const ico = apNode('span', `ap-ico ${view.icoCls}`);
+    if (view.icoInner === 'diamond' || view.icoInner === 'ring') ico.append(apNode('i', view.icoInner));
+    else ico.textContent = view.icoInner;
+    head.append(ico, apNode('span', `ap-kicker ${view.kCls}`, view.kicker), apNode('span', `ap-pill${view.pillBad ? ' pill-bad' : ''}`, `写入操作 · ${toolLabel}`));
+    if (view.right && view.right.expiresAt) {
+      const timer = apNode('span', 'ap-timer');
+      timer.append(document.createTextNode('剩余'));
+      const b = apNode('b', 'mono', apFmtCountdown(view.right.expiresAt - Date.now()));
+      b.dataset.apExpires = String(view.right.expiresAt);
+      timer.append(b);
+      head.append(timer);
+    } else if (view.right && view.right.text) {
+      head.append(apNode('span', 'ap-right', view.right.text));
+    }
+    box.append(head);
+
+    box.append(apNode('div', 'ap-title', data.title || pv.title || '写操作需要你的确认'));
+
+    if (view.state) {
+      const st = apNode('div', `ap-state ${view.state.cls}`);
+      if (view.state.spin) st.append(apNode('span', 'st-spin'));
+      else st.append(apNode('span', 'st-mark', view.state.mark || ''));
+      const body = apNode('div', 'st-body');
+      body.append(apNode('b', '', view.state.b || ''));
+      for (const s of view.state.subs || []) {
+        if (!s || !s.text) continue;
+        body.append(apNode('span', `st-sub${s.mono ? ' mono' : ''}`, s.text));
+      }
+      st.append(body);
+      box.append(st);
+    }
+
+    if (view.rows && view.rows.length) {
+      const dl = apNode('dl', 'ap-rows');
+      for (const r of view.rows) {
+        if (!r) continue;
+        const row = apNode('div', 'ap-row');
+        row.append(apNode('dt', '', r.label || ''));
+        const dd = apNode('dd', r.path ? 'mono path' : '');
+        if (r.path) {
+          dd.textContent = String(r.value || '');
+        } else {
+          if (r.mono) dd.append(apNode('span', 'mono', r.value));
+          else dd.append(document.createTextNode(String(r.value || '')));
+          if (r.sub) dd.append(apNode('span', 'ap-sub', r.sub));
+        }
+        row.append(dd);
+        dl.append(row);
+      }
+      box.append(dl);
+    }
+
+    if (view.note) box.append(apNode('div', 'ap-note', view.note));
+
+    if (view.actions === 'approve' || view.actions === 'busy') {
+      const bar = apNode('div', 'ap-actions');
+      const okBtn = apNode('button', view.actions === 'busy' ? 'ap-btn is-busy' : 'ap-btn ap-primary', pv.approveLabel || '批准');
+      okBtn.type = 'button';
+      const noBtn = apNode('button', view.actions === 'busy' ? 'ap-btn is-busy' : 'ap-btn ap-ghost', '拒绝');
+      noBtn.type = 'button';
+      if (view.actions === 'busy') {
+        okBtn.disabled = true;
+        noBtn.disabled = true;
+      } else {
+        okBtn.dataset.apAct = 'approve';
+        okBtn.dataset.op = data.operationId || '';
+        okBtn.dataset.apr = data.approvalId || '';
+        noBtn.dataset.apAct = 'reject';
+        noBtn.dataset.op = data.operationId || '';
+        noBtn.dataset.apr = data.approvalId || '';
+      }
+      bar.append(okBtn, noBtn);
+      if (view.hint) bar.append(apNode('span', 'ap-hint', view.hint));
+      box.append(bar);
+    }
+
+    const foot = apNode('div', 'ap-foot');
+    foot.append(apNode('span', '', view.footLeft || '审批与执行结果会记录在编排账本'));
+    foot.append(apNode('span', 'mono', `${data.operationId || ''}${data.tool ? ' · ' + data.tool : ''}`));
+    box.append(foot);
+
+    // 挂载对账：未决 / 执行中的卡在挂载时向主进程取一次权威投影（超时、跨重启、事件丢失都能自愈）
+    if ((phase === 'awaiting' && !data.deciding) || phase === 'executing') {
+      const opId = data.operationId || '';
+      const key = `${opId}:${data.approvalId || ''}`;
+      if (opId && !approvalReconciled.has(key)) {
+        approvalReconciled.add(key);
+        setTimeout(() => reconcileApprovalCard(opId), 30);
+      }
+    }
+  }
+
   function buildToolResponseEl(msg, conv, idx) {
     const wrap = document.createElement('div');
     wrap.className = 'tool-response';
@@ -10107,6 +10724,11 @@
     }
 
     const data = msg.toolData || {};
+    if (data.kind === 'approval') {
+      // 审批卡：卡片本身即结果（含状态谱/倒计时/决定按钮），不渲染摘要行与「纯文字版」折叠区
+      buildApprovalCardEl(box, msg, data);
+      return wrap;
+    }
     if (msg.toolSummary) {
       const sum = document.createElement('div');
       sum.className = 'tc-summary';
@@ -11624,6 +12246,13 @@
 
     // 跨容器通用按钮事件委托（诊断按钮 / HF 按钮 / 下载按钮，重载页面从 localStorage 恢复也能点）
     document.addEventListener('click', async (e) => {
+      // v4.7.0 P0-②：审批卡「批准 / 拒绝」按钮（只带 approvalId + decision，不带任何参数）
+      const apBtn = e.target.closest('[data-ap-act]');
+      if (apBtn && !apBtn.disabled) {
+        e.stopPropagation();
+        await handleApprovalAction(apBtn.dataset.apAct, apBtn);
+        return;
+      }
       const diagBtn = e.target.closest('[data-diag-act]');
       if (diagBtn && !diagBtn.disabled) {
         e.stopPropagation();
@@ -13703,6 +14332,7 @@
     setSettingsSection('service');
     renderAttachments();
     initDownloadDock();
+    initApprovalEvents();
 
     let snapshot = null;
     try {

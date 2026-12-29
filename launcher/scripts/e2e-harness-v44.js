@@ -43,6 +43,19 @@ function writeFakeGguf(fp, { name, arch, template }) {
   fs.writeFileSync(fp, Buffer.concat([header, ...kvs, sizePad]));
 }
 
+/** v4.7.0 P0-②：内存中的迷你 GGUF（合法魔数 + 架构 kv，可被 preflight / verifyAndFinalize 识别） */
+function makeFakeGgufBuffer({ name, arch, template, size = 8192 }) {
+  const header = Buffer.alloc(24);
+  header.write('GGUF', 0, 'ascii');
+  header.writeUInt32LE(3, 4);
+  header.writeBigUInt64LE(0n, 8);
+  header.writeBigUInt64LE(3n, 16);
+  const kvs = [kvString('general.architecture', arch), kvString('general.name', name), kvString('tokenizer.chat_template', template)];
+  const head = Buffer.concat([header, ...kvs]);
+  if (head.length > size) throw new Error('makeFakeGgufBuffer: size 太小');
+  return Buffer.concat([head, Buffer.alloc(size - head.length, 0)]);
+}
+
 // --- PNG 生成 ---
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -200,6 +213,10 @@ function hfRepoCard(id, extra = {}) {
 }
 
 function startMockHfServer(port, hits) {
+  // v4.7.0 P0-②：可下载的迷你 GGUF 文件库（供 /resolve/main/ 字节响应；不改动既有仓库/列表行为）
+  const mockFiles = {
+    'MockLab/Mini-GGUF/Mini-Q4_K_M.gguf': makeFakeGgufBuffer({ name: 'Mini-Q4', arch: 'llama', template: QWEN4_TEMPLATE, size: 8192 })
+  };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, `http://127.0.0.1:${port}`);
     hits.push(u.pathname + (u.search || ''));
@@ -208,6 +225,43 @@ function startMockHfServer(port, hits) {
       res.end(JSON.stringify(obj));
     };
     const p = decodeURIComponent(u.pathname);
+    // v4.7.0 P0-②：文件字节响应（支持 Range / 206，供 hf-service 预检与断点续传下载）
+    const resolveMatch = /^\/([^/]+\/[^/]+)\/resolve\/main\/(.+)$/.exec(p);
+    if (req.method === 'GET' && resolveMatch) {
+      const key = `${resolveMatch[1]}/${resolveMatch[2]}`;
+      const buf = mockFiles[key];
+      if (!buf) return sendJson(404, { error: 'file not found' });
+      let start = 0;
+      let end = buf.length - 1;
+      let code = 200;
+      const range = req.headers.range;
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+        if (m) {
+          if (m[1] === '' && m[2] !== '') {
+            start = Math.max(0, buf.length - parseInt(m[2], 10));
+          } else {
+            if (m[1] !== '') start = parseInt(m[1], 10);
+            if (m[2] !== '') end = Math.min(parseInt(m[2], 10), buf.length - 1);
+          }
+          if (start > end || start >= buf.length) {
+            res.writeHead(416, { 'Content-Range': `bytes */${buf.length}` });
+            return res.end();
+          }
+          code = 206;
+        }
+      }
+      const slice = buf.subarray(start, end + 1);
+      const headers = {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(slice.length),
+        'Accept-Ranges': 'bytes',
+        'Content-Disposition': `attachment; filename="${path.basename(key).replace(/"/g, '')}"`
+      };
+      if (code === 206) headers['Content-Range'] = `bytes ${start}-${end}/${buf.length}`;
+      res.writeHead(code, headers);
+      return res.end(slice);
+    }
     if (req.method === 'GET' && p === '/api/models') {
       const q = (u.searchParams.get('search') || '').toLowerCase();
       const items = [
@@ -226,7 +280,9 @@ function startMockHfServer(port, hits) {
           ? [{ type: 'file', path: 'Qwen4-Visual-Q4_K_M.gguf', size: 4200000000 }, { type: 'file', path: 'mmproj-Qwen4-Visual-F16.gguf', size: 800000000 }]
           : repo === 'MockLab/Text-Model-GGUF'
             ? [{ type: 'file', path: 'Text-Model-Q4_K_M.gguf', size: 2100000000 }]
-            : null;
+            : repo === 'MockLab/Mini-GGUF'
+              ? [{ type: 'file', path: 'Mini-Q4_K_M.gguf', size: 8192 }]
+              : null;
       if (!files) return sendJson(404, { error: 'not found' });
       return setTimeout(() => sendJson(200, files), delay);
     }
@@ -236,7 +292,7 @@ function startMockHfServer(port, hits) {
       if (repo === 'SlowLab/SlowRepo-GGUF') {
         return setTimeout(() => sendJson(200, { id: repo, author: 'SlowLab', likes: 9, downloads: 10, lastModified: '2026-12-21T08:00:00.000Z', tags: ['gguf', 'llama'], cardData: { architecture: 'llama' } }), 2800);
       }
-      if (repo === 'MockLab/Qwen4-Visual-GGUF' || repo === 'MockLab/Text-Model-GGUF') {
+      if (repo === 'MockLab/Qwen4-Visual-GGUF' || repo === 'MockLab/Text-Model-GGUF' || repo === 'MockLab/Mini-GGUF') {
         return sendJson(200, { id: repo, author: repo.split('/')[0], likes: 2345, downloads: 98765, lastModified: '2026-12-20T08:00:00.000Z', tags: repo.includes('Qwen') ? ['gguf', 'qwen4', 'image-text-to-text'] : ['gguf', 'llama'], cardData: { architecture: repo.includes('Qwen') ? 'qwen4' : 'llama' } });
       }
       return sendJson(404, { error: 'not found' });
@@ -746,7 +802,7 @@ function partsInfo(content) {
 }
 module.exports = {
   ROOT, QAROOT, OUT_FILE, SHOTS, ELECTRON_BIN, sleep,
-  getFreePort, startMockServer, startMockHfServer, writeFakeGguf, makeSamplePng,
+  getFreePort, startMockServer, startMockHfServer, writeFakeGguf, makeFakeGgufBuffer, makeSamplePng,
   Harness, runPowerShell, setClipboardText, setClipboardFiles, pressKey, pressEsc,
   rightClickAt, centerOf, dispatchDrag, dragFilesTo, waitToast, waitToastGone,
   chipsExpr, waitChips, clearChips, resetComposer, pickModel, switchAgentViaMenu,

@@ -332,8 +332,8 @@ class Orchestrator {
     if (approval.status !== 'pending') {
       return { ok: false, reason: 'already-settled', approvalStatus: approval.status, operationStatus: rec.status, operationId: rec.operationId };
     }
-    // 审批必须仍然绑定当前轮次与当前参数摘要，否则视为失效，绝不沿用
-    if (approval.round !== rec.round || approval.argsDigest !== rec.argsDigest || rec.status !== OP_STATUS.AWAITING_APPROVAL) {
+    // 审批必须仍然绑定当前轮次与当前参数摘要（且账本参数与自身摘要一致），否则视为失效，绝不沿用
+    if (approval.round !== rec.round || approval.argsDigest !== rec.argsDigest || digestOf(rec.args) !== rec.argsDigest || rec.status !== OP_STATUS.AWAITING_APPROVAL) {
       approval.status = 'expired';
       approval.decidedAt = this.now();
       rec.updatedAt = this.now();
@@ -395,10 +395,10 @@ class Orchestrator {
     if (rec.status !== OP_STATUS.PLANNED) {
       throw new OrchestratorError('ILLEGAL_STATE', `操作 ${operationId} 当前状态 ${rec.status} 不可执行`);
     }
-    // 双保险：写操作必须存在与当前轮次 + 参数摘要匹配的 approved 审批记录
+    // 双保险：写操作必须存在与当前轮次 + 参数摘要匹配的 approved 审批记录，且账本参数未被替换
     if (rec.needsApproval) {
       const ok = rec.approvals.some((a) => a.status === 'approved' && a.round === rec.round && a.argsDigest === rec.argsDigest);
-      if (!ok) throw new OrchestratorError('NOT_AUTHORIZED', `操作 ${operationId} 缺少与当前参数匹配的批准记录`);
+      if (!ok || digestOf(rec.args) !== rec.argsDigest) throw new OrchestratorError('NOT_AUTHORIZED', `操作 ${operationId} 缺少与当前参数匹配的批准记录`);
     }
     const def = this.tools.get(rec.tool);
     if (!def) throw new OrchestratorError('UNKNOWN_TOOL', `工具 ${rec.tool} 未注册`);

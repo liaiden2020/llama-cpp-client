@@ -178,6 +178,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-agent-orchestrator.js` | 单测 + 真实浏览器 | v4.7.0 预研：Agent 工具编排（审批白名单/状态机/崩溃恢复/对账/幂等）与浏览器自动化（真实 Chrome CDP、旧句柄失效、语义重定位、tab 策略）+ 端到端，36 项；需本机 Chrome/Edge，或设 `CHROME_PATH` |
 | `test-orchestrator-wiring.js` | 单测 | v4.7.0 P0-① 只读工具接账本：主进程编排服务契约（三工具注册/跨字段参数校验/verified 落账/失败终态/账本重开/启动 recover 不重发/损坏账本 fail-closed），32 项 |
 | `test-e2e-orchestrator-readtools.js` | Mock E2E | v4.7.0 P0-① Electron 端到端（8 项：status 注册与隔离账本、直调 hf-search detail / model-doctor diagnose 落账、参数拒绝不落账、模型猎手详情卡与模型医生全库体检卡经编排层落账、重启无副作用、dispatched 强杀后恢复 ambiguous 不重发；隔离 userData + Mock HF，3 张截图；支持 `--out` / `--shots`） |
+| `test-orchestrator-writes.js` | 单测 | v4.7.0 P0-② 写工具审批门禁：`hf-download` 参数校验（B1–B15）、planWrite 审批落账与 TTL 定时器真实过期、白名单决定/防重放/绑定失效、跨重启 pending 可批但只执行一次、逾期/僵尸/planned 转 handoff、reconcile 三态、状态投影脱敏、账本损坏 fail-closed、写工具定义独立构造，45 项 |
+| `test-e2e-orchestrator-approval.js` | Mock E2E | v4.7.0 P0-② Electron 端到端（8 项：A1 下载意图出审批卡且零副作用、A2 点击批准→落盘/下载面板/账本 verified、A3 重放决定 already-settled、A4 拒绝→rejected 且文件请求 0、A5 短 TTL（`LLAMA_APPROVAL_TTL_MS`）自动超时、A6 强杀重启待确认仍可批准且只执行一次、A7 重启已过期转 handoff、A8 非法 decision 与账本损坏后编排层不可用且不直连；隔离 userData + Mock HF（新增 8KB 迷你 GGUF 与 `/resolve/main` Range 字节响应），6 张截图；支持 `--out` / `--shots`） |
 | `test-unit-v37-engine-updater.js` | 单测 | v3.7 引擎更新器单元/集成（20 项：版本/检查更新分页与 gzip、说明清洗、下载取消 Range 续传、SHA256 拒绝、暂存解压、停服失败中止、自动回滚、手动导入与空 asset 保护、备份上限、客户端更新持久化、U19/U20 网络健壮性与 20s 总时限） |
 | `test-unit-v39-sources.js` | 单测 | v3.9 多自定义加速源与测速单元/集成（10 项：S1–S10 规范化/多源顺序/404/500 回退/摘要不符切源/全失败汇总/旧单源兼容/测速排序与推荐/测速全失败安全/测速走统一代理） |
 | `test-e2e-v39-sources.js` | Mock E2E | v3.9 设置与测速界面专项（7 项：W1 旧单源迁移/W2 三源保存与摘要 ×3/W3 拒绝 4 源与非法源/W4 测速自动重排/W5 全失败不阻塞保存/W6 首源 404 切次源升级/W7 无异常；6 张截图） |
@@ -216,7 +218,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① 接入只读工具，`browser-automation` 未接入主流程；预研阶段 36 项实跑通过，含发布门禁与风险登记）
 - [v4.7.0 P0-① · 只读工具接账本接线记录](docs/v4.7.0-P0-①-只读工具接账本-接线记录.md)（`model-doctor` / `hf-search` / `prompt-studio` 经主进程编排账本执行；接线单测 32/32、Electron E2E 8/8、回归 36/36 + 19/19；未改版本号、未接写工具审批卡）
-- [v4.7.0 P0-② · 写工具审批门禁任务清单与审批卡交互稿](docs/v4.7.0-P0-②-写工具审批门禁-任务清单与审批卡交互稿.md)（设计稿：试点写工具 `hf-download` 契约、`planWrite / decideApproval / operationState` IPC、审批卡 8 态与视觉规范、意图路由、威胁模型、WBS 与测试矩阵；待确认 D1–D4 后实施）
+- [v4.7.0 P0-② · 写工具审批门禁任务清单与审批卡交互稿](docs/v4.7.0-P0-②-写工具审批门禁-任务清单与审批卡交互稿.md)（设计稿：试点写工具 `hf-download` 契约、`planWrite / decideApproval / operationState` IPC、审批卡 8 态与视觉规范、意图路由、威胁模型、WBS 与测试矩阵；D1–D4 已确认，已按 W1–W5 实施）
+- [v4.7.0 P0-② · 写工具审批门禁接线记录](docs/v4.7.0-P0-②-写工具审批门禁-接线记录.md)（`hf-download` 经 `planWrite → awaiting-approval → decideApproval → execute` 门禁；模型猎手下载意图改出审批卡；写门禁单测 45/45、Electron E2E 8/8、回归 wiring 32/32 + readtools E2E 8/8 + agent-orchestrator 36/36 + agent-core 19/19、3 项变异抽检全部捕获；未改版本号、未推送远端）
 - [v4.6.1 验收记录](docs/v4.6.1-验收记录.md)（系统代理自动跟随 + 引擎 b13800；单测 10/10、代理 UI E2E 4/4、全量回归与打包冒烟通过；暂不推送 GitHub）
 - [v4.6.0 验收记录](docs/v4.6.0-验收记录.md)（视频增强与缓存治理专项 E2E 7/7 + 全量回归 + 打包冒烟；暂不推送 GitHub）
 - [v4.3.0 需求整理与专业方案](docs/v4.3.0-需求整理与专业方案.md)

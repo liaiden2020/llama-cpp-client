@@ -83,7 +83,15 @@ contextBridge.exposeInMainWorld('launcher', {
   },
   orchestrator: {
     runRead: (payload) => ipcRenderer.invoke('orchestrator:runRead', payload || {}),
-    status: () => ipcRenderer.invoke('orchestrator:status')
+    status: () => ipcRenderer.invoke('orchestrator:status'),
+    planWrite: (payload) => ipcRenderer.invoke('orchestrator:planWrite', payload || {}),
+    decideApproval: (payload) => ipcRenderer.invoke('orchestrator:decideApproval', payload || {}),
+    operationState: (operationId) => ipcRenderer.invoke('orchestrator:operationState', { operationId }),
+    onEvent: (cb) => {
+      const listener = (_e, evt) => cb(evt || {});
+      ipcRenderer.on('orchestrator:event', listener);
+      return () => ipcRenderer.removeListener('orchestrator:event', listener);
+    }
   },
   engine: {
     status: () => ipcRenderer.invoke('engine:status'),

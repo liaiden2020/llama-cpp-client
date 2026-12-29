@@ -2838,6 +2838,33 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
     }
   });
+  // v4.7.0 P0-②：写工具审批门禁（planWrite → awaiting-approval → decideApproval → execute）
+  // 写工具没有直连 IPC 兜底：编排层不可用时一律 unavailable，调用方 fail-closed。
+  ipcMain.handle('orchestrator:planWrite', (_e, payload) => {
+    try {
+      return getOrchestratorService().planWriteTool(payload || {});
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+  ipcMain.handle('orchestrator:decideApproval', async (_e, payload) => {
+    try {
+      return await getOrchestratorService().decideApproval(payload || {});
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+  ipcMain.handle('orchestrator:operationState', (_e, payload) => {
+    try {
+      const operationId = typeof payload === 'string' ? payload : payload && payload.operationId;
+      return getOrchestratorService().getOperationState(operationId);
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
 
   // 窗口控制
   ipcMain.handle('win:minimize', () => win && win.minimize());
@@ -2933,12 +2960,29 @@ function getOrchestratorService() {
         scanAllModelsHealth: () => scanAllModelsHealth(),
         diagnoseModelReport: (opts) => diagnoseModelReport(opts),
         probeHardware: (force) => probeHardware(force),
-        getHfService: () => getHfService()
+        getHfService: () => getHfService(),
+        getModelsDir: () => settings.modelsDir || ''
       },
       eventSink: (evt) => {
         if (!evt) return;
         const tail = evt.operationId ? ` · ${evt.operationId}` : '';
         pushLog(`[编排] ${evt.type}${evt.tool ? ` · ${evt.tool}` : ''}${tail}`, 'sys');
+        // 只把事件编号/原因推给渲染层（不含 args 原文），用于刷新可见审批卡
+        try {
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('orchestrator:event', {
+              type: evt.type || '',
+              operationId: evt.operationId || '',
+              approvalId: evt.approvalId || '',
+              reason: evt.reason || '',
+              source: evt.source || '',
+              tool: evt.tool || '',
+              status: evt.status || ''
+            });
+          }
+        } catch {
+          /* 推送失败不影响编排主流程 */
+        }
       }
     });
     return orchestratorService;
@@ -3328,8 +3372,14 @@ if (!gotLock) {
       if (rec && rec.actions && rec.actions.length) {
         pushLog(`编排账本启动恢复：${rec.actions.length} 条未完成操作待处理（不自动重发）`, 'sys');
       }
+      const approvalActs = (rec && rec.approvals) || [];
+      if (approvalActs.length) {
+        const expired = approvalActs.filter((a) => a.action === 'expired').length;
+        const handed = approvalActs.filter((a) => a.action === 'escalate-invalidated' || a.action === 'escalate-resume-required').length;
+        pushLog(`编排审批启动核对：${approvalActs.length} 条（仍待确认 ${approvalActs.length - expired - handed}，已超时失效 ${expired}，已转人工处理 ${handed}）`, 'sys');
+      }
     } catch (err) {
-      pushLog(`编排账本不可用，只读工具将回退兼容路径：${(err && err.message) || err}`, 'warn');
+      pushLog(`编排账本不可用：只读工具回退兼容路径；写工具（下载等）在恢复前不可用：${(err && err.message) || err}`, 'warn');
     }
     probeHardware(false).catch(() => {});
     registerIpc();
@@ -3352,6 +3402,11 @@ if (!gotLock) {
     }
     try {
       if (engineUpdater) engineUpdater.cancel();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (orchestratorService) orchestratorService.dispose();
     } catch {
       /* 忽略 */
     }

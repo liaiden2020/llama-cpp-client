@@ -9187,3 +9187,69 @@ body.modal-resizing * {
   margin-top: 0;
 }
 
+/* ==================================================================== */
+/* v4.7.0 P0-②：写工具审批卡（.ap-*）                                   */
+/* 中性石墨底 + 冷雾白文字；青瓷＝等待/完成；月白反白＝唯一主操作；语义红仅失败/危险 */
+/* ==================================================================== */
+.tool-card.is-dim .ap-title { color: #9aa4af; }
+.tool-card.is-dim .ap-row dd { color: #7d8692; }
+.tool-card.is-dim .ap-row dd.path { color: #6b7683; }
+.ap-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ap-ico { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; font-size: 12px; font-weight: 700; line-height: 1; }
+.ap-ico .diamond { width: 7px; height: 7px; border: 1.5px solid var(--v312-celadon-text); transform: rotate(45deg); border-radius: 1px; }
+.ap-ico .ring { width: 11px; height: 11px; border-radius: 50%; border: 2px solid rgba(143, 179, 168, 0.28); border-top-color: var(--v312-celadon-text); animation: ap-spin 1.05s linear infinite; }
+@keyframes ap-spin { to { transform: rotate(360deg); } }
+.ico-wait, .ico-run { background: rgba(143, 179, 168, 0.14); }
+.ico-ok { background: rgba(143, 179, 168, 0.22); color: #dff0ea; }
+.ico-no { background: rgba(235, 238, 242, 0.06); color: #9aa4af; }
+.ico-exp { background: rgba(235, 238, 242, 0.06); color: #8b95a1; }
+.ico-bad { background: rgba(224, 112, 92, 0.16); color: #f0ada0; }
+.ico-warn { background: rgba(217, 179, 108, 0.14); color: #e8c684; }
+.ap-kicker { font-size: 12.5px; font-weight: 600; letter-spacing: 0.05em; color: var(--v312-celadon-text); }
+.ap-kicker.k-no { color: #9aa4af; }
+.ap-kicker.k-exp { color: #8b95a1; }
+.ap-kicker.k-bad { color: #f0ada0; }
+.ap-kicker.k-warn { color: #e8c684; }
+.ap-pill { font-size: 11px; letter-spacing: 0.03em; color: var(--v312-celadon-text); background: var(--v312-celadon-bg); border: 1px solid var(--v312-celadon-line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.ap-pill.pill-bad { color: #f0ada0; background: rgba(224, 112, 92, 0.16); border-color: rgba(224, 112, 92, 0.34); }
+.ap-timer { margin-left: auto; font-size: 12px; color: var(--v312-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ap-timer b { font-weight: 600; font-size: 13px; color: var(--v312-text-2); margin-left: 3px; }
+.ap-right { margin-left: auto; font-size: 11.5px; color: var(--v312-text-3); white-space: nowrap; }
+.ap-title { margin: 11px 0 10px; font-size: 15px; font-weight: 600; color: var(--v312-text); letter-spacing: 0.01em; }
+.ap-rows { margin: 0; padding: 0; border-top: 1px solid rgba(235, 238, 242, 0.06); }
+.ap-state + .ap-rows { margin-top: 12px; }
+.ap-row { display: flex; align-items: baseline; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(235, 238, 242, 0.06); }
+.ap-row dt { flex: none; width: 52px; margin: 0; font-size: 12px; color: var(--v312-text-3); letter-spacing: 0.04em; }
+.ap-row dd { margin: 0; min-width: 0; font-size: 13px; color: var(--v312-text); line-height: 1.5; word-break: break-all; }
+.ap-row dd.path { font-size: 12px; color: var(--v312-text-2); }
+.ap-row dd .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+.ap-sub { margin-left: 8px; font-size: 11.5px; color: var(--v312-text-3); }
+.ap-note { margin-top: 10px; font-size: 12.5px; line-height: 1.6; color: var(--v312-text-2); }
+.ap-state { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; }
+.ap-state .st-mark { flex: none; width: 20px; height: 20px; border-radius: 50%; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; font-size: 11px; font-weight: 700; }
+.ap-state .st-spin { flex: none; width: 12px; height: 12px; margin: 4px 4px 0; border-radius: 50%; border: 2px solid rgba(143, 179, 168, 0.28); border-top-color: var(--v312-celadon-text); animation: ap-spin 1.05s linear infinite; }
+.ap-state .st-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ap-state .st-body b { font-size: 13px; font-weight: 600; letter-spacing: 0.01em; color: var(--v312-text); }
+.ap-state .st-sub { font-size: 12px; line-height: 1.55; color: var(--v312-text-2); word-break: break-word; }
+.ap-state .st-sub.mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.ap-state.is-ok .st-mark { background: rgba(143, 179, 168, 0.22); color: #dff0ea; }
+.ap-state.is-ok .st-body b { color: #dff0ea; }
+.ap-state.is-run .st-body b { color: var(--v312-celadon-text); }
+.ap-state.is-no .st-mark, .ap-state.is-exp .st-mark { background: rgba(235, 238, 242, 0.06); color: #9aa4af; }
+.ap-state.is-no .st-body b, .ap-state.is-exp .st-body b { color: var(--v312-text-2); }
+.ap-state.is-bad .st-mark { background: rgba(224, 112, 92, 0.16); color: #f0ada0; }
+.ap-state.is-bad .st-body b { color: #f0ada0; }
+.ap-state.is-warn .st-mark { background: rgba(217, 179, 108, 0.14); color: #e8c684; }
+.ap-state.is-warn .st-body b { color: #e8c684; }
+.ap-actions { display: flex; align-items: center; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
+.ap-btn { height: 34px; padding: 0 16px; border-radius: 9px; font-family: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0.03em; cursor: pointer; border: 1px solid transparent; transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.ap-btn.ap-primary { background: #e8ebee; border-color: #e8ebee; color: #111317; }
+.ap-btn.ap-primary:hover:not(:disabled) { background: #f5f7f8; border-color: #f5f7f8; }
+.ap-btn.ap-ghost { background: rgba(232, 235, 238, 0.05); border-color: rgba(232, 235, 238, 0.14); color: var(--v312-text); }
+.ap-btn.ap-ghost:hover:not(:disabled) { background: rgba(232, 235, 238, 0.1); border-color: rgba(232, 235, 238, 0.22); }
+.ap-btn:disabled, .ap-btn.is-busy { background: rgba(232, 235, 238, 0.14); border-color: transparent; color: rgba(236, 238, 242, 0.4); cursor: default; }
+.ap-btn:focus-visible { outline: 2px solid var(--v312-celadon-line); outline-offset: 2px; }
+.ap-hint { margin-left: auto; font-size: 12px; color: var(--v312-text-3); }
+.ap-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11px; color: #5f6975; letter-spacing: 0.02em; }
+.ap-foot .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 10.5px; }
+
