@@ -9850,6 +9850,36 @@
     return allEntries[0] || null;
   }
 
+  // v4.7.0 P0-①：只读工具统一经主进程编排账本执行（plan → execute → verified）。
+  // 返回 { ok:true, result, operationId? } 或 { ok:false, error:{code,message}, operationId? }。
+  // 仅当编排层不可用（账本损坏 / 初始化失败 / 旧 preload）时回退到旧直连只读路径 legacy()——两条路都不产生写副作用。
+  async function runOrchestratedRead(tool, args, legacy) {
+    const orch = api && api.orchestrator;
+    let resp = null;
+    if (orch && typeof orch.runRead === 'function') {
+      try {
+        resp = await orch.runRead({ tool, args, meta: { source: 'executeToolTurn' } });
+      } catch (err) {
+        resp = { ok: false, status: 'unavailable', code: 'ORCHESTRATOR_UNAVAILABLE', error: { code: 'ORCHESTRATOR_UNAVAILABLE', message: (err && err.message) || '编排层不可用' } };
+      }
+    }
+    const unavailable = !resp || resp.status === 'unavailable';
+    if (!unavailable) {
+      if (resp.ok === true) return { ok: true, result: resp.result, operationId: resp.operationId };
+      const e = resp.error || {};
+      return { ok: false, operationId: resp.operationId, error: { code: e.code || resp.code || 'TOOL_FAILED', message: e.message || '工具执行失败' } };
+    }
+    if (typeof legacy === 'function') {
+      try {
+        const result = await legacy();
+        return { ok: true, result, fallback: true };
+      } catch (err) {
+        return { ok: false, error: { code: (err && err.code) || 'LEGACY_FAILED', message: (err && err.message) || String(err) } };
+      }
+    }
+    return { ok: false, error: { code: (resp && resp.code) || 'ORCHESTRATOR_UNAVAILABLE', message: (resp && resp.error && resp.error.message) || '编排层不可用' } };
+  }
+
   async function executeToolTurn(conv, msg, userText, agent) {
     toolRunning = true;
     msg.toolPending = true;
@@ -9868,22 +9898,29 @@
           const m = /(?:huggingface\.co|hf-mirror\.com)\/([^/\s]+\/[^/\s?#]+)/i.exec(userText);
           if (m) {
             const repoId = m[1].replace(/\.git$/i, '');
-            const r = await api.hf.detail(repoId);
-            if (r && r.ok !== false) {
-              data = { kind: 'hf-repo', repo: r.repo, groups: r.groups, base: r.base };
-              for (const g of r.groups || []) hfGroupRegistry.set(`${repoId}::${g.key}`, { repoId, group: g });
-              const mains = (r.groups || []).filter((g) => g.role === 'main');
-              summary = `仓库 ${repoId} 找到 ${mains.length} 个主模型量化规格，可直接点下方按钮下载（下载前会自动预检文件头架构）。`;
-              content = `## Hugging Face 仓库：${repoId}\n\n共 ${mains.length} 个可选 GGUF 量化主模型规格。\n\n` + mains.map((g) => `- **${g.label}**（${fmtBytes(g.totalBytes)}，${g.shardCount > 1 ? `${g.shardCount} 片` : '单文件'}）：${(g.fit && g.fit.label) || ''}`).join('\n');
-            } else {
-              throw new Error((r && r.error) || '读取仓库失败');
-            }
+            const res = await runOrchestratedRead('hf-search', { action: 'detail', repoId }, async () => {
+              const r = await api.hf.detail(repoId);
+              if (!r || r.ok === false) throw new Error((r && r.error) || '读取仓库失败');
+              return r;
+            });
+            if (!res.ok) throw new Error(res.error.message || '读取仓库失败');
+            const r = res.result;
+            data = { kind: 'hf-repo', repo: r.repo, groups: r.groups, base: r.base };
+            for (const g of r.groups || []) hfGroupRegistry.set(`${repoId}::${g.key}`, { repoId, group: g });
+            const mains = (r.groups || []).filter((g) => g.role === 'main');
+            summary = `仓库 ${repoId} 找到 ${mains.length} 个主模型量化规格，可直接点下方按钮下载（下载前会自动预检文件头架构）。`;
+            content = `## Hugging Face 仓库：${repoId}\n\n共 ${mains.length} 个可选 GGUF 量化主模型规格。\n\n` + mains.map((g) => `- **${g.label}**（${fmtBytes(g.totalBytes)}，${g.shardCount > 1 ? `${g.shardCount} 片` : '单文件'}）：${(g.fit && g.fit.label) || ''}`).join('\n');
           } else {
             throw new Error('请提供完整的仓库地址，例如 https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF');
           }
         } else if (isAll || (userText.trim().length <= 8 && /体检|扫描|检查/.test(userText))) {
-          const scan = await api.scanModelHealth();
-          if (!scan || scan.ok === false) throw new Error((scan && scan.message) || '全库体检失败');
+          const res = await runOrchestratedRead('model-doctor', { action: 'scan' }, async () => {
+            const scan = await api.scanModelHealth();
+            if (!scan || scan.ok === false) throw new Error((scan && scan.message) || '全库体检失败');
+            return scan;
+          });
+          if (!res.ok) throw new Error(res.error.message || '全库体检失败');
+          const scan = res.result;
           healthMap = {};
           for (const it of scan.items || []) {
             healthMap[it.modelId] = it;
@@ -9906,17 +9943,33 @@
           const target = pickTargetModelForDoctor(userText);
           if (!target) {
             // 目录为空：跑全库扫描给出明确引导
-            const scan = await api.scanModelHealth();
+            const res = await runOrchestratedRead('model-doctor', { action: 'scan' }, async () => {
+              const scan = await api.scanModelHealth();
+              if (!scan || scan.ok === false) throw new Error((scan && scan.message) || '全库体检失败');
+              return scan;
+            });
+            if (!res.ok) throw new Error(res.error.message || '全库体检失败');
+            const scan = res.result;
             data = { kind: 'health-scan', scan };
             summary = '模型目录里目前没有找到 .gguf 主模型文件。请先确认「设置 → 服务与启动」里的模型目录是否正确，或者让我帮你在线下载一个标准 GGUF 模型。';
             content = healthScanToMarkdown(scan || { dir: '', total: 0, okCount: 0, warnCount: 0, errorCount: 0, items: [] });
           } else {
             const isErrorAsk = /报错|失败|加载不|打不开|不能用|出错|崩|为什么|无法|跑不起来|闪退|退出/.test(userText);
-            const rep = await diagnoseOneModel({
+            const modelStatus = isErrorAsk || target.status === 'failed' ? 'failed' : target.status || undefined;
+            const diagArgs = { action: 'diagnose', modelId: target.id };
+            if (target.filePath) diagArgs.filePath = target.filePath;
+            if (modelStatus) diagArgs.modelStatus = modelStatus;
+            const res = await runOrchestratedRead('model-doctor', diagArgs, async () => diagnoseOneModel({
               modelId: target.id,
               filePath: target.filePath,
-              modelStatus: isErrorAsk || target.status === 'failed' ? 'failed' : target.status || undefined
-            });
+              modelStatus
+            }));
+            if (!res.ok) throw new Error(res.error.message || '无法读取该模型的诊断信息');
+            const rep = res.result;
+            if (rep && rep.modelId) {
+              healthMap[rep.modelId] = rep;
+              if (rep.fileName) healthMap[rep.fileName] = rep;
+            }
             data = { kind: 'diagnosis', report: rep };
             summary =
               rep.severity === 'error'
@@ -9927,10 +9980,20 @@
         }
       } else if (toolKey === 'prompt-studio' || (Array.isArray(agent.tools) && agent.tools.includes('prompt-studio'))) {
         // 提示词工坊：离线先问 3 个关键问题澄清想法（不访问网络、不需要模型在线）
-        const domain = PromptStudio.detectDomain(userText);
-        const questions = PromptStudio.buildQuestions(domain, userText);
-        const selections = PromptStudio.defaultSelections(questions);
-        const domainLabel = (PromptStudio.DOMAINS.find((d) => d.key === domain) || {}).label || '提示词';
+        const prepareLocal = () => {
+          const d = PromptStudio.detectDomain(userText);
+          const qs = PromptStudio.buildQuestions(d, userText);
+          const ss = PromptStudio.defaultSelections(qs);
+          const label = (PromptStudio.DOMAINS.find((x) => x.key === d) || {}).label || '提示词';
+          return { domain: d, domainLabel: label, questions: qs, selections: ss };
+        };
+        const res = await runOrchestratedRead('prompt-studio', { userText }, async () => prepareLocal());
+        if (!res.ok) throw new Error(res.error.message || '提示词工坊预处理失败');
+        const ps = res.result || prepareLocal();
+        const domain = ps.domain;
+        const questions = ps.questions || [];
+        const selections = ps.selections || {};
+        const domainLabel = ps.domainLabel || '提示词';
         data = {
           kind: 'ps-questions',
           domain,
@@ -9954,8 +10017,13 @@
         const repoId = urlMatch ? urlMatch[1].replace(/\.git$/i, '') : repoMatch ? `${repoMatch[1]}/${repoMatch[2]}` : '';
         const wantDetail = urlMatch || (repoId && (/详情|这个仓库|下载|看看|版本|量化/.test(userText) || userText.trim().length < repoId.length + 8));
         if (wantDetail && repoId) {
-          const r = await api.hf.detail(repoId);
-          if (!r || r.ok === false) throw new Error((r && r.error) || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
+          const res = await runOrchestratedRead('hf-search', { action: 'detail', repoId }, async () => {
+            const r = await api.hf.detail(repoId);
+            if (!r || r.ok === false) throw new Error((r && r.error) || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
+            return r;
+          });
+          if (!res.ok) throw new Error(res.error.message || `未找到仓库 ${repoId}（请确认仓库名拼写是否正确、仓库是否公开）`);
+          const r = res.result;
           data = { kind: 'hf-repo', repo: r.repo, groups: r.groups, base: r.base };
           for (const g of r.groups || []) hfGroupRegistry.set(`${repoId}::${g.key}`, { repoId, group: g });
           const mains = (r.groups || []).filter((g) => g.role === 'main');
@@ -9965,19 +10033,29 @@
             mains.map((g) => `- **${g.label}**：${fmtBytes(g.totalBytes)}（${g.shardCount > 1 ? `${g.shardCount} 分片` : '单文件'}） — ${(g.fit && g.fit.label) || ''}`).join('\n') +
             `\n\n${r.repo.isStrataRepo ? '> 注意：该仓库包含 Strata PLE 专用分包，请只下普通主模型量化。\n' : ''}`;
         } else {
-          let r = await api.hf.recommend({ intent: userText, limit: 6 });
+          const recRes = await runOrchestratedRead('hf-search', { action: 'recommend', intent: userText, limit: 6 }, async () => {
+            const r = await api.hf.recommend({ intent: userText, limit: 6 });
+            if (!r || r.ok === false) throw new Error((r && r.error) || '搜索 Hugging Face 失败');
+            return r;
+          });
+          if (!recRes.ok) {
+            throw new Error(`${recRes.error.message || '搜索 Hugging Face 失败'}。当前网络若无法访问官网，可在「设置 → 下载与网络」把线路设为「国内镜像（自动回退）」或填入 HTTP 代理后重试。`);
+          }
+          let r = recRes.result;
           let isRecommend = true;
           if (r && r.ok !== false && (!r.items || !r.items.length)) {
             // 推荐召回为空时退化为直接关键词搜索（最新优先）
             const qClean = userText.replace(/推荐|帮我|找一下|找找|下载|最新|模型/g, ' ').replace(/\s+/g, ' ').trim() || userText;
-            const s = await api.hf.search({ query: qClean, sort: 'lastModified', limit: 12 });
-            if (s && s.ok !== false) {
-              r = { ...s, intent: userText, items: s.items.map((it) => ({ ...it, reasons: [], topPick: null })) };
+            const srchRes = await runOrchestratedRead('hf-search', { action: 'search', query: qClean, sort: 'lastModified', limit: 12 }, async () => {
+              const s = await api.hf.search({ query: qClean, sort: 'lastModified', limit: 12 });
+              if (!s || s.ok === false) throw new Error((s && s.error) || '搜索 Hugging Face 失败');
+              return s;
+            });
+            if (srchRes.ok) {
+              const s = srchRes.result;
+              r = { ...s, intent: userText, items: (s.items || []).map((it) => ({ ...it, reasons: [], topPick: null })) };
               isRecommend = false;
             }
-          }
-          if (!r || r.ok === false) {
-            throw new Error(`${(r && r.error) || '搜索 Hugging Face 失败'}。当前网络若无法访问官网，可在「设置 → 下载与网络」把线路设为「国内镜像（自动回退）」或填入 HTTP 代理后重试。`);
           }
           data = { kind: 'hf-recommend', intent: userText, items: r.items || [], base: r.base || '', recommend: isRecommend };
           summary = (r.items && r.items.length)

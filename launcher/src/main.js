@@ -23,6 +23,7 @@ const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-pre
 const mediaGc = require('./main/media-gc');
 const mediaTools = require('./main/media-tools');
 const whisperRunner = require('./main/whisper-runner');
+const { createOrchestratorService } = require('./main/orchestrator-service');
 
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
@@ -2820,6 +2821,24 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     })
   );
 
+  // v4.7.0 P0-①：Agent 只读工具统一经编排账本（plan → execute → verified）
+  ipcMain.handle('orchestrator:runRead', async (_e, payload) => {
+    try {
+      return await getOrchestratorService().runReadTool(payload || {});
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+  ipcMain.handle('orchestrator:status', () => {
+    try {
+      return getOrchestratorService().getStatus();
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+
   // 窗口控制
   ipcMain.handle('win:minimize', () => win && win.minimize());
   ipcMain.handle('win:maximize', () => {
@@ -2890,6 +2909,48 @@ function getHfService() {
     onFileDownloaded: () => {}
   });
   return hfService;
+}
+
+// ---------------------------------------------------------------------------
+// Agent 工具编排服务单例（v4.7.0 P0-①：只读工具接账本）
+// 账本放 userData/orchestrator-ledger.json；账本损坏时 fail-closed（不覆盖、不重置），
+// 并把不可用状态抛给调用方，由渲染层回退旧直连只读路径。
+// ---------------------------------------------------------------------------
+
+let orchestratorService = null;
+let orchestratorInitError = null;
+function getOrchestratorService() {
+  if (orchestratorService) return orchestratorService;
+  if (orchestratorInitError) {
+    const e = new Error(orchestratorInitError.message);
+    e.code = orchestratorInitError.code;
+    throw e;
+  }
+  try {
+    orchestratorService = createOrchestratorService({
+      ledgerPath: path.join(app.getPath('userData'), 'orchestrator-ledger.json'),
+      deps: {
+        scanAllModelsHealth: () => scanAllModelsHealth(),
+        diagnoseModelReport: (opts) => diagnoseModelReport(opts),
+        probeHardware: (force) => probeHardware(force),
+        getHfService: () => getHfService()
+      },
+      eventSink: (evt) => {
+        if (!evt) return;
+        const tail = evt.operationId ? ` · ${evt.operationId}` : '';
+        pushLog(`[编排] ${evt.type}${evt.tool ? ` · ${evt.tool}` : ''}${tail}`, 'sys');
+      }
+    });
+    return orchestratorService;
+  } catch (err) {
+    orchestratorInitError = {
+      code: (err && err.code) || 'ORCHESTRATOR_INIT_FAILED',
+      message: (err && err.message) || String(err)
+    };
+    const e = new Error(orchestratorInitError.message);
+    e.code = orchestratorInitError.code;
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3261,6 +3322,15 @@ if (!gotLock) {
     const r = resolveLlama();
     if (r) llamaVersion = await probeLlamaVersion(r.exe);
     getHfService();
+    // v4.7.0 P0-①：编排账本启动恢复——只把在途 dispatched 操作转 ambiguous 等待对账，绝不自动重发请求
+    try {
+      const rec = getOrchestratorService().recover();
+      if (rec && rec.actions && rec.actions.length) {
+        pushLog(`编排账本启动恢复：${rec.actions.length} 条未完成操作待处理（不自动重发）`, 'sys');
+      }
+    } catch (err) {
+      pushLog(`编排账本不可用，只读工具将回退兼容路径：${(err && err.message) || err}`, 'warn');
+    }
     probeHardware(false).catch(() => {});
     registerIpc();
     createWindow();

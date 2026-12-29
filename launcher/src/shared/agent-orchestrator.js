@@ -28,6 +28,10 @@
  *
  * 账本：单个 JSON 文件（默认由调用方传入路径），每次状态转换用「临时文件 + rename」原子替换。
  * 损坏的账本会抛错 fail-closed，绝不静默清空（审计/幂等依据不可丢）。
+ *
+ * 工具契约字段：name / risk('read'|'write') / approval('none'|'required'|默认由 risk 推导) / inputSchema（JSON Schema 子集）/
+ *   validate(args)（可选，跨字段校验，返回错误字符串或数组）/ timeoutMs / maxAttempts / invoke(args, ctx) /
+ *   verify(result, ctx)（可选）/ reconcile(args, ctx)（可选）。只读工具可不提供 verify/reconcile（默认以 invoke 结果摘要为证据）。
  */
 
 const fs = require('node:fs');
@@ -252,6 +256,19 @@ class Orchestrator {
     const validation = validateSchema(def.inputSchema, args);
     if (!validation.ok) {
       throw new OrchestratorError('VALIDATION', `工具 ${tool} 参数校验失败：${validation.errors.join('；')}`);
+    }
+    // 可选：契约可提供 def.validate(args) 做跨字段约束（JSON Schema 子集表达不了的规则），返回错误字符串或数组
+    if (typeof def.validate === 'function') {
+      let extra;
+      try {
+        extra = def.validate(args);
+      } catch (err) {
+        extra = [(err && err.message) || String(err)];
+      }
+      const errs = Array.isArray(extra) ? extra.filter(Boolean) : typeof extra === 'string' && extra ? [extra] : [];
+      if (errs.length) {
+        throw new OrchestratorError('VALIDATION', `工具 ${tool} 参数校验失败：${errs.join('；')}`);
+      }
     }
     const opId = operationId || newId('op');
     if (this.state.operations[opId]) throw new OrchestratorError('DUPLICATE_OPERATION', `操作 ${opId} 已存在（同一 business operation 不应重复 plan）`);

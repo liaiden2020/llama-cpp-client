@@ -81,6 +81,10 @@ contextBridge.exposeInMainWorld('launcher', {
     importText: (payload) => ipcRenderer.invoke('skills:importText', payload),
     remove: (id) => ipcRenderer.invoke('skills:remove', id)
   },
+  orchestrator: {
+    runRead: (payload) => ipcRenderer.invoke('orchestrator:runRead', payload || {}),
+    status: () => ipcRenderer.invoke('orchestrator:status')
+  },
   engine: {
     status: () => ipcRenderer.invoke('engine:status'),
     proxyInfo: () => ipcRenderer.invoke('engine:proxyInfo'),
