@@ -2689,3 +2689,41 @@ body.shell-b[data-sidebar="collapsed"] .b-body { grid-template-columns: 0 minmax
 body.shell-b[data-sidebar="collapsed"] .b-library { width: 0; min-width: 0; padding-left: 0; padding-right: 0; border-right: 0; overflow: hidden; opacity: 0; pointer-events: none; }
 body.shell-b[data-sidebar="collapsed"] .b-sidebar-resizer { display: none; }
 .shell-b .b-rdock-resizer { touch-action: none; }
+
+/* v4.4/v4.5 媒体设置、任务进度与场景切点 */
+.shell-b .media-card { border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; margin: 0 0 12px; background: var(--surface); }
+.shell-b .media-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.shell-b .media-card-head .chip { flex: none; margin-top: 2px; }
+.shell-b .media-path-row { display: flex; align-items: center; gap: 7px; }
+.shell-b .media-path-row .input { flex: 1; min-width: 0; }
+.shell-b .media-storage-stats { padding: 9px 11px; border-radius: 9px; background: var(--jade-soft); border: 1px solid var(--jade-line); color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.shell-b .media-cleanup-result { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2, rgba(23,32,30,.04)); color: var(--muted); font-size: 12px; line-height: 1.55; }
+.shell-b .media-download { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); }
+.shell-b .media-download-bar { height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.shell-b .media-download-bar > span { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--jade); transition: width .2s ease; }
+.shell-b .media-task { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--jade-line); background: var(--jade-soft); color: var(--ink-2); font-size: 12px; }
+.shell-b .media-task[hidden] { display: none; }
+.shell-b .media-task-spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--jade-line); border-top-color: var(--jade); animation: media-task-spin .8s linear infinite; flex: none; }
+@keyframes media-task-spin { to { transform: rotate(360deg); } }
+.shell-b .media-task-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-b .media-task-bar { width: 84px; height: 4px; border-radius: 99px; background: var(--line); overflow: hidden; flex: none; }
+.shell-b .media-task-bar > i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--jade); transition: width .18s ease; }
+.shell-b .msg-video-frame.is-scene-cut { outline: 1.5px solid var(--jade); outline-offset: -1px; }
+.shell-b .msg-video-frame.is-scene-cut .msg-video-frame-ts { color: var(--jade-deep); font-weight: 600; }
+.shell-b .chip.is-warn { color: #8a6418; border-color: rgba(180, 130, 30, .28); background: rgba(214, 168, 55, .1); }
+.shell-b .msg-video-card.is-open .msg-video-frames[hidden] { display: none; }
+.shell-b .msg-video-tabs { display: none; gap: 4px; padding: 0 9px 8px; }
+.shell-b .msg-video-card.is-open .msg-video-tabs { display: flex; }
+.shell-b .msg-video-tab { padding: 3px 9px; border: 1px solid var(--line); border-radius: 99px; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.shell-b .msg-video-tab:hover { background: var(--surface2); color: var(--ink); }
+.shell-b .msg-video-tab.is-active { background: var(--jade-soft); border-color: var(--jade-line); color: var(--jade-deep); font-weight: 600; }
+.shell-b .msg-video-transcript { display: none; padding: 9px 11px 11px; border-top: 1px solid var(--line); }
+.shell-b .msg-video-card.is-open .msg-video-transcript:not([hidden]) { display: block; }
+.shell-b .msg-video-transcript-meta { font-size: 10.5px; color: var(--dim); margin-bottom: 6px; }
+.shell-b .msg-video-transcript-body { max-height: 230px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+.shell-b .msg-video-transcript-line { margin: 0; display: flex; gap: 8px; }
+.shell-b .msg-video-transcript-ts { flex: none; font: 10px/1.9 var(--mono); color: var(--jade-deep); opacity: .75; }
+.shell-b .attach-chip.is-video { max-width: 400px; }
+.shell-b .attach-chip .attach-act { flex: none; padding: 1px 7px; border: 1px solid var(--jade-line); border-radius: 99px; background: var(--surface); color: var(--jade-deep); font-size: 10px; line-height: 1.6; cursor: pointer; white-space: nowrap; }
+.shell-b .attach-chip .attach-act:hover { background: var(--jade-soft); }
+.shell-b .attach-chip .attach-transcript-tag { flex: none; font-size: 10px; color: var(--jade-deep); opacity: .8; white-space: nowrap; }

@@ -4,8 +4,9 @@
 /LICENSE-LLVM-OpenMP
 /*.zip
 
-# 打包时由 launcher/scripts/build.js 从项目根同步的 llama 二进制副本
-launcher/vendor/
+# 打包时由 launcher/scripts/build.js 从项目根同步的 llama 二进制副本（仅忽略 llama；内置 whisper 组件随源码保留）
+launcher/vendor/*
+!launcher/vendor/whisper/
 
 # 依赖与构建产物
 launcher/node_modules/

@@ -23,6 +23,26 @@ contextBridge.exposeInMainWorld('launcher', {
   },
   loadImage: (imageId) => ipcRenderer.invoke('app:loadImage', imageId),
   loadVideoData: (videoId) => ipcRenderer.invoke('app:loadVideoData', videoId),
+  chatMediaStats: (payload) => ipcRenderer.invoke('app:chatMediaStats', payload || {}),
+  cleanupChatMedia: (payload) => ipcRenderer.invoke('app:cleanupChatMedia', payload || {}),
+  pickFfmpeg: () => ipcRenderer.invoke('app:pickFfmpeg'),
+  probeFfmpeg: (payload) => ipcRenderer.invoke('app:probeFfmpeg', payload || {}),
+  mediaToolsStatus: () => ipcRenderer.invoke('app:mediaToolsStatus'),
+  mediaJobCancel: (jobId) => ipcRenderer.invoke('app:mediaJobCancel', jobId),
+  ffmpegProbeVideo: (payload) => ipcRenderer.invoke('app:ffmpegProbeVideo', payload || {}),
+  ffmpegProbeFrames: (payload) => ipcRenderer.invoke('app:ffmpegProbeFrames', payload || {}),
+  ffmpegExtractFrames: (payload) => ipcRenderer.invoke('app:ffmpegExtractFrames', payload || {}),
+  whisperStatus: () => ipcRenderer.invoke('app:whisperStatus'),
+  whisperDownloadModel: (payload) => ipcRenderer.invoke('app:whisperDownloadModel', payload || {}),
+  whisperCancelDownload: () => ipcRenderer.invoke('app:whisperCancelDownload'),
+  whisperRemoveModel: (payload) => ipcRenderer.invoke('app:whisperRemoveModel', payload || {}),
+  transcribeAudio: (payload) => ipcRenderer.invoke('app:transcribeAudio', payload || {}),
+  extractAudioWav: (payload) => ipcRenderer.invoke('app:extractAudioWav', payload || {}),
+  onWhisperProgress: (cb) => {
+    const listener = (_e, evt) => cb(evt);
+    ipcRenderer.on('whisper:progress', listener);
+    return () => ipcRenderer.removeListener('whisper:progress', listener);
+  },
   start: () => ipcRenderer.invoke('llama:start'),
   stop: () => ipcRenderer.invoke('llama:stop'),
   restart: () => ipcRenderer.invoke('llama:restart'),

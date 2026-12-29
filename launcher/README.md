@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.3.0`（本地构建，暂不推送 GitHub；GitHub 最新已发布为 `v4.0.0`。v4.3.0 新增剪贴板文件型图片/视频右键粘贴、视频关键帧多模态识别、技能分类折叠与关键词自动加载、左侧栏常驻开关与拖拽调宽、右侧「会话工具」栏，并修复纯图片默认提问与视频 IPC/抽帧边界；累积包含 v4.2.0 全流程收口、v4.1.0 输入体验与生图/生视频提示词技能、v4.0.0 白瓷书桌；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS）。
+当前版本：`v4.6.0`（本地构建，暂不推送 GitHub；GitHub 最新已发布为 `v4.0.0`）。v4.6.0 合并三阶段增强：媒体缓存治理与孤儿清理（设置 → 媒体与缓存）、长视频自适应抽帧（切点检测 + 时长分档预算 + 精细模式）、视频兼容双引擎（Chromium 原生解码 HEVC/MKV，失败自动用 ffmpeg 兜底，支持 AVI/WMV/FLV/MTS/3GP 等）、本地音轨转写（内置 whisper.cpp + 按需下载 base/small 模型，WebAudio/ffmpeg 提取音轨，长音频切片合并，消息卡片台词页签与 Markdown 导出）。累积包含 v4.3.0 右键粘贴图片/视频关键帧/技能自动加载/双侧可调栏、v4.2.0 全流程收口、v4.1.0 输入体验、v4.0.0 白瓷书桌；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS。
 
 ---
 
@@ -20,6 +20,9 @@ launcher/
 │  ├─ main/
 │  │  ├─ engine-updater.js   v3.7–v3.9 引擎更新：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
 │  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / HTTP 正向代理 / 预检 / 断点续传下载
+│  │  ├─ media-gc.js         v4.4 聊天媒体引用分析与孤儿清理计划
+│  │  ├─ media-tools.js      v4.5 ffmpeg 探测 / 视频探测 / 抽帧 / 音轨提取（16k 单声道 WAV）
+│  │  ├─ whisper-runner.js   v4.6 whisper.cpp 模型清单 / JSON 解析 / 切片合并 / whisper-cli 调用
 │  │  └─ skill-store.js      聊天技能存储：读取 catalog、从 URL/文本导入 SKILL.md、去重与移除（不执行脚本）
 │  ├─ shared/
 │  │  ├─ model-doctor.js     GGUF 头解析、架构白名单、分片合并、PLE/mmproj 诊断

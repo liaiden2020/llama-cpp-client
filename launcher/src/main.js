@@ -6,7 +6,7 @@
  * 界面层（renderer）负责：聊天客户端、会话、设置抽屉；直接通过 HTTP 访问本机 llama-server
  */
 
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, net, session } = require('electron');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const fs = require('node:fs');
@@ -19,6 +19,9 @@ const { createHfService } = require('./main/hf-service');
 const { createEngineUpdater } = require('./main/engine-updater');
 const { createSkillStore } = require('./main/skill-store');
 const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-preset');
+const mediaGc = require('./main/media-gc');
+const mediaTools = require('./main/media-tools');
+const whisperRunner = require('./main/whisper-runner');
 
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
@@ -69,7 +72,10 @@ const DEFAULT_SETTINGS = {
   engineDownloadSource: 'official', // v3.8 引擎下载源：official（GitHub 官方直连）| custom（自定义加速源优先，失败自动回退官方）
   engineCustomSource: '', // v3.8 旧单源字段（保留兼容；v3.9 起与 engineCustomSources 首项同步）
   engineCustomSources: [], // v3.9 自定义引擎加速源列表（最多 3 个，按顺序回退）
-  hfToken: '' // 可选 HF Access Token，提升接口限流额度
+  hfToken: '', // 可选 HF Access Token，提升接口限流额度
+  ffmpegPath: '', // v4.5 可选：外部 ffmpeg.exe 路径（留空自动探测 PATH / 内置 resources/bin）
+  whisperModel: 'base-q5_1', // v4.6 音轨转写模型档位：base-q5_1 | small-q5_1
+  whisperExe: '' // v4.6 可选：自定义 whisper-cli.exe 路径（留空自动探测内置 / 系统 PATH）
 };
 
 // 影响 llama serve 进程命令行的键：仅当这些键变化且子进程在跑时才重启服务
@@ -266,6 +272,21 @@ function validateSettingsPatch(patch) {
     const tk = String(patch.hfToken || '').trim();
     if (/\s/.test(tk)) return fail('HF Token 内不应包含空格或换行');
     value.hfToken = tk.slice(0, 200);
+  }
+  if ('ffmpegPath' in patch) {
+    const p = String(patch.ffmpegPath || '').trim();
+    if (p.length > 500 || /[\r\n]/.test(p)) return fail('ffmpeg 路径过长或包含非法字符');
+    value.ffmpegPath = p;
+  }
+  if ('whisperExe' in patch) {
+    const p = String(patch.whisperExe || '').trim();
+    if (p.length > 500 || /[\r\n]/.test(p)) return fail('whisper-cli 路径过长或包含非法字符');
+    value.whisperExe = p;
+  }
+  if ('whisperModel' in patch) {
+    const v = String(patch.whisperModel || '').trim().toLowerCase();
+    if (!['base-q5_1', 'small-q5_1'].includes(v)) return fail('转写模型仅支持 base-q5_1 或 small-q5_1');
+    value.whisperModel = v;
   }
   return { ok: true, message: '', value };
 }
@@ -1318,13 +1339,19 @@ const IMAGE_EXT_FOR_MIME = {
   'image/gif': 'gif',
   'image/bmp': 'bmp'
 };
-// v4.3：视频附件（主进程只负责校验/落盘/按需读回，拆帧在渲染层用 <video> + <canvas> 完成，不依赖外部 ffmpeg）
-const VIDEO_EXTS = ['mp4', 'm4v', 'webm', 'mov', 'ogv'];
+// v4.3：视频附件（主进程负责校验/落盘/按需读回）；v4.5 扩展 HEVC/ProRes/MKV/AVI 等容器，浏览器解码失败时由 ffmpeg 兜底
+const VIDEO_EXTS = ['mp4', 'm4v', 'webm', 'mov', 'ogv', 'mkv', 'avi', 'wmv', 'flv', 'mts', 'm2ts', '3gp'];
 const VIDEO_EXT_FOR_MIME = {
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'video/webm': 'webm',
-  'video/ogg': 'ogv'
+  'video/ogg': 'ogv',
+  'video/x-matroska': 'mkv',
+  'video/x-msvideo': 'avi',
+  'video/x-ms-wmv': 'wmv',
+  'video/x-flv': 'flv',
+  'video/mp2t': 'mts',
+  'video/3gpp': '3gp'
 };
 const VIDEO_MAX_BYTES = 80 * 1024 * 1024;
 
@@ -1346,8 +1373,20 @@ function sniffVideoMime(buf) {
     if (brand.startsWith('qt')) return 'video/quicktime';
     return 'video/mp4';
   }
-  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  // EBML：webm / mkv 共用容器头，按 DocType 区分
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+    const head = buf.subarray(0, Math.min(buf.length, 256)).toString('latin1').toLowerCase();
+    if (head.includes('webm')) return 'video/webm';
+    return 'video/x-matroska';
+  }
   if (buf.subarray(0, 4).toString('ascii') === 'OggS') return 'video/ogg';
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'AVI ') return 'video/x-msvideo';
+  if (buf[0] === 0x30 && buf[1] === 0x26 && buf[2] === 0xb2 && buf[3] === 0x75) return 'video/x-ms-wmv';
+  if (buf.subarray(0, 3).toString('ascii') === 'FLV') return 'video/x-flv';
+  // MPEG-TS：188 字节同步字节 0x47
+  if (buf[0] === 0x47 && (buf.length < 189 || buf[188] === 0x47)) return 'video/mp2t';
+  const brand3 = buf.subarray(4, 8).toString('ascii');
+  if (brand3 === '3gp4' || brand3 === '3gp5' || brand3 === '3g2a') return 'video/3gpp';
   return '';
 }
 
@@ -1407,7 +1446,7 @@ function readAttachmentFile(filePath) {
     if (stat.size > VIDEO_MAX_BYTES) throw new Error(`视频超过 ${Math.round(VIDEO_MAX_BYTES / 1024 / 1024)} MB 上限`);
     const buf = fs.readFileSync(filePath);
     const mime = sniffVideoMime(buf);
-    if (!mime) throw new Error('视频格式无效或不受支持（仅支持 MP4 / M4V / WebM / MOV / OGV）');
+    if (!mime) throw new Error('视频格式无效或不受支持（仅支持 MP4 / M4V / WebM / MOV / OGV / MKV / AVI / WMV / FLV / MTS / M2TS / 3GP）');
     const saved = persistChatVideo(buf, mime);
     return {
       kind: 'video',
@@ -1700,20 +1739,33 @@ function loadChatVideoData(videoId) {
   const id = String(videoId || '');
   if (!/^vid_[a-z0-9_]{6,48}$/i.test(id)) return { ok: false, error: '无效的视频标识' };
   const dir = chatVideosDir();
-  for (const ext of ['mp4', 'mov', 'webm', 'ogv', 'm4v']) {
+  for (const ext of ['mp4', 'mov', 'webm', 'ogv', 'm4v', 'mkv', 'avi', 'wmv', 'flv', 'mts', 'm2ts', '3gp']) {
     const filePath = path.join(dir, `${id}.${ext}`);
     try {
       if (!fs.existsSync(filePath)) continue;
       const buf = fs.readFileSync(filePath);
-      const mime = sniffVideoMime(buf) || `video/${ext === 'mov' ? 'quicktime' : ext === 'ogv' ? 'ogg' : 'mp4'}`;
+      const mime = sniffVideoMime(buf) || `video/${ext === 'mov' ? 'quicktime' : ext === 'ogv' ? 'ogg' : ext === 'mkv' ? 'x-matroska' : ext === 'avi' ? 'x-msvideo' : ext === 'wmv' ? 'x-ms-wmv' : ext === 'flv' ? 'x-flv' : ext === 'mts' || ext === 'm2ts' ? 'mp2t' : 'mp4'}`;
       // v4.3：返回原始字节而非 base64 dataURL，避免 80MB 视频在 IPC 中再膨胀 33%；
       // 渲染层用 Blob URL 交给 <video> 解码，抽帧完成后立即 revoke。
-      return { ok: true, mime, bytes: buf };
+      return { ok: true, mime, ext, bytes: buf };
     } catch {
       return { ok: false, error: '读取视频失败' };
     }
   }
   return { ok: false, error: '视频文件已不存在' };
+}
+
+function findChatVideoPath(videoId) {
+  const id = String(videoId || '');
+  if (!/^vid_[a-z0-9_]{6,48}$/i.test(id)) return '';
+  const dir = chatVideosDir();
+  for (const ext of ['mp4', 'mov', 'webm', 'ogv', 'm4v', 'mkv', 'avi', 'wmv', 'flv', 'mts', 'm2ts', '3gp']) {
+    const filePath = path.join(dir, `${id}.${ext}`);
+    try {
+      if (fs.existsSync(filePath)) return filePath;
+    } catch {}
+  }
+  return '';
 }
 
 function loadChatImage(imageId) {
@@ -1732,6 +1784,429 @@ function loadChatImage(imageId) {
     }
   }
   return { ok: false, error: '图片文件已不存在' };
+}
+
+// ---------------------------------------------------------------------------
+// v4.4 聊天媒体缓存治理 / v4.5 视频工具探测
+// ---------------------------------------------------------------------------
+
+function scanChatMediaDir(dir, kind) {
+  const out = [];
+  try {
+    if (!fs.existsSync(dir)) return out;
+    for (const name of fs.readdirSync(dir)) {
+      try {
+        const st = fs.statSync(path.join(dir, name));
+        if (!st.isFile()) continue;
+        out.push({ name, size: st.size, mtimeMs: st.mtimeMs });
+      } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+function mediaRefsFromPayload(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const src = p.refs && typeof p.refs === 'object' ? p.refs : p;
+  return {
+    imageIds: Array.isArray(src.imageIds) ? src.imageIds : [],
+    videoIds: Array.isArray(src.videoIds) ? src.videoIds : [],
+    keepImageIds: Array.isArray(src.keepImageIds) ? src.keepImageIds : [],
+    keepVideoIds: Array.isArray(src.keepVideoIds) ? src.keepVideoIds : []
+  };
+}
+
+function computeChatMediaPlan(payload) {
+  const refs = mediaRefsFromPayload(payload);
+  const imageFiles = scanChatMediaDir(chatImagesDir(), 'image');
+  const videoFiles = scanChatMediaDir(chatVideosDir(), 'video');
+  return mediaGc.planCleanup({ imageFiles, videoFiles, refs });
+}
+
+function ffmpegStatus() {
+  const resolved = mediaTools.resolveFfmpeg({ ffmpegPath: settings.ffmpegPath, resourcesPath: process.resourcesPath });
+  if (!resolved) return { available: false, path: '', source: 'none', version: '' };
+  const probed = mediaTools.probeFfmpeg(resolved.path);
+  return {
+    available: !!probed.ok,
+    path: resolved.path,
+    source: resolved.source,
+    version: probed.version || '',
+    error: probed.ok ? '' : probed.error || ''
+  };
+}
+
+function chatMediaStats(payload) {
+  const plan = computeChatMediaPlan(payload);
+  const stats = { images: {}, videos: {} };
+  for (const kind of ['images', 'videos']) {
+    const dir = kind === 'images' ? chatImagesDir() : chatVideosDir();
+    const files = scanChatMediaDir(dir, kind === 'images' ? 'image' : 'video');
+    const managed = files.filter((f) => mediaGc.parseManagedFile(f.name, kind === 'images' ? 'image' : 'video'));
+    const bytes = managed.reduce((n, f) => n + (Number(f.size) || 0), 0);
+    stats[kind] = { count: managed.length, bytes };
+  }
+  return {
+    ok: true,
+    images: stats.images,
+    videos: stats.videos,
+    totalBytes: stats.images.bytes + stats.videos.bytes,
+    pendingImages: plan.imageDelete.length,
+    pendingVideos: plan.videoDelete.length,
+    pendingBytes: plan.summary.deleteBytes,
+    ffmpeg: ffmpegStatus(),
+    whisperModel: settings.whisperModel || 'base-q5_1'
+  };
+}
+
+function cleanupChatMedia(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const plan = computeChatMediaPlan(p);
+  const deleted = { images: 0, videos: 0 };
+  let freedBytes = 0;
+  const errors = [];
+  const removeList = (dir, files, kind, key) => {
+    for (const f of files) {
+      const safeName = path.basename(String(f.name || ''));
+      if (!mediaGc.parseManagedFile(safeName, kind)) continue;
+      const full = path.join(dir, safeName);
+      if (path.dirname(full) !== dir) continue;
+      try {
+        fs.unlinkSync(full);
+        deleted[key] += 1;
+        freedBytes += Number(f.size) || 0;
+      } catch (err) {
+        if (err && err.code !== 'ENOENT') errors.push(`${safeName}: ${err.message}`);
+      }
+    }
+  };
+  removeList(chatImagesDir(), plan.imageDelete, 'image', 'images');
+  removeList(chatVideosDir(), plan.videoDelete, 'video', 'videos');
+  const summary = `聊天媒体清理${p.auto ? '（自动）' : ''}：图片 ${deleted.images} 个 / 视频 ${deleted.videos} 个，释放 ${Math.round(freedBytes / 1024)} KB`;
+  if (deleted.images || deleted.videos) pushLog(summary, 'sys');
+  else if (!p.auto) pushLog(`${summary}（无可清理文件）`, 'sys');
+  return {
+    ok: true,
+    deletedImages: deleted.images,
+    deletedVideos: deleted.videos,
+    freedBytes,
+    plannedBytes: plan.summary.deleteBytes,
+    errors
+  };
+}
+
+// 主进程媒体任务取消表（渲染层按 jobId 取消 ffmpeg 子进程）
+const mediaJobs = new Map();
+
+function newMediaJob(jobId) {
+  const id = String(jobId || '').slice(0, 80);
+  const controller = new AbortController();
+  if (id) mediaJobs.set(id, controller);
+  return { id, controller, cleanup: () => { if (id) mediaJobs.delete(id); } };
+}
+
+async function runFfmpegJob(jobId, fn) {
+  const job = newMediaJob(jobId);
+  try {
+    return await fn(job.controller.signal);
+  } finally {
+    job.cleanup();
+  }
+}
+
+function requireFfmpeg() {
+  const resolved = mediaTools.resolveFfmpeg({ ffmpegPath: settings.ffmpegPath, resourcesPath: process.resourcesPath });
+  if (!resolved) return { ok: false, error: '未找到 ffmpeg。可在「设置 → 媒体与缓存」指定 ffmpeg.exe，或将其加入 PATH。' };
+  const probed = mediaTools.probeFfmpeg(resolved.path);
+  if (!probed.ok) return { ok: false, error: probed.error || 'ffmpeg 不可用' };
+  return { ok: true, path: resolved.path, source: resolved.source, version: probed.version || '' };
+}
+
+// ---------------------------------------------------------------------------
+// v4.6 本地音轨转写：whisper-cli 解析 / 模型下载与管理 / WAV 提取
+// ---------------------------------------------------------------------------
+
+let whisperDownloadJob = null;
+
+function whisperModelsDir() {
+  return path.join(app.getPath('userData'), 'models', 'whisper');
+}
+
+function whisperModelPath(model) {
+  const key = whisperRunner.normalizeModelKey(model || settings.whisperModel);
+  if (!key) return '';
+  return path.join(whisperModelsDir(), whisperRunner.WHISPER_MODELS[key].file);
+}
+
+function resolveWhisperExe() {
+  const candidates = [];
+  const configured = String(settings.whisperExe || '').trim();
+  if (configured) candidates.push({ path: configured, source: 'custom' });
+  const exeName = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli';
+  if (process.resourcesPath) candidates.push({ path: path.join(process.resourcesPath, 'whisper', exeName), source: 'bundled' });
+  candidates.push({ path: path.join(__dirname, '..', 'vendor', 'whisper', exeName), source: 'bundled' });
+  const found = candidates.find((c) => mediaTools.isFile(c.path));
+  if (found) return found;
+  const pathDirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const p = path.join(dir, exeName);
+    if (mediaTools.isFile(p)) return { path: p, source: 'path' };
+  }
+  return null;
+}
+
+function whisperModelInfo(model) {
+  const key = whisperRunner.normalizeModelKey(model || settings.whisperModel);
+  if (!key) return null;
+  const def = whisperRunner.WHISPER_MODELS[key];
+  const p = path.join(whisperModelsDir(), def.file);
+  let exists = false;
+  let bytes = 0;
+  try {
+    const st = fs.statSync(p);
+    exists = st.isFile();
+    bytes = st.size;
+  } catch {}
+  return { key, label: def.label, file: def.file, path: p, exists, bytes, expectedBytes: def.bytes, valid: exists && bytes === def.bytes };
+}
+
+function whisperStatusPayload() {
+  const exe = resolveWhisperExe();
+  const selected = whisperRunner.normalizeModelKey(settings.whisperModel) || 'base-q5_1';
+  const models = {};
+  for (const key of Object.keys(whisperRunner.WHISPER_MODELS)) models[key] = whisperModelInfo(key);
+  return {
+    ok: true,
+    engine: exe ? { available: true, path: exe.path, source: exe.source } : { available: false, path: '', source: 'none' },
+    selected,
+    selectedModel: models[selected],
+    models,
+    downloading: whisperDownloadJob ? { model: whisperDownloadJob.model } : null
+  };
+}
+
+function whisperDownloadUrls(file) {
+  const repoPath = `ggerganov/whisper.cpp/resolve/main/${file}`;
+  const official = `https://huggingface.co/${repoPath}`;
+  const mirrorBase = String(settings.hfCustomMirror || 'https://hf-mirror.com').trim().replace(/\/+$/, '') || 'https://hf-mirror.com';
+  const mirror = `${mirrorBase}/${repoPath}`;
+  const route = settings.hfRoute || 'auto';
+  if (route === 'official') return [official];
+  if (route === 'mirror') return [mirror, official];
+  if (route === 'custom') return [mirror, official];
+  return [mirror, official];
+}
+
+function sendWhisperProgress(payload) {
+  try {
+    if (win && !win.isDestroyed()) win.webContents.send('whisper:progress', payload);
+  } catch {}
+}
+
+function downloadWhisperFile(url, partPath, expectedBytes, onProgress, signal) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let ws = null;
+    let req = null;
+    let bytes = 0;
+    let lastSent = 0;
+    const finish = (r) => {
+      if (settled) return;
+      settled = true;
+      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      resolve(r);
+    };
+    const fail = (err) => {
+      try { if (ws) ws.destroy(); } catch {}
+      try { if (req) req.abort(); } catch {}
+      finish({ ok: false, error: (err && err.message) || String(err), aborted: !!(err && err.aborted) });
+    };
+    const onAbort = () => {
+      const err = new Error('已取消');
+      err.aborted = true;
+      fail(err);
+    };
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    (async () => {
+      try {
+        const ses = session.fromPartition('whisper-model-download');
+        if (settings.netProxy) {
+          try { await ses.setProxy({ proxyRules: settings.netProxy }); } catch {}
+        }
+        ws = fs.createWriteStream(partPath);
+        const hash = crypto.createHash('sha256');
+        req = net.request({ method: 'GET', url, session: ses, redirect: 'follow', useSessionCookies: false });
+        req.setHeader('User-Agent', 'LlamaLauncher/4.6');
+        req.on('response', (res) => {
+          const code = res.statusCode || 0;
+          if (code !== 200) {
+            res.resume();
+            fail(new Error(`下载失败（HTTP ${code}）`));
+            return;
+          }
+          const total = Number(res.headers['content-length']) || expectedBytes || 0;
+          res.on('data', (chunk) => {
+            if (settled) return;
+            bytes += chunk.length;
+            if (bytes > expectedBytes + 1024 * 1024) {
+              fail(new Error('模型文件大小超出预期'));
+              return;
+            }
+            hash.update(chunk);
+            ws.write(chunk);
+            const now = Date.now();
+            if (now - lastSent >= 250) {
+              lastSent = now;
+              onProgress(bytes, total);
+            }
+          });
+          res.on('end', () => {
+            if (settled) return;
+            ws.end(() => {
+              if (settled) return;
+              onProgress(bytes, total);
+              finish({ ok: true, bytes, sha256: hash.digest('hex') });
+            });
+          });
+          res.on('error', (err) => fail(err));
+        });
+        req.on('error', (err) => fail(err));
+        req.end();
+      } catch (err) {
+        fail(err);
+      }
+    })();
+  });
+}
+
+async function downloadWhisperModel(model) {
+  const key = whisperRunner.normalizeModelKey(model || settings.whisperModel);
+  if (!key) return { ok: false, error: '不支持的转写模型档位' };
+  if (whisperDownloadJob) return { ok: false, error: '已有模型正在下载，请等待完成或先取消' };
+  const def = whisperRunner.WHISPER_MODELS[key];
+  const info = whisperModelInfo(key);
+  if (info && info.exists && info.valid) {
+    sendWhisperProgress({ model: key, status: 'done', received: info.bytes, total: info.bytes, percent: 100 });
+    return { ok: true, model: key, alreadyExists: true, path: info.path, bytes: info.bytes };
+  }
+  fs.mkdirSync(whisperModelsDir(), { recursive: true });
+  const target = path.join(whisperModelsDir(), def.file);
+  const part = `${target}.part`;
+  const controller = new AbortController();
+  whisperDownloadJob = { model: key, controller };
+  const errors = [];
+  try {
+    const urls = whisperDownloadUrls(def.file);
+    for (let i = 0; i < urls.length; i++) {
+      if (controller.signal.aborted) break;
+      try { fs.rmSync(part, { force: true }); } catch {}
+      sendWhisperProgress({ model: key, status: 'downloading', received: 0, total: def.bytes, percent: 0, source: i === 0 ? 'primary' : 'fallback' });
+      const r = await downloadWhisperFile(urls[i], part, def.bytes, (received, total) => {
+        const tot = total || def.bytes;
+        const percent = tot > 0 ? Math.min(99, Math.round((received / tot) * 100)) : 0;
+        sendWhisperProgress({ model: key, status: 'downloading', received, total: tot, percent });
+      }, controller.signal);
+      if (r.aborted || controller.signal.aborted) {
+        sendWhisperProgress({ model: key, status: 'canceled', received: 0, total: def.bytes, percent: 0 });
+        return { ok: false, canceled: true, error: '已取消下载' };
+      }
+      if (r.ok) {
+        if (r.bytes !== def.bytes) {
+          errors.push(`文件大小不一致（期望 ${def.bytes}，实际 ${r.bytes}）`);
+          try { fs.rmSync(part, { force: true }); } catch {}
+          continue;
+        }
+        if (String(r.sha256).toLowerCase() !== def.sha256) {
+          errors.push('SHA256 校验不一致');
+          try { fs.rmSync(part, { force: true }); } catch {}
+          continue;
+        }
+        fs.renameSync(part, target);
+        sendWhisperProgress({ model: key, status: 'done', received: def.bytes, total: def.bytes, percent: 100 });
+        pushLog(`已下载并校验转写模型 ${def.file}（${Math.round(def.bytes / 1024 / 1024)} MB）`, 'sys');
+        return { ok: true, model: key, path: target, bytes: def.bytes };
+      }
+      errors.push(r.error || '下载失败');
+    }
+    const msg = controller.signal.aborted ? '已取消下载' : `模型下载失败：${errors[errors.length - 1] || '未知错误'}`;
+    sendWhisperProgress({ model: key, status: controller.signal.aborted ? 'canceled' : 'error', received: 0, total: def.bytes, percent: 0, error: msg });
+    return { ok: false, canceled: controller.signal.aborted, error: msg };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  } finally {
+    try { fs.rmSync(part, { force: true }); } catch {}
+    if (whisperDownloadJob && whisperDownloadJob.model === key) whisperDownloadJob = null;
+  }
+}
+
+function removeWhisperModel(model) {
+  const key = whisperRunner.normalizeModelKey(model || settings.whisperModel);
+  if (!key) return { ok: false, error: '不支持的转写模型档位' };
+  const p = whisperModelPath(key);
+  try {
+    if (p && fs.existsSync(p)) fs.unlinkSync(p);
+    return { ok: true, model: key };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  }
+}
+
+async function transcribeAudioChunk(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const modelKey = whisperRunner.normalizeModelKey(p.model || settings.whisperModel) || 'base-q5_1';
+  const modelInfo = whisperModelInfo(modelKey);
+  if (!modelInfo || !modelInfo.exists || !modelInfo.valid) {
+    return { ok: false, code: 'MODEL_MISSING', error: '转写模型尚未下载或文件不完整' };
+  }
+  const exe = resolveWhisperExe();
+  if (!exe) return { ok: false, code: 'ENGINE_MISSING', error: '未找到 whisper-cli.exe，请重新安装或配置路径' };
+  const b64 = typeof p.wavBase64 === 'string' ? p.wavBase64.replace(/^data:[^;]+;base64,/i, '') : '';
+  if (!b64) return { ok: false, error: '缺少音频数据' };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llama-wav-'));
+  const wavPath = path.join(tmpDir, 'chunk.wav');
+  try {
+    fs.writeFileSync(wavPath, Buffer.from(b64, 'base64'));
+    const job = newMediaJob(p.jobId);
+    try {
+      return await whisperRunner.runWhisperCli(exe.path, {
+        wavPath,
+        modelPath: modelInfo.path,
+        language: p.language || 'auto',
+        signal: job.controller.signal,
+        timeoutMs: Math.max(30000, Number(p.timeoutMs) || 185000)
+      });
+    } finally {
+      job.cleanup();
+    }
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+async function extractAudioFromVideo(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const ff = requireFfmpeg();
+  if (!ff.ok) return ff;
+  const videoPath = findChatVideoPath(p.videoId);
+  if (!videoPath) return { ok: false, error: '视频文件已不存在' };
+  const job = newMediaJob(p.jobId);
+  try {
+    const r = await mediaTools.extractAudioWav(ff.path, videoPath, { signal: job.controller.signal });
+    if (!r.ok) return r;
+    return { ok: true, bytes: r.bytes, mime: 'audio/wav' };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  } finally {
+    job.cleanup();
+  }
 }
 
 function registerIpc() {
@@ -1876,6 +2351,129 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
 
   // v4.3：视频附件按需读回 data URL（渲染层 <video> 拆帧，不依赖 ffmpeg）
   ipcMain.handle('app:loadVideoData', (_e, videoId) => loadChatVideoData(videoId));
+
+  // v4.4：聊天媒体占用统计与孤儿清理
+  ipcMain.handle('app:chatMediaStats', (_e, payload) => chatMediaStats(payload));
+  ipcMain.handle('app:cleanupChatMedia', (_e, payload) => cleanupChatMedia(payload));
+
+  // v4.5：视频兼容双引擎（ffmpeg 兜底）
+  ipcMain.handle('app:mediaToolsStatus', () => ({ ok: true, ffmpeg: ffmpegStatus(), whisper: whisperStatusPayload() }));
+  ipcMain.handle('app:pickFfmpeg', async () => {
+    try {
+      const res = await dialog.showOpenDialog(win, {
+        title: '选择 ffmpeg 可执行文件',
+        properties: ['openFile'],
+        filters: [{ name: 'ffmpeg', extensions: process.platform === 'win32' ? ['exe'] : ['*'] }]
+      });
+      if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+      const p = res.filePaths[0];
+      const probed = mediaTools.probeFfmpeg(p);
+      if (!probed.ok) return { ok: false, error: probed.error || '该文件不是可运行的 ffmpeg' };
+      return { ok: true, path: p, version: probed.version || '' };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+  ipcMain.handle('app:probeFfmpeg', async (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? String(payload.path || '').trim() : '';
+    if (p) {
+      const probed = mediaTools.probeFfmpeg(p);
+      return probed.ok ? { ok: true, path: p, version: probed.version || '', source: 'custom' } : probed;
+    }
+    return ffmpegStatus();
+  });
+  ipcMain.handle('app:mediaJobCancel', (_e, jobId) => {
+    const key = String(jobId || '').slice(0, 80);
+    const c = mediaJobs.get(key);
+    if (c) {
+      try { c.abort(); } catch {}
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+  ipcMain.handle('app:ffmpegProbeVideo', async (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    try {
+      const ff = requireFfmpeg();
+      if (!ff.ok) return ff;
+      const filePath = findChatVideoPath(p.videoId);
+      if (!filePath) return { ok: false, error: '视频文件已不存在' };
+      const info = await mediaTools.probeVideo(ff.path, filePath);
+      if (!info.ok) return info;
+      return { ok: true, ...info, engine: 'ffmpeg', ffmpegPath: ff.path };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+  ipcMain.handle('app:ffmpegProbeFrames', async (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    try {
+      const ff = requireFfmpeg();
+      if (!ff.ok) return ff;
+      const filePath = findChatVideoPath(p.videoId);
+      if (!filePath) return { ok: false, error: '视频文件已不存在' };
+      return await runFfmpegJob(p.jobId, async (signal) => {
+        let duration = Number(p.duration) || 0;
+        let width = Number(p.width) || 0;
+        let height = Number(p.height) || 0;
+        let codec = '';
+        if (!(duration > 0)) {
+          const info = await mediaTools.probeVideo(ff.path, filePath);
+          if (!info.ok) return info;
+          duration = info.duration;
+          width = info.width;
+          height = info.height;
+          codec = info.codec;
+        }
+        const r = await mediaTools.probeFrames(ff.path, filePath, duration, Number(p.count) || 48, { signal });
+        if (!r.ok) return r;
+        return { ok: true, duration, width, height, codec, frames: r.frames, engine: 'ffmpeg' };
+      });
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+  ipcMain.handle('app:ffmpegExtractFrames', async (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    try {
+      const ff = requireFfmpeg();
+      if (!ff.ok) return ff;
+      const filePath = findChatVideoPath(p.videoId);
+      if (!filePath) return { ok: false, error: '视频文件已不存在' };
+      const times = (Array.isArray(p.times) ? p.times : []).slice(0, 24).map((t) => Math.max(0, Number(t) || 0));
+      if (!times.length) return { ok: false, error: '未指定抽帧时间点' };
+      return await runFfmpegJob(p.jobId, async (signal) => {
+        const r = await mediaTools.extractFramesAt(ff.path, filePath, times, {
+          maxEdge: Number(p.maxEdge) || 768,
+          signal
+        });
+        if (!r.ok) return r;
+        return { ok: true, frames: r.frames, engine: 'ffmpeg' };
+      });
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.6：本地音轨转写（whisper-cli + 按需模型下载）
+  ipcMain.handle('app:whisperStatus', () => whisperStatusPayload());
+  ipcMain.handle('app:whisperDownloadModel', async (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    return downloadWhisperModel(p.model || settings.whisperModel);
+  });
+  ipcMain.handle('app:whisperCancelDownload', () => {
+    if (whisperDownloadJob) {
+      try { whisperDownloadJob.controller.abort(); } catch {}
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+  ipcMain.handle('app:whisperRemoveModel', (_e, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    return removeWhisperModel(p.model || settings.whisperModel);
+  });
+  ipcMain.handle('app:transcribeAudio', (_e, payload) => transcribeAudioChunk(payload));
+  ipcMain.handle('app:extractAudioWav', (_e, payload) => extractAudioFromVideo(payload));
 
   // v4.1：浏览器拖拽 / Ctrl+V 得到的无本地路径图片 File → 字节流落盘
   ipcMain.handle('app:importImageData', (_e, payload) => {
@@ -2681,6 +3279,12 @@ if (!gotLock) {
     }
     try {
       if (engineUpdater) engineUpdater.cancel();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (whisperDownloadJob) whisperDownloadJob.controller.abort();
+      for (const c of mediaJobs.values()) c.abort();
     } catch {
       /* 忽略 */
     }

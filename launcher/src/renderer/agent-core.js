@@ -726,9 +726,12 @@
     });
     const images = all.filter((a) => a.kind === 'image');
     if (!list.length && !videos.length && !images.length) return rawQuestion;
+    const hasTranscript = videos.some((v) => v.transcript && typeof v.transcript.text === 'string' && v.transcript.text.trim());
     // 仅附附件、不输入文字也可以直接发送：补一个明确的默认问题，避免模型收到空的「用户的问题」。
     const defaultQuestion = videos.length
-      ? '请按时间顺序分析这段视频的画面内容、镜头变化、场景与人物动作、节奏；如有关键信息或异常，请指出对应的帧时间点。'
+      ? hasTranscript
+        ? '请结合按时间顺序抽取的视频关键帧画面与本地音轨台词转写，分析视频的画面内容、镜头变化、场景与人物动作、节奏，并梳理台词要点与时间线；如有关键信息或异常，请指出对应的帧时间点或台词时间点。'
+        : '请按时间顺序分析这段视频的画面内容、镜头变化、场景与人物动作、节奏；如有关键信息或异常，请指出对应的帧时间点。'
       : images.length && !list.length
         ? '请查看以上图片，描述画面内容、关键细节与可能的含义，并给出清晰、完整的回答。'
         : '请阅读以上附件，总结要点并给出清晰、完整的回答。';
@@ -741,12 +744,30 @@
         const times = Array.isArray(v.frameTimes) ? v.frameTimes : [];
         const dur = Number(v.duration);
         const durText = Number.isFinite(dur) && dur > 0 ? `${dur.toFixed(1)} 秒` : '时长未知';
+        const cuts = v.sampling && Array.isArray(v.sampling.sceneCuts) ? v.sampling.sceneCuts.map(Number) : [];
+        const modeText = v.sampling && v.sampling.mode === 'adaptive' ? '自适应抽帧' : '';
         const timeText = times.length
-          ? `；关键帧时间点：${times.map((t, j) => `第 ${j + 1} 帧 ${Number(t).toFixed(1)}s`).join('、')}`
+          ? `；关键帧时间点：${times.map((t, j) => {
+              const tv = Number(t);
+              const cut = cuts.some((c) => Math.abs(c - tv) < 0.06);
+              return `第 ${j + 1} 帧 ${tv.toFixed(1)}s${cut ? '（镜头切换）' : ''}`;
+            }).join('、')}`
           : '';
-        return `【视频 ${i + 1}：${v.name || '未命名视频'}｜${durText}｜共 ${count} 帧】\n本条消息随后按时间顺序附带 ${count} 张视频关键帧图片，请把它们视为同一段视频的连续画面来分析画面、镜头、场景与动作变化${timeText}`;
+        const cutNote = cuts.length ? `；检测到 ${cuts.length} 处画面切换（已在时间点标注）` : '';
+        const samplingNote = modeText ? `｜${modeText}${cutNote}` : '';
+        let transcriptText = '';
+        const tr = v.transcript && typeof v.transcript === 'object' ? v.transcript : null;
+        if (tr && typeof tr.text === 'string' && tr.text.trim()) {
+          const limit = 2500;
+          const full = tr.text.trim();
+          const body = full.slice(0, limit);
+          const clipped = full.length > limit || !!tr.truncated;
+          const lang = tr.language && tr.language !== 'auto' ? ` · 检测语言 ${tr.language}` : '';
+          transcriptText = `\n【本条视频的本地音轨台词转写（whisper.cpp · ${tr.model || 'base-q5_1'}${lang}${clipped ? ' · 已截断' : ''}）】\n${body}${full.length > limit ? '…' : ''}`;
+        }
+        return `【视频 ${i + 1}：${v.name || '未命名视频'}｜${durText}｜共 ${count} 帧${samplingNote}】\n本条消息随后按时间顺序附带 ${count} 张视频关键帧图片，请把它们视为同一段视频的连续画面来分析画面、镜头、场景与动作变化${timeText}${transcriptText}`;
       });
-      sections.push(`以下是用户提供的视频关键帧（已在本机按时间顺序抽取）：\n\n${blocks.join('\n\n')}`);
+      sections.push(`以下是用户提供的视频关键帧（已在本机按时间顺序抽取）${hasTranscript ? '及本地音轨台词转写文本' : ''}：\n\n${blocks.join('\n\n')}`);
     }
     if (list.length) {
       const blocks = list.map((a, i) => {
@@ -800,6 +821,17 @@
             })
             .join('、');
           lines.push(`附件：${names}`, '');
+          const transcripts = m.attachments.filter((a) => a && a.kind === 'video' && a.transcript && typeof a.transcript.text === 'string' && a.transcript.text.trim());
+          for (const a of transcripts) {
+            const tr = a.transcript;
+            const meta = [
+              `本地音轨转写（whisper.cpp · ${tr.model || 'base-q5_1'}`,
+              tr.language && tr.language !== 'auto' ? ` · 语言 ${tr.language}` : '',
+              tr.truncated ? ' · 已截断' : '',
+              '）'
+            ].join('');
+            lines.push(`### 视频台词转写：${a.name || '未命名视频'}`, '', meta, '', String(tr.text).trim(), '');
+          }
         }
       } else {
         lines.push(`## 助手${m.model ? `（${m.model}）` : ''}`, '');

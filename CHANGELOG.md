@@ -3,6 +3,29 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.6.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+
+**视频增强与缓存治理三阶段合并：历史聊天媒体孤儿清理、长视频自适应抽帧、视频兼容双引擎（ffmpeg 兜底）、本地音轨转写（whisper.cpp + 模型管理）**
+
+### 新增与修复
+
+- **媒体缓存治理（v4.4）**：新增 `src/main/media-gc.js` 与 IPC `app:chatMediaStats` / `app:cleanupChatMedia`；扫描 `chat-images` 与 `chat-videos`，按会话引用保留文件，仅清理无引用且过宽限期的孤儿文件；原视频 24h TTL；设置页「媒体与缓存」显示图片/原视频数量与大小、可自动清理数量，清理需二次确认并提示释放空间。
+- **长视频自适应抽帧（v4.4）**：新增 `src/renderer/video-sampling.js`；4×4 网格 RGB 特征与帧间差异检测镜头切点；帧预算按时长分档（<1s 4 / 1–15s 6 / 15–60s 8 / 1–5min 10 / >5min 12，精细模式 16）；首尾帧 + 强切点 + 均匀补点至预算，靠近首尾的切点不重复抽样；设置页新增「精细抽帧」开关；抽帧与转写任务带进度条并可取消。
+- **视频兼容双引擎（v4.5）**：新增 `src/main/media-tools.js`；`resolveFfmpeg` 自动探测系统 PATH 并支持设置页手动指定；`ffprobe` 探测、按时间点抽帧、缩略图生成、音轨提取；渲染层先尝试浏览器 `<video>` 解码，失败自动切换 ffmpeg；扩展名扩展为 mp4/mov/webm/ogv/m4v/mkv/avi/wmv/flv/mts/m2ts/3gp 并扩展 MIME 嗅探（EBML/AVI/WMV/FLV/MPEG-TS/3GP）；附件持久化 `engine`（browser/ffmpeg）与 `sampling`。实测 Electron 45 Chromium 可直接解码 HEVC/H.265 与 MKV，AVI 触发 ffmpeg 兜底。
+- **本地音轨转写（v4.6）**：新增 `src/main/whisper-runner.js` 与内置 `vendor/whisper/`（whisper-cli.exe + 依赖 DLL + MIT LICENSE，随安装包放到 `resources/whisper/`）；模型不内置，支持 `base-q5_1`（56.94 MB）与 `small-q5_1`（181.3 MB）；设置页可查看引擎/模型状态、下载（hf-mirror 优先，大小 + SHA256 校验）、取消与删除；WebAudio 优先解码音轨，失败用 ffmpeg 提取 16k 单声道 WAV；≥5 分钟音频按 5 分钟/片、1 秒重叠切片转写后合并；附件 chip 显示「转写台词 / 已转写 N 字」；消息卡片提供「关键帧 / 台词转写（N）」页签与时间戳台词；无音轨视频提示「未检测到音轨，将仅发送视频画面」不报错。
+- **提示词与导出**：`AgentCore.buildAttachmentContext` 在视频上下文追加「本地音轨台词转写（whisper.cpp · 模型 · 检测语言）」并截断 2500 字，保留「用户的问题」尾部；`buildConversationMarkdown` 新增「### 视频台词转写：<文件名>」小节（上限 6000 字）。
+- **安全与边界**：`app:loadVideoData` 不再向渲染层返回本地文件路径 `path`；`runFfmpeg` 修正计时器 TDZ 与无音轨 stderr 归类；技能关键词仍可能被问题中的「台词」等词触发（沿用 v4.3 行为，未改动）。
+- **版本与测试**：`package.json` 与 `index.html` about 版本升至 4.6.0；新增单测 `scripts/test-media-gc.js`（5）、`test-video-sampling.js`（7）、`test-whisper-runner.js`（9）；新增专项 E2E `scripts/test-e2e-v44-v46.js`（7 项）与脚手架 `scripts/e2e-harness-v44.js`、打包版冒烟 `scripts/smoke-v46-packaged.js`；`test-e2e-v42-fullflow.js` 版本断言更新为 4.6.0。
+
+### 验证
+
+- **v4.4–v4.6 专项 E2E 7/7 PASS**（隔离 userData；真实 whisper-cli + base-q5_1 转写英文样片成功；真实镜像下载 59,707,625 字节并通过 SHA256 校验；AVI 经 ffmpeg 兜底抽 6 帧；无音轨视频正确降级；卡片页签与 Markdown 导出通过），证据 `qa-results/v4.4.0/features/results.json`、`e2e-final.log`。
+- **全量回归**：v4.3 功能 17/17 PASS；全流程 24/24 PASS；v4.1 输入专项 12/12 PASS；v3.6.2 图片边界 6/6 PASS；20 个单测/白盒脚本全部 exit 0（含 agent-core 19、chat-core 33、media-gc 5、video-sampling 7、whisper-runner 9）。
+- **构建与安装包**：`allOk`；`LlamaLauncher-Setup-4.6.0.exe` 148,262,661 字节（141.4 MB），SHA256 `414FC39E55C1808B3A14FFA6A1A9017E20AFE122410CB65D4DB07982E91948D9`；`resources/whisper/` 14 个文件（含 LICENSE）；历史 4.3.0 安装包保留。
+- **打包版冒烟 PASS**：`appVersion=4.6.0`、`isPackaged=true`、`app.asar` 加载、about `v4.6.0`、whisper 引擎自动探测「内置组件」、未带模型时提示「需下载模型」（`qa-results/v4.4.0/packaged-smoke.json`）。
+- 文档：`launcher/docs/v4.6.0-验收记录.md`、`launcher/docs/v4.4-v4.6-视频增强与缓存治理方案.md`；截图 `launcher/docs/screenshots/v4.6.0/`（8 张）。
+- **发布状态**：仅本地构建与提交，**未推送 GitHub**（待用户核验后统一推送 main/tag/Release）。
+
 ## [v4.3.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
 
 **右键粘贴图片文件、视频关键帧多模态识别、技能分类折叠与关键词全局自动加载、左侧栏常驻开关与拖拽调宽、右侧「会话工具」栏；修复纯图片默认提问、视频 IPC 体积与抽帧边界**

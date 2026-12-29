@@ -266,6 +266,12 @@
             <div class="b-composerwrap">
               <div class="b-composer">
                 <div class="attach-row" id="attachRow" hidden></div>
+            <div class="media-task" id="mediaTask" hidden role="status" aria-live="polite">
+              <span class="media-task-spinner" aria-hidden="true"></span>
+              <span class="media-task-text" id="mediaTaskText">正在分析视频…</span>
+              <span class="media-task-bar"><i id="mediaTaskBar"></i></span>
+              <button class="link-btn" id="btnMediaTaskCancel" type="button">取消</button>
+            </div>
                 <div class="b-cinput">
                   <textarea id="input" rows="1" placeholder="说说你想完成的事，或粘贴报错、代码、图片、视频…" spellcheck="false" autocomplete="off" aria-label="输入消息"></textarea>
                 </div>
@@ -591,6 +597,9 @@
                 <button class="set-nav-item" type="button" data-set="network" role="tab" aria-selected="false">
                   <svg class="ic sm" aria-hidden="true"><use href="#i-globe"></use></svg><span>下载与网络</span>
                 </button>
+                <button class="set-nav-item" type="button" data-set="media" role="tab" aria-selected="false" id="setNavMedia">
+                  <svg class="ic sm" aria-hidden="true"><use href="#i-folder"></use></svg><span>媒体与缓存</span>
+                </button>
                 <button class="set-nav-item" type="button" data-set="logs" role="tab" aria-selected="false">
                   <svg class="ic sm" aria-hidden="true"><use href="#i-terminal"></use></svg><span>运行日志</span>
                 </button>
@@ -601,7 +610,7 @@
                   <svg class="ic sm" aria-hidden="true"><use href="#i-info"></use></svg><span>关于</span>
                 </button>
                 <div class="set-nav-foot">
-                  <span class="set-nav-ver mono" id="aboutVersion">v4.3.0</span>
+                  <span class="set-nav-ver mono" id="aboutVersion">v4.6.0</span>
                   <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
                 </div>
               </nav>
@@ -803,6 +812,90 @@
             <div class="hf-net-result" id="hfNetResult" hidden></div>
           </section>
 
+          <section class="set-section" data-set="media" hidden>
+            <h3 class="set-title">媒体与缓存</h3>
+            <p class="field-tip net-intro">视频优先由内置 Chromium 直接解码；遇到 HEVC / ProRes / MKV 等浏览器不支持的格式时，自动改用本机 ffmpeg 兜底。音轨转写完全在本机完成，音频与文字不会上传。</p>
+
+            <div class="media-card">
+              <div class="media-card-head">
+                <div>
+                  <div class="field-label">视频兼容引擎（ffmpeg）</div>
+                  <div class="field-tip">不随安装包内置（完整构建 230 MB+ 且为 GPL 许可）；自动探测 PATH，也可手动指定 ffmpeg.exe。</div>
+                </div>
+                <span class="chip" id="mediaFfmpegChip">检测中</span>
+              </div>
+              <div class="field">
+                <div class="field-head"><label class="field-label" for="inputFfmpegPath">ffmpeg.exe 路径（可选）</label></div>
+                <div class="media-path-row">
+                  <input class="input input-wide mono" id="inputFfmpegPath" type="text" placeholder="留空自动探测 PATH / 内置 resources/bin" spellcheck="false" autocomplete="off" />
+                  <button class="btn btn-mini" id="btnPickFfmpeg" type="button">选择…</button>
+                </div>
+                <div class="field-tip" id="mediaFfmpegStatus">正在检测 ffmpeg…</div>
+              </div>
+            </div>
+
+            <div class="media-card">
+              <div class="media-card-head">
+                <div>
+                  <div class="field-label">视频台词转写（本地 whisper.cpp）</div>
+                  <div class="field-tip">模型不内置，首次使用时按需下载并校验 SHA256；识别结果只写入当前对话的本机记录。</div>
+                </div>
+                <span class="chip" id="mediaWhisperChip">检测中</span>
+              </div>
+              <div class="field">
+                <div class="field-head"><label class="field-label" for="selectWhisperModel">转写模型档位</label></div>
+                <select class="select" id="selectWhisperModel">
+                  <option value="base-q5_1">base-q5_1（约 57 MB · 默认，速度优先）</option>
+                  <option value="small-q5_1">small-q5_1（约 181 MB · 中文更准，稍慢）</option>
+                </select>
+              </div>
+              <div class="field">
+                <div class="field-head"><label class="field-label" for="inputWhisperExe">whisper-cli.exe 路径（可选）</label></div>
+                <div class="media-path-row">
+                  <input class="input input-wide mono" id="inputWhisperExe" type="text" placeholder="留空优先使用 ffmpeg 内置 whisper 滤镜，或 PATH 中的 whisper-cli" spellcheck="false" autocomplete="off" />
+                  <button class="btn btn-mini" id="btnPickWhisperExe" type="button">选择…</button>
+                </div>
+                <div class="field-tip" id="mediaWhisperStatus">正在检测转写引擎与模型…</div>
+              </div>
+              <div class="field-row net-btn-row">
+                <button class="btn btn-mini" id="btnWhisperDownload" type="button">下载当前档位模型</button>
+                <button class="btn btn-mini" id="btnWhisperRemove" type="button">删除当前档位模型</button>
+              </div>
+              <div class="media-download" id="mediaWhisperProgress" hidden>
+                <div class="media-download-bar"><span id="mediaWhisperBar"></span></div>
+                <span id="mediaWhisperProgressText"></span>
+              </div>
+              <div class="field-row net-btn-row">
+                <button class="btn btn-mini is-primary" id="btnMediaSave" type="button">保存媒体设置</button>
+              </div>
+            </div>
+
+            <div class="media-card">
+              <div class="media-card-head">
+                <div>
+                  <div class="field-label">聊天媒体存储</div>
+                  <div class="field-tip">图片与关键帧会被历史消息引用；原视频保留 24 小时后自动清理；未被引用的孤儿文件超过 10 分钟宽限期后清理。</div>
+                </div>
+                <button class="btn btn-mini" id="btnMediaCleanup" type="button">清理孤儿文件</button>
+              </div>
+              <div class="media-storage-stats" id="mediaStorageStats">正在统计…</div>
+              <div class="media-cleanup-result" id="mediaCleanupResult" hidden></div>
+            </div>
+
+            <div class="media-card">
+              <div class="field field-inline">
+                <div>
+                  <div class="field-label">长视频精细抽帧</div>
+                  <div class="field-tip">默认按画面切换点自适应抽取最多 12 帧；打开后最多 16 帧，更细致但发送的图片与耗时略增。</div>
+                </div>
+                <label class="switch" title="长视频精细抽帧">
+                  <input type="checkbox" id="toggleVideoFineMode" />
+                  <span class="switch-track"></span>
+                </label>
+              </div>
+            </div>
+          </section>
+
           <section class="set-section" data-set="logs" hidden>
             <div class="set-head-row">
               <h3 class="set-title">运行日志</h3>
@@ -817,7 +910,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.3.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.6.0</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
@@ -1376,6 +1469,7 @@
 
     <script src="chat-core.js"></script>
     <script src="agent-core.js"></script>
+    <script src="video-sampling.js"></script>
     <script src="prompt-studio.js"></script>
     <script src="app.js"></script>
   </body>
