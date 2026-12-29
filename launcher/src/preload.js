@@ -11,7 +11,9 @@ contextBridge.exposeInMainWorld('launcher', {
   clipboardInfo: () => ipcRenderer.invoke('app:clipboardInfo'),
   readClipboardText: () => ipcRenderer.invoke('app:readClipboardText'),
   readClipboardImage: () => ipcRenderer.invoke('app:readClipboardImage'),
+  readClipboardVideo: () => ipcRenderer.invoke('app:readClipboardVideo'),
   importImageData: (payload) => ipcRenderer.invoke('app:importImageData', payload),
+  importVideoData: (payload) => ipcRenderer.invoke('app:importVideoData', payload),
   getPathForFile: (file) => {
     try {
       return file ? webUtils.getPathForFile(file) || '' : '';
@@ -20,6 +22,7 @@ contextBridge.exposeInMainWorld('launcher', {
     }
   },
   loadImage: (imageId) => ipcRenderer.invoke('app:loadImage', imageId),
+  loadVideoData: (videoId) => ipcRenderer.invoke('app:loadVideoData', videoId),
   start: () => ipcRenderer.invoke('llama:start'),
   stop: () => ipcRenderer.invoke('llama:stop'),
   restart: () => ipcRenderer.invoke('llama:restart'),

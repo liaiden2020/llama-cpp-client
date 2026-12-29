@@ -750,4 +750,42 @@ const CATALOG = [
   }
 ];
 
-module.exports = { SKILL_CATEGORIES, CATALOG };
+// v4.3：全局技能触发关键词（聊天里出现这些词且当前为「通用助手」时自动加载对应技能）
+// 原则：选有区分度的短语，避免「代码」「文档」这类泛词误触发；技能名称本身也会作为触发词。
+const SKILL_KEYWORDS = {
+  'sk_docx': ['word', 'docx', 'word 文档', '文档排版', '排版脚本'],
+  'sk_xlsx': ['excel', 'xlsx', '表格分析', '电子表格', '透视表', '表格公式'],
+  'sk_pptx': ['ppt', 'pptx', '演示文稿', '幻灯片', 'slides'],
+  'sk_pdf': ['pdf', 'ocr', '合并 pdf', '拆分 pdf', '表单识别'],
+  'sk_doc-coauthoring': ['文档共创', '共创文档', '打磨文档', '文档协作'],
+  'sk_internal-comms': ['周报', '内部沟通', '公告写作', 'faq 写作', '事故复盘', '状态同步'],
+  'sk_systematic-debugging': ['系统化调试', '根因排查', '排查 bug', '调试排错', '排错流程', 'debug'],
+  'sk_tdd': ['tdd', '测试驱动开发', '测试驱动', '先写测试'],
+  'sk_brainstorming': ['需求澄清', '头脑风暴', '方案澄清', 'brainstorm'],
+  'sk_writing-plans': ['实施计划', '开发计划', '拆解任务', '任务拆解', 'writing-plans'],
+  'sk_verification-before-completion': ['完成前验证', '验证证据', '验收证据', '收尾验证'],
+  'sk_frontend-design': ['前端设计', '界面设计', 'frontend design', '视觉设计'],
+  'sk_webapp-testing': ['web 测试', 'webapp 测试', '浏览器自动化测试', '端到端测试', 'e2e 测试'],
+  'sk_mcp-builder': ['mcp', 'mcp 服务', 'mcp 构建', 'mcp 工具'],
+  'sk_react-best-practices': ['react', 'next.js', 'react 性能', '重渲染'],
+  'sk_karpathy-guidelines': ['karpathy', '最小改动', '编码准则', '想清楚再写'],
+  'sk_to-spec': ['需求规格', 'prd', 'to-spec', '对话转需求'],
+  'sk_canvas-design': ['海报设计', '海报视觉', '视觉海报', '招贴', 'canvas design'],
+  'sk_brand-guidelines': ['品牌规范', '品牌视觉', 'vi 规范', '品牌指南', 'brand guidelines'],
+  'sk_theme-factory': ['主题配色', '配色方案', '字体配对', '主题色', 'theme factory'],
+  'sk_web-design-guidelines': ['界面规范', 'ui 审查', '可访问性审查', '无障碍审查', 'web design guidelines'],
+  'sk_teach': ['学习教练', '教我', '学习计划', 'teach', '讲解知识点'],
+  'sk_critical-thinking': ['批判性思维', '证据评估', '论证评估', '逻辑谬误', 'critical thinking'],
+  'sk_literature-review': ['文献综述', '论文精读', '文献检索', 'literature review', '综述'],
+  'sk_writing-shape': ['文章打磨', '文章结构', '写作打磨', '成稿', 'writing-shape'],
+  'sk_humanizer-zh': ['去ai味', '去 ai 味', '去空话', '中文润色', '写作润色', 'humanizer', '人味'],
+  'sk_copywriting': ['商业文案', '文案写作', '卖点文案', '产品文案', '落地页文案', 'copywriting'],
+  'sk_screenplay-structure': ['剧本结构', '三幕', '节拍表', '剧本诊断', '大纲诊断', 'screenplay'],
+  'sk_screenplay-dialogue': ['对白', '台词', '剧本对白', '潜台词', '对白打磨'],
+  'sk_skill-creator': ['技能制作', 'skill.md', 'skill-creator', '写技能', '制作技能', 'skill 制作']
+};
+for (const s of CATALOG) {
+  if (!Array.isArray(s.keywords) || !s.keywords.length) s.keywords = SKILL_KEYWORDS[s.id] || [];
+}
+
+module.exports = { SKILL_CATEGORIES, CATALOG, SKILL_KEYWORDS };

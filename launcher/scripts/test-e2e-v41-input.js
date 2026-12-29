@@ -620,7 +620,7 @@ async function run() {
       assert(!/is-image/.test(txt.cls), '文本 chip 不应带 is-image');
       assert.strictEqual(chips.rowHidden, false, 'attachRow 应可见');
       const toastText = await h.cdp.eval(toastExpr()).then((t) => t.text);
-      assert(/已添加 2 个附件（图片 1 张）/.test(toastText), `toast 应为已添加 2 个附件（图片 1 张），实际: ${toastText}`);
+      assert(/已添加 2 个附件（图片 1 张、文本 1 份）/.test(toastText), `toast 应汇总图片与文本数量，实际: ${toastText}`);
       await h.cdp.shot(path.join(SHOTS, '03-drag-mixed.png'));
       return { names, toast: toastText };
     });

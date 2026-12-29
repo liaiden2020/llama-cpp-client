@@ -459,13 +459,13 @@ async function run() {
     await boot(h, server, 'VisModel');
     await h.check('A 非法魔数伪装图片 fake.png（内容文本 hello）→ 拒绝并 toast 中文原因、不进入待发列表', async () => {
       await h.click('#btnAttach');
-      const toast = await waitToast(h, '添加失败');
+      const toast = await waitToast(h, '未添加');
       await sleep(150);
       const t = await h.cdp.eval(toastExpr());
       const chips = await h.cdp.eval(chipsExpr());
       h.obs.a = { toast: t, chips };
       await h.cdp.shot(path.join(SHOTS, '01-fake-png-rejected.png'));
-      assert.equal(t.text, '添加失败：fake.png：图片格式无效或不受支持（仅支持 PNG / JPG / WebP / GIF / BMP）');
+      assert(/没有可添加的图片、视频或文本文件；另有 1 个未添加：fake\.png：图片格式无效或不受支持/.test(t.text), '假图片拒绝原因应明确，实际: ' + t.text);
       assert(t.show, 'toast 应处于显示态');
       assert.equal(chips.chips.length, 0, `待发列表应为空: ${JSON.stringify(chips.chips)}`);
       assert.equal(chips.rowHidden, true, '附件栏应保持隐藏');
@@ -481,13 +481,13 @@ async function run() {
     await boot(h, server, 'VisModel');
     await h.check('B 超限大图 big-11mb.png（11,534,336 字节）→ 拒绝并 toast「图片超过 10 MB 上限」、不进入待发列表', async () => {
       await h.click('#btnAttach');
-      const toast = await waitToast(h, '添加失败');
+      const toast = await waitToast(h, '未添加');
       await sleep(150);
       const t = await h.cdp.eval(toastExpr());
       const chips = await h.cdp.eval(chipsExpr());
       h.obs.b = { toast: t, chips, fileSize: fs.statSync(F.bigPng).size };
       await h.cdp.shot(path.join(SHOTS, '02-big-11mb-rejected.png'));
-      assert.equal(t.text, '添加失败：big-11mb.png：图片超过 10 MB 上限');
+      assert(/没有可添加的图片、视频或文本文件；另有 1 个未添加：big-11mb\.png：图片超过 10 MB 上限/.test(t.text), '超限大图拒绝原因应明确，实际: ' + t.text);
       assert(t.show, 'toast 应处于显示态');
       assert.equal(chips.chips.length, 0, `待发列表应为空: ${JSON.stringify(chips.chips)}`);
       assert.equal(chips.rowHidden, true, '附件栏应保持隐藏');

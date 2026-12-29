@@ -12,6 +12,15 @@
   const STORAGE_AGENT = 'llamaLauncher.agent.v3';
   const STORAGE_AGENT_CAT = 'llamaLauncher.agentCat.v1';
   const STORAGE_SIDEBAR = 'llamaLauncher.sidebar.v31';
+  const STORAGE_SIDEBAR_WIDTH = 'llamaLauncher.sidebarWidth.v1';
+  const STORAGE_RDOCK_WIDTH = 'llamaLauncher.chatRightDockWidth.v1';
+  const STORAGE_RDOCK_COLLAPSED = 'llamaLauncher.chatRightDockCollapsed.v1';
+  const SIDEBAR_MIN_W = 200;
+  const SIDEBAR_MAX_W = 420;
+  const SIDEBAR_DEFAULT_W = 280;
+  const RDOCK_MIN_W = 220;
+  const RDOCK_MAX_W = 460;
+  const RDOCK_DEFAULT_W = 272;
 
   const MAX_ATTACHMENTS = 6;
 
@@ -32,6 +41,8 @@
     btnSidebarToggle: $('btnSidebarToggle'),
     btnSidebarExpand: $('btnSidebarExpand'),
     sidebar: $('sidebar'),
+    sidebarResizer: $('sidebarResizer'),
+    bodyLayout: document.querySelector('.b-body'),
     sbSearch: $('sbSearch'),
     convSearch: $('convSearch'),
     btnConvSearchClear: $('btnConvSearchClear'),
@@ -294,6 +305,10 @@
     aboutVersion: $('aboutVersion'),
     aboutVersion2: $('aboutVersion2'),
     btnSidebarCollapse: $('btnSidebarCollapse'),
+    chatRightDock: $('chatRightDock'),
+    rdockResizer: $('rdockResizer'),
+    btnRightDockCollapse: $('btnRightDockCollapse'),
+    btnRightDockExpand: $('btnRightDockExpand'),
 
     inputPort: $('inputPort'),
     btnPortSave: $('btnPortSave'),
@@ -489,6 +504,8 @@
   let agentQuery = '';
   let agentFilter = 'all';
   let agentMenuOpen = false;
+  let agentMenuQuery = '';
+  let agentMenuExpandedCache = null;
   let pendingAttachments = [];
   const imageDataUrlCache = new Map(); // imageId -> data URL（历史图片按需从主进程读回）
   let setSection = 'service';
@@ -647,6 +664,7 @@
     els.btnSidebarToggle.title = sidebarCollapsed ? '展开侧边栏 (Ctrl+B)' : '收起侧边栏 (Ctrl+B)';
     if (els.btnSidebarExpand) {
       els.btnSidebarExpand.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
+      els.btnSidebarExpand.setAttribute('aria-label', sidebarCollapsed ? '展开侧栏' : '收起侧栏');
       els.btnSidebarExpand.title = sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)';
     }
     if (els.btnSidebarCollapse) els.btnSidebarCollapse.textContent = sidebarCollapsed ? '展开' : '收起';
@@ -667,6 +685,242 @@
     if (!opts.silent) {
       requestAnimationFrame(updateScrollButton);
     }
+  }
+
+  // ------------------------------------------------------------------
+  // v4.3：左侧栏拖拽调宽 / 右侧会话工具栏收起与拖拽调宽
+  // ------------------------------------------------------------------
+
+  let sidebarCustomWidth = 0;
+  let rightDockWidth = RDOCK_DEFAULT_W;
+  let rightDockCollapsed = false;
+  let colResizeCleanup = null;
+
+  function sidebarWidthBounds() {
+    const vw = window.innerWidth || 1440;
+    return { min: SIDEBAR_MIN_W, max: Math.max(SIDEBAR_MIN_W + 40, Math.min(SIDEBAR_MAX_W, Math.round(vw * 0.36))) };
+  }
+
+  function currentSidebarWidth() {
+    const rect = els.sidebar ? els.sidebar.getBoundingClientRect() : null;
+    return Math.round((rect && rect.width) || sidebarCustomWidth || SIDEBAR_DEFAULT_W);
+  }
+
+  function applySidebarWidth(width, opts = {}) {
+    const b = sidebarWidthBounds();
+    const w = Math.min(b.max, Math.max(b.min, Math.round(Number(width) || SIDEBAR_DEFAULT_W)));
+    sidebarCustomWidth = w;
+    try {
+      document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
+    } catch {}
+    if (els.sidebarResizer) {
+      els.sidebarResizer.setAttribute('aria-valuemin', String(b.min));
+      els.sidebarResizer.setAttribute('aria-valuemax', String(b.max));
+      els.sidebarResizer.setAttribute('aria-valuenow', String(w));
+      els.sidebarResizer.title = `当前 ${w}px · 拖动调宽 · 双击复位`;
+    }
+    if (opts.persist) {
+      try {
+        localStorage.setItem(STORAGE_SIDEBAR_WIDTH, String(w));
+      } catch {}
+    }
+    return w;
+  }
+
+  function resetSidebarWidth() {
+    sidebarCustomWidth = 0;
+    try {
+      document.documentElement.style.removeProperty('--sidebar-w');
+      localStorage.removeItem(STORAGE_SIDEBAR_WIDTH);
+    } catch {}
+    const actual = currentSidebarWidth();
+    const b = sidebarWidthBounds();
+    if (els.sidebarResizer) {
+      els.sidebarResizer.setAttribute('aria-valuemin', String(b.min));
+      els.sidebarResizer.setAttribute('aria-valuemax', String(b.max));
+      els.sidebarResizer.setAttribute('aria-valuenow', String(actual));
+      els.sidebarResizer.title = `当前 ${actual}px · 拖动调宽 · 双击复位`;
+    }
+  }
+
+  function rdockBounds() {
+    const vw = window.innerWidth || 1440;
+    return { min: RDOCK_MIN_W, max: Math.max(RDOCK_MIN_W + 60, Math.min(RDOCK_MAX_W, Math.round(vw * 0.4))) };
+  }
+
+  function applyRightDockWidth(width, opts = {}) {
+    const b = rdockBounds();
+    const w = Math.min(b.max, Math.max(b.min, Math.round(Number(width) || RDOCK_DEFAULT_W)));
+    rightDockWidth = w;
+    if (opts.writeVar !== false) {
+      try {
+        els.viewChat.style.setProperty('--chat-rdock-w', `${w}px`);
+      } catch {}
+    }
+    if (els.rdockResizer) {
+      els.rdockResizer.setAttribute('aria-valuemin', String(b.min));
+      els.rdockResizer.setAttribute('aria-valuemax', String(b.max));
+      els.rdockResizer.setAttribute('aria-valuenow', String(w));
+      els.rdockResizer.title = `当前 ${w}px · 拖动调宽 · 双击复位`;
+    }
+    if (opts.persist) {
+      try {
+        localStorage.setItem(STORAGE_RDOCK_WIDTH, String(w));
+      } catch {}
+    }
+    return w;
+  }
+
+  function resetRightDockWidth() {
+    applyRightDockWidth(RDOCK_DEFAULT_W, { persist: true });
+  }
+
+  function setRightDockCollapsed(collapsed, opts = {}) {
+    rightDockCollapsed = !!collapsed;
+    if (!els.viewChat) return;
+    els.viewChat.classList.toggle('is-rdock-collapsed', rightDockCollapsed);
+    if (els.chatRightDock) {
+      try {
+        els.chatRightDock.inert = rightDockCollapsed;
+      } catch {}
+      if (rightDockCollapsed) els.chatRightDock.setAttribute('aria-hidden', 'true');
+      else els.chatRightDock.removeAttribute('aria-hidden');
+    }
+    if (els.btnRightDockCollapse) {
+      els.btnRightDockCollapse.setAttribute('aria-expanded', rightDockCollapsed ? 'false' : 'true');
+    }
+    if (els.btnRightDockExpand) {
+      els.btnRightDockExpand.hidden = !rightDockCollapsed;
+      els.btnRightDockExpand.setAttribute('aria-expanded', rightDockCollapsed ? 'false' : 'true');
+    }
+    if (opts.persist !== false) {
+      try {
+        localStorage.setItem(STORAGE_RDOCK_COLLAPSED, rightDockCollapsed ? '1' : '0');
+      } catch {}
+    }
+    if (!opts.silent) {
+      if (rightDockCollapsed && els.btnRightDockExpand) {
+        try {
+          els.btnRightDockExpand.focus({ preventScroll: true });
+        } catch {}
+      } else if (!rightDockCollapsed && els.btnRightDockCollapse) {
+        try {
+          els.btnRightDockCollapse.focus({ preventScroll: true });
+        } catch {}
+      }
+    }
+  }
+
+  function bindColumnResizer(handle, opts) {
+    if (!handle) return;
+    const persistKey = opts.persistKey;
+    let dragging = false;
+    let pointerId = null;
+    let startX = 0;
+    let startW = 0;
+    const onMove = (e) => {
+      if (!dragging) return;
+      if (pointerId != null && e.pointerId !== pointerId) return;
+      const delta = (e.clientX - startX) * (opts.sign || 1);
+      opts.apply(startW + delta, { persist: false });
+    };
+    const finish = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        if (handle.hasPointerCapture && pointerId != null && handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      } catch {}
+      pointerId = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      if (opts.container) opts.container.classList.remove('is-col-resizing', 'is-rdock-resizing');
+      if (persistKey) {
+        try {
+          localStorage.setItem(persistKey, String(opts.getWidth()));
+        } catch {}
+      }
+      if (colResizeCleanup === finish) colResizeCleanup = null;
+    };
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || dragging) return;
+      if (opts.isDisabled && opts.isDisabled()) return;
+      e.preventDefault();
+      dragging = true;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startW = opts.getWidth();
+      colResizeCleanup = finish;
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {}
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+      if (opts.container) opts.container.classList.add(opts.activeClass || 'is-col-resizing');
+    });
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      opts.reset();
+    });
+    handle.addEventListener('keydown', (e) => {
+      if (opts.isDisabled && opts.isDisabled()) return;
+      const step = e.shiftKey ? 40 : 16;
+      const sign = opts.sign || 1;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const dir = e.key === 'ArrowRight' ? 1 : -1;
+        opts.apply(opts.getWidth() + dir * step * sign, { persist: true });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        opts.reset();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        const b = opts.bounds();
+        opts.apply(b.max, { persist: true });
+      }
+    });
+  }
+
+  function initResizableSidebars() {
+    // 左侧栏宽度恢复
+    const savedSidebarW = Number(storageGet(STORAGE_SIDEBAR_WIDTH));
+    if (Number.isFinite(savedSidebarW) && savedSidebarW >= SIDEBAR_MIN_W) applySidebarWidth(savedSidebarW, { persist: false });
+    else resetSidebarWidth();
+    bindColumnResizer(els.sidebarResizer, {
+      sign: 1,
+      container: els.bodyLayout,
+      activeClass: 'is-col-resizing',
+      persistKey: STORAGE_SIDEBAR_WIDTH,
+      isDisabled: () => sidebarCollapsed,
+      getWidth: () => (sidebarCustomWidth || currentSidebarWidth()),
+      bounds: sidebarWidthBounds,
+      apply: (w, o) => applySidebarWidth(w, o),
+      reset: () => resetSidebarWidth()
+    });
+
+    // 右侧工具栏宽度与收起状态恢复
+    const savedRdockW = Number(storageGet(STORAGE_RDOCK_WIDTH));
+    if (Number.isFinite(savedRdockW) && savedRdockW >= RDOCK_MIN_W) applyRightDockWidth(savedRdockW, { persist: false });
+    else applyRightDockWidth(RDOCK_DEFAULT_W, { writeVar: false });
+    setRightDockCollapsed(storageGet(STORAGE_RDOCK_COLLAPSED) === '1', { persist: false, silent: true });
+    bindColumnResizer(els.rdockResizer, {
+      sign: -1,
+      container: els.viewChat,
+      activeClass: 'is-rdock-resizing',
+      persistKey: STORAGE_RDOCK_WIDTH,
+      isDisabled: () => rightDockCollapsed,
+      getWidth: () => rightDockWidth,
+      bounds: rdockBounds,
+      apply: (w, o) => applyRightDockWidth(w, o),
+      reset: () => resetRightDockWidth()
+    });
+    if (els.btnRightDockCollapse) els.btnRightDockCollapse.addEventListener('click', () => setRightDockCollapsed(true));
+    if (els.btnRightDockExpand) els.btnRightDockExpand.addEventListener('click', () => setRightDockCollapsed(false));
+    window.addEventListener('resize', () => {
+      if (sidebarCustomWidth) applySidebarWidth(sidebarCustomWidth, { persist: false });
+      if (els.viewChat && els.viewChat.style.getPropertyValue('--chat-rdock-w')) applyRightDockWidth(rightDockWidth, { persist: false });
+    });
   }
 
   // ------------------------------------------------------------------
@@ -1250,41 +1504,119 @@
     return btn;
   }
 
+  const AGENT_MENU_EXPANDED_KEY = 'llamaLauncher.agentMenuExpanded.v1';
+
+  function getAgentMenuExpanded() {
+    if (agentMenuExpandedCache) return agentMenuExpandedCache;
+    try {
+      const raw = JSON.parse(localStorage.getItem(AGENT_MENU_EXPANDED_KEY) || '[]');
+      agentMenuExpandedCache = new Set(Array.isArray(raw) ? raw.filter((x) => typeof x === 'string') : []);
+    } catch {
+      agentMenuExpandedCache = new Set();
+    }
+    return agentMenuExpandedCache;
+  }
+
+  function saveAgentMenuExpanded() {
+    try {
+      localStorage.setItem(AGENT_MENU_EXPANDED_KEY, JSON.stringify([...getAgentMenuExpanded()]));
+    } catch {}
+  }
+
+  function skillMatchesQuery(agent, q) {
+    if (!q) return true;
+    const parts = [agent.name, agent.desc, skillCategoryLabel(agent.category)];
+    if (Array.isArray(agent.keywords)) parts.push(...agent.keywords);
+    return parts.some((p) => String(p || '').toLowerCase().includes(q));
+  }
+
+  function buildAgentMenuGroup(key, title, list, current, opts = {}) {
+    const q = agentMenuQuery.trim().toLowerCase();
+    const visible = q ? list.filter((a) => skillMatchesQuery(a, q)) : list;
+    if (!visible.length) return null;
+    const expandedSet = getAgentMenuExpanded();
+    const open = q ? true : expandedSet.has(key);
+    const g = document.createElement('div');
+    g.className = 'am-group' + (open ? ' is-open' : ' is-collapsed');
+    g.dataset.group = key;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'am-group-title am-group-toggle';
+    toggle.dataset.toggleGroup = key;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.title = open ? `收起「${title}」` : `展开「${title}」`;
+    const arrow = document.createElement('span');
+    arrow.className = 'am-group-arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '▸';
+    const label = document.createElement('span');
+    label.className = 'am-group-label';
+    label.textContent = title;
+    toggle.append(arrow, label);
+    if (opts.currentInside && !q) {
+      const cur = document.createElement('span');
+      cur.className = 'am-group-current';
+      cur.textContent = '当前';
+      toggle.append(cur);
+    }
+    const count = document.createElement('span');
+    count.className = 'am-group-count';
+    count.textContent = q ? `${visible.length}/${list.length}` : String(list.length);
+    toggle.append(count);
+    const body = document.createElement('div');
+    body.className = 'am-group-body';
+    body.hidden = !open;
+    for (const agent of visible) body.append(buildAgentMenuItem(agent, current));
+    g.append(toggle, body);
+    return g;
+  }
+
   function renderAgentMenu() {
     els.agentMenu.textContent = '';
     const current = chatAgent();
     const frag = document.createDocumentFragment();
     const all = allChatSkills();
     const builtins = all.filter((a) => !a.isSkill);
+    // v4.3：顶部搜索（名称 / 描述 / 触发关键词）；分类默认收起，展开状态本地记忆
+    const searchWrap = document.createElement('div');
+    searchWrap.className = 'am-search';
+    const searchIco = document.createElement('span');
+    searchIco.className = 'am-search-ico';
+    searchIco.setAttribute('aria-hidden', 'true');
+    searchIco.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'am-search-input';
+    searchInput.dataset.agentMenuSearch = '1';
+    searchInput.placeholder = '搜索技能名称或关键词…';
+    searchInput.setAttribute('aria-label', '搜索技能');
+    searchInput.autocomplete = 'off';
+    searchInput.spellcheck = false;
+    searchInput.value = agentMenuQuery;
+    searchWrap.append(searchIco, searchInput);
+    frag.append(searchWrap);
+
     // 通用助手置顶，减少日常切换成本
     const general = builtins.find((a) => a.id === 'general');
     if (general) {
-      const g = document.createElement('div');
-      g.className = 'am-group';
-      const gt = document.createElement('div');
-      gt.className = 'am-group-title';
-      gt.textContent = '常用';
-      g.append(gt, buildAgentMenuItem(general, current));
-      frag.append(g);
+      const g = buildAgentMenuGroup('common', '常用', [general], current, { currentInside: current.id === general.id });
+      if (g) frag.append(g);
     }
     const order = AgentCore.SKILL_CATEGORIES.filter((c) => c.key !== 'all');
+    let matchedGroups = general && (!agentMenuQuery.trim() || skillMatchesQuery(general, agentMenuQuery.trim().toLowerCase())) ? 1 : 0;
     for (const cat of order) {
       const list = all.filter((a) => a.category === cat.key && !(general && a.id === general.id));
       if (!list.length) continue;
-      const g = document.createElement('div');
-      g.className = 'am-group';
-      g.dataset.group = cat.key;
-      const gt = document.createElement('div');
-      gt.className = 'am-group-title';
-      const label = document.createElement('span');
-      label.textContent = cat.label;
-      const count = document.createElement('span');
-      count.className = 'am-group-count';
-      count.textContent = String(list.length);
-      gt.append(label, count);
-      g.append(gt);
-      for (const agent of list) g.append(buildAgentMenuItem(agent, current));
+      const g = buildAgentMenuGroup(cat.key, cat.label, list, current, { currentInside: list.some((a) => a.id === current.id) });
+      if (!g) continue;
+      matchedGroups += 1;
       frag.append(g);
+    }
+    if (!matchedGroups) {
+      const empty = document.createElement('div');
+      empty.className = 'am-empty';
+      empty.textContent = '没有找到匹配的技能，换个关键词试试。';
+      frag.append(empty);
     }
     const sep = document.createElement('div');
     sep.className = 'am-sep';
@@ -1307,6 +1639,7 @@
   function openAgentMenu() {
     closeModelMenu();
     agentMenuOpen = true;
+    agentMenuQuery = '';
     document.body.dataset.agentMenu = 'open';
     els.agentMenu.hidden = false;
     els.btnAgentChip.setAttribute('aria-expanded', 'true');
@@ -1982,6 +2315,33 @@
     renderAgentsView();
     updateComposer();
     toast(conv ? `当前对话已切换为「${agent.name}」，历史消息保留` : `新对话将使用「${agent.name}」`);
+  }
+
+  /**
+   * v4.3：发送前检查聊天文本是否命中全局技能关键词。
+   * 仅当当前为「通用助手」（general）或使用 /技能名、@技能名 显式指令时切换；
+   * 自动切换当前会话的 agentId，保留历史消息，并提示用户已自动加载。
+   */
+  function autoLoadSkillForText(text) {
+    const current = chatAgent();
+    const match = AgentCore.detectSkillTrigger(text, installedSkills, current.id);
+    if (!match || !match.skill) return null;
+    if (match.skill.id === current.id) return match;
+    const agent = agentById(match.skill.id);
+    activeAgentId = agent.id;
+    storageSet(STORAGE_AGENT, activeAgentId);
+    const conv = activeConv();
+    if (conv) {
+      conv.agentId = agent.id;
+      saveConversations();
+    }
+    renderConversations();
+    renderAgentChrome();
+    renderAgentLists();
+    renderAgentsView();
+    updateComposer();
+    toast(`已根据关键词「${match.keyword}」自动加载技能「${agent.name}」`);
+    return match;
   }
 
   function deleteCustomAgent(id) {
@@ -3870,8 +4230,8 @@
     if (m.role === 'user') {
       const atts = Array.isArray(m.attachments) ? m.attachments : [];
       const cached = ctxMsgTokenCache.get(m);
-      const firstAtt = atts[0] ? (atts[0].content || atts[0].imageId || '') : '';
-      const imgSig = atts.map((a) => (isImageAttachment(a) ? (a.imageId || 'img') : '')).join(',');
+      const firstAtt = atts[0] ? (atts[0].content || atts[0].imageId || atts[0].videoId || '') : '';
+      const imgSig = atts.map((a) => (isImageAttachment(a) ? (a.imageId || 'img') : isVideoAttachment(a) ? videoFrameIds(a).join('+') : '')).join(',');
       if (cached && cached.kind === 'user' && cached.content === m.content && cached.attCount === atts.length && cached.firstAtt === firstAtt && cached.imgSig === imgSig) {
         return cached.tokens;
       }
@@ -4039,15 +4399,16 @@
     const ready = service.status === 'running';
     const hasAttachments = pendingAttachments.length > 0;
     const hasImages = pendingImageCount() > 0;
+    const hasVideos = pendingAttachments.some((a) => a && a.kind === 'video');
     const visionState = modelVisionState(selectedModel);
     const toolAttachBlocked = toolMode && hasAttachments;
     const visionBlocked = !toolMode && hasImages && ready && visionState === false;
     if (els.visionHint) {
       els.visionHint.hidden = !(toolAttachBlocked || visionBlocked);
       els.visionHint.textContent = toolAttachBlocked
-        ? `当前「${agent.name}」是内置工具，不支持图片或文本附件。请先移除附件，或点输入框下方的智能体入口切换到通用助手等对话型智能体。`
+        ? `当前「${agent.name}」是内置工具，不支持图片、视频或文本附件。请先移除附件，或点输入框下方的智能体入口切换到通用助手等对话型智能体。`
         : visionBlocked
-          ? `当前模型「${selectedModel}」未启用视觉输入（mmproj 未加载）。请切换支持视觉的模型，或检查模型目录里的 mmproj 后重启服务。`
+          ? `当前模型「${selectedModel}」未启用视觉输入（mmproj 未加载）。图片与视频识别都需要支持视觉的模型，请切换模型或检查模型目录里的 mmproj 后重启服务。`
           : '';
     }
     els.btnSend.classList.toggle('is-stop', isStreaming && !!stream);
@@ -4072,7 +4433,8 @@
 
     if (toolRunning) els.composerHint.textContent = '正在处理…';
     else if (toolMode) els.composerHint.textContent = toolAttachBlocked ? '内置工具不支持附件 — 请移除附件或切换智能体' : '内置工具直接执行 · 不需要对话模型在线 · 结果自动保存';
-    else if (visionBlocked) els.composerHint.textContent = '当前模型不支持图片输入 — 请切换支持视觉的模型';
+    else if (visionBlocked) els.composerHint.textContent = '当前模型不支持图片 / 视频输入 — 请切换支持视觉的模型';
+    else if (hasVideos && !els.input.value.trim()) els.composerHint.textContent = '视频已抽取关键帧 · Enter 可只发视频，或补充问题后发送';
     else if (hasImages && !els.input.value.trim()) els.composerHint.textContent = '图片已就绪 · Enter 可只发图片，或补充问题后发送';
     else if (hasAttachments && !els.input.value.trim()) els.composerHint.textContent = '附件已就绪 · Enter 可只发附件，或补充问题后发送';
     else els.composerHint.textContent = isStreaming ? '正在生成回复…' : '本地推理 · 对话仅保存在本机';
@@ -4556,6 +4918,17 @@
     return att.kind === 'image' || (!att.kind && !!att.imageId && typeof att.content !== 'string');
   }
 
+  function isVideoAttachment(att) {
+    return !!(att && typeof att === 'object' && att.kind === 'video');
+  }
+
+  function videoFrameIds(att) {
+    if (!att) return [];
+    if (Array.isArray(att.frameIds)) return att.frameIds.filter(Boolean);
+    if (Array.isArray(att.frames)) return att.frames.map((f) => (f && f.imageId) || '').filter(Boolean);
+    return [];
+  }
+
   async function loadImageDataUrl(imageId) {
     const id = String(imageId || '');
     if (!id) return '';
@@ -4571,6 +4944,256 @@
       /* 读取失败按缺失处理 */
     }
     return '';
+  }
+
+  // ------------------------------------------------------------------
+  // v4.3 视频识别：主进程落盘视频，渲染层用 <video> + <canvas> 抽关键帧为 JPEG，
+  // 帧图片再走图片通道持久化，以多张 image_url 随消息送入视觉模型（不依赖 ffmpeg）
+  // ------------------------------------------------------------------
+  const VIDEO_FRAME_COUNT = 6;
+  const VIDEO_FRAME_MAX_EDGE = 768;
+
+  function fmtVideoDuration(sec) {
+    const n = Number(sec);
+    if (!Number.isFinite(n) || n <= 0) return '时长未知';
+    if (n < 60) return `${n.toFixed(1)} 秒`;
+    const m = Math.floor(n / 60);
+    const s = Math.round(n % 60);
+    return `${m} 分 ${s} 秒`;
+  }
+
+  function videoBlobFromIpc(raw) {
+    if (!raw) return null;
+    if (raw instanceof Uint8Array) return raw;
+    if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+    if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+    if (raw.type === 'Buffer' && Array.isArray(raw.data)) return new Uint8Array(raw.data);
+    if (Array.isArray(raw)) return new Uint8Array(raw);
+    return null;
+  }
+
+  function waitVideoFrameReady(video) {
+    if (video.readyState >= 2) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', onReady);
+        video.removeEventListener('canplay', onReady);
+        video.removeEventListener('error', onErr);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onReady = () => finish(null);
+      const onErr = () => finish(new Error('无法解码该视频（仅支持 H.264 / VP8 / VP9 / AV1 等内建编码）'));
+      const timer = setTimeout(() => finish(new Error('读取视频首帧超时')), 8000);
+      video.addEventListener('loadeddata', onReady);
+      video.addEventListener('canplay', onReady);
+      video.addEventListener('error', onErr);
+    });
+  }
+
+  function seekVideoTo(video, t) {
+    return new Promise((resolve, reject) => {
+      if (Math.abs((Number(video.currentTime) || 0) - t) < 0.002) {
+        // duration 未知或首帧就是 0s 时，浏览器可能不会派发 seeked，等首帧就绪即可
+        waitVideoFrameReady(video).then(() => requestAnimationFrame(() => resolve()), reject);
+        return;
+      }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener('seeked', onSeeked);
+        reject(new Error('视频跳帧超时'));
+      }, 8000);
+      const onSeeked = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      video.addEventListener('seeked', onSeeked);
+      try {
+        video.currentTime = t;
+      } catch (err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        video.removeEventListener('seeked', onSeeked);
+        reject(err);
+      }
+    });
+  }
+
+  function extractVideoFramesFromSource(srcURL, count) {
+    const want = Math.max(1, Math.min(12, Number(count) || VIDEO_FRAME_COUNT));
+    return new Promise((resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'auto';
+      video.muted = true;
+      video.playsInline = true;
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        try {
+          video.removeAttribute('src');
+          video.load();
+        } catch {}
+      };
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const timer = setTimeout(() => fail(new Error('读取视频超时（视频编码可能不受支持）')), 25000);
+      video.addEventListener('error', () => fail(new Error('无法解码该视频（仅支持 H.264 / VP8 / VP9 / AV1 等内建编码）')));
+      video.addEventListener('loadedmetadata', async () => {
+        try {
+          const vw = Number(video.videoWidth) || 0;
+          const vh = Number(video.videoHeight) || 0;
+          if (!vw || !vh) {
+            fail(new Error('无法读取视频画面尺寸'));
+            return;
+          }
+          if (!Number.isFinite(video.duration) || video.duration <= 0) {
+            // MediaRecorder / 屏幕录制生成的 WebM 常见 duration=Infinity：先跳到极大时间逼出真实时长
+            await new Promise((resolve) => {
+              let done = false;
+              const finish = () => {
+                if (done) return;
+                done = true;
+                video.removeEventListener('durationchange', onDur);
+                clearTimeout(timer);
+                resolve();
+              };
+              const onDur = () => {
+                if (Number.isFinite(video.duration) && video.duration > 0) finish();
+              };
+              const timer = setTimeout(finish, 1600);
+              video.addEventListener('durationchange', onDur);
+              try {
+                video.currentTime = 1e7;
+              } catch {
+                finish();
+              }
+            });
+          }
+          const rawDur = Number(video.duration);
+          const duration = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
+          // 短视频（<1s）抽 4 帧；正常视频抽 6 帧；极端未知时长只取首帧，避免重复画面凑数
+          const n = duration > 0 ? (duration < 1 ? Math.min(want, 4) : want) : 1;
+          const times = [];
+          for (let i = 0; i < n; i++) {
+            if (!duration) {
+              times.push(0);
+              continue;
+            }
+            const pct = n === 1 ? 0.2 : 0.04 + (0.92 * i) / (n - 1);
+            const maxT = Math.max(0, duration - 0.05);
+            times.push(Math.max(0, Math.min(maxT, duration * pct)));
+          }
+          const scale = Math.min(1, VIDEO_FRAME_MAX_EDGE / Math.max(vw, vh));
+          const cw = Math.max(1, Math.round(vw * scale));
+          const ch = Math.max(1, Math.round(vh * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('无法创建视频抽帧画布');
+          const frames = [];
+          for (let i = 0; i < times.length; i++) {
+            const t = times[i];
+            await seekVideoTo(video, t);
+            ctx.drawImage(video, 0, 0, cw, ch);
+            const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.84));
+            if (!blob) throw new Error('视频帧编码失败');
+            const bytes = new Uint8Array(await blob.arrayBuffer());
+            if (!bytes.length) throw new Error('视频帧内容为空');
+            frames.push({ ts: t, bytes, width: cw, height: ch });
+          }
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve({ duration, width: vw, height: vh, frames });
+        } catch (err) {
+          fail(err);
+        }
+      });
+      video.src = srcURL;
+    });
+  }
+
+  async function hydrateVideoAttachment(desc) {
+    if (!desc || desc.kind !== 'video') return desc;
+    if (!desc.videoId) throw new Error('视频标识缺失');
+    if (!api.loadVideoData) throw new Error('当前版本不支持视频读取');
+    if (!api.importImageData) throw new Error('当前版本不支持视频帧保存');
+    const loaded = await api.loadVideoData(desc.videoId);
+    if (!loaded || !loaded.ok) throw new Error((loaded && loaded.error) || '读取视频失败');
+    let srcURL = '';
+    let blobURL = '';
+    const bytes = videoBlobFromIpc(loaded.bytes);
+    if (bytes && bytes.length) {
+      const blob = new Blob([bytes], { type: loaded.mime || desc.mime || 'video/mp4' });
+      blobURL = URL.createObjectURL(blob);
+      srcURL = blobURL;
+    } else if (typeof loaded.dataUrl === 'string' && loaded.dataUrl) {
+      srcURL = loaded.dataUrl;
+    }
+    if (!srcURL) throw new Error('视频内容为空');
+    let extracted;
+    try {
+      extracted = await extractVideoFramesFromSource(srcURL, VIDEO_FRAME_COUNT);
+    } finally {
+      if (blobURL) {
+        try { URL.revokeObjectURL(blobURL); } catch {}
+      }
+    }
+    const baseName = String(desc.name || '视频').replace(/\.[^.]+$/, '');
+    const frames = [];
+    for (let i = 0; i < extracted.frames.length; i++) {
+      const fr = extracted.frames[i];
+      const imported = await api.importImageData({
+        name: `${baseName}-frame${i + 1}.jpg`,
+        dataBase64: bytesToBase64(fr.bytes)
+      });
+      if (!imported || !imported.ok || !imported.file) throw new Error((imported && imported.error) || '视频帧保存失败');
+      frames.push({
+        imageId: imported.file.imageId,
+        dataUrl: imported.file.dataUrl,
+        ts: Number(fr.ts.toFixed(2))
+      });
+    }
+    return {
+      ...desc,
+      kind: 'video',
+      duration: extracted.duration,
+      width: extracted.width,
+      height: extracted.height,
+      frames
+    };
+  }
+
+  async function prepareIncomingFiles(files, rejected) {
+    const list = Array.isArray(files) ? files : [];
+    const rejectedList = Array.isArray(rejected) ? rejected.filter(Boolean).map(String) : [];
+    const ready = [];
+    for (const f of list) {
+      if (f && f.kind === 'video') {
+        try {
+          ready.push(await hydrateVideoAttachment(f));
+        } catch (err) {
+          rejectedList.push(`${(f && f.name) || '视频'}：${(err && err.message) || err}`);
+        }
+      } else {
+        ready.push(f);
+      }
+    }
+    return { files: ready, rejected: rejectedList };
   }
 
   function hydrateMessageImage(img, att) {
@@ -4612,11 +5235,83 @@
     });
   }
 
+  function buildVideoMessageCard(f) {
+    const ids = videoFrameIds(f);
+    const times = Array.isArray(f.frameTimes) ? f.frameTimes : [];
+    const card = document.createElement('div');
+    card.className = 'msg-video-card';
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'msg-video-head';
+    head.dataset.videoToggle = '1';
+    head.setAttribute('aria-expanded', 'false');
+    head.title = '展开 / 收起关键帧';
+    const poster = document.createElement('span');
+    poster.className = 'msg-video-poster';
+    if (ids.length) {
+      const img = document.createElement('img');
+      img.decoding = 'async';
+      img.alt = f.name || '视频封面帧';
+      hydrateMessageImage(img, { imageId: f.posterId || ids[0], name: `${f.name || '视频'} 封面帧` });
+      poster.append(img);
+    }
+    const play = document.createElement('span');
+    play.className = 'msg-video-play';
+    play.setAttribute('aria-hidden', 'true');
+    play.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13l10-6.5-10-6.5z"/></svg>';
+    poster.append(play);
+    const meta = document.createElement('span');
+    meta.className = 'msg-video-meta';
+    const name = document.createElement('b');
+    name.textContent = f.name || '视频附件';
+    const sub = document.createElement('small');
+    sub.textContent = `${fmtVideoDuration(f.duration)} · 已抽取 ${ids.length} 帧 · 点击${ids.length ? '查看关键帧' : '查看'}`;
+    meta.append(name, sub);
+    const chev = document.createElement('span');
+    chev.className = 'msg-video-chev';
+    chev.textContent = '▾';
+    head.append(poster, meta, chev);
+    card.append(head);
+    if (ids.length) {
+      const framesWrap = document.createElement('div');
+      framesWrap.className = 'msg-video-frames';
+      const grid = document.createElement('div');
+      grid.className = 'msg-images is-multi';
+      ids.forEach((id, i) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'msg-image-item msg-video-frame';
+        item.title = '点击放大 / 还原视频帧';
+        item.setAttribute('aria-label', `视频关键帧 ${i + 1}`);
+        const img = document.createElement('img');
+        img.decoding = 'async';
+        hydrateMessageImage(img, { imageId: id, name: `${f.name || '视频'} 第 ${i + 1} 帧` });
+        const ts = document.createElement('span');
+        ts.className = 'msg-video-frame-ts';
+        const t = Number(times[i]);
+        ts.textContent = Number.isFinite(t) ? `${t.toFixed(1)}s` : `#${i + 1}`;
+        item.append(img, ts);
+        grid.append(item);
+      });
+      framesWrap.append(grid);
+      card.append(framesWrap);
+    }
+    return card;
+  }
+
   function buildMessageFiles(files) {
     const wrap = document.createElement('div');
     wrap.className = 'msg-files has-attachments';
-    const images = files.filter(isImageAttachment);
-    const docs = files.filter((f) => !isImageAttachment(f));
+    const videos = files.filter(isVideoAttachment);
+    const images = files.filter((f) => !isVideoAttachment(f) && isImageAttachment(f));
+    const docs = files.filter((f) => !isVideoAttachment(f) && !isImageAttachment(f));
+
+    if (videos.length) {
+      const wrapV = document.createElement('div');
+      wrapV.className = 'msg-videos';
+      for (const f of videos) wrapV.append(buildVideoMessageCard(f));
+      wrap.append(wrapV);
+    }
 
     if (images.length) {
       const grid = document.createElement('div');
@@ -5031,7 +5726,7 @@
     '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
   function pendingImageCount() {
-    return pendingAttachments.filter((a) => a && a.kind === 'image').length;
+    return pendingAttachments.filter((a) => a && (a.kind === 'image' || a.kind === 'video')).length;
   }
 
   /** 当前所选模型的视觉能力：true / false / null（未知） */
@@ -5049,9 +5744,11 @@
     if (!has) return;
     pendingAttachments.forEach((f, i) => {
       const isImage = f.kind === 'image';
+      const isVideo = f.kind === 'video';
       const chip = document.createElement('span');
-      chip.className = 'attach-chip' + (isImage ? ' is-image' : '');
+      chip.className = 'attach-chip' + (isImage ? ' is-image' : isVideo ? ' is-video' : '');
       chip.dataset.attachId = f.id;
+      chip.dataset.kind = f.kind || 'text';
       chip.title = f.name;
       if (isImage) {
         const thumb = document.createElement('img');
@@ -5061,6 +5758,24 @@
         if (cached) thumb.src = cached;
         else hydrateMessageImage(thumb, f);
         chip.append(thumb);
+      } else if (isVideo) {
+        const poster = document.createElement('span');
+        poster.className = 'attach-thumb attach-video-thumb';
+        const first = Array.isArray(f.frames) && f.frames[0];
+        if (first) {
+          const thumb = document.createElement('img');
+          thumb.className = 'attach-thumb';
+          thumb.alt = '';
+          const cached = first.dataUrl || imageDataUrlCache.get(first.imageId);
+          if (cached) thumb.src = cached;
+          else hydrateMessageImage(thumb, first);
+          poster.append(thumb);
+        }
+        const play = document.createElement('i');
+        play.className = 'attach-video-play';
+        play.textContent = '▶';
+        poster.append(play);
+        chip.append(poster);
       } else {
         const ico = document.createElement('span');
         ico.innerHTML = FILE_ICON_SVG;
@@ -5071,7 +5786,9 @@
       name.textContent = f.name;
       const size = document.createElement('span');
       size.className = 'attach-size';
-      size.textContent = core.formatBytes ? core.formatBytes(f.size) : `${Math.max(1, Math.round(f.size / 1024))} KB`;
+      size.textContent = isVideo
+        ? `${fmtVideoDuration(f.duration)} · ${Array.isArray(f.frames) ? f.frames.length : 0} 帧`
+        : core.formatBytes ? core.formatBytes(f.size) : `${Math.max(1, Math.round(f.size / 1024))} KB`;
       const x = document.createElement('button');
       x.type = 'button';
       x.className = 'attach-x';
@@ -5105,18 +5822,22 @@
     if ((incoming.length || rejectedList.length) && rejectAttachmentsForToolAgent()) return;
     let added = 0;
     let addedImages = 0;
+    let addedVideos = 0;
+    let addedFrames = 0;
     let skipped = 0;
     let tooMany = false;
-    for (const f of files || []) {
+    for (const f of incoming) {
       const isImage = !!(f && f.kind === 'image' && typeof f.dataUrl === 'string' && f.imageId);
+      const isVideo = !!(f && f.kind === 'video' && f.videoId && Array.isArray(f.frames) && f.frames.length);
       const isText = !!(f && typeof f.content === 'string' && f.content.length);
-      if (!f || (!isImage && !isText)) {
+      if (!f || (!isImage && !isVideo && !isText)) {
         skipped += 1;
         continue;
       }
-      const name = String(f.name || (isImage ? '图片' : '未命名文件'));
-      const size = Number(f.size) || (isImage ? 0 : f.content.length);
-      if (pendingAttachments.some((a) => a.name === name && a.size === size && a.kind === (isImage ? 'image' : 'text'))) {
+      const kind = isImage ? 'image' : isVideo ? 'video' : 'text';
+      const name = String(f.name || (isImage ? '图片' : isVideo ? '视频' : '未命名文件'));
+      const size = Number(f.size) || (isImage || isVideo ? 0 : f.content.length);
+      if (pendingAttachments.some((a) => a.name === name && a.size === size && a.kind === kind)) {
         skipped += 1;
         continue;
       }
@@ -5136,6 +5857,31 @@
           dataUrl: f.dataUrl
         });
         addedImages += 1;
+      } else if (isVideo) {
+        const frames = f.frames.map((fr, i) => {
+          const imageId = fr && fr.imageId;
+          const dataUrl = (fr && (fr.dataUrl || imageDataUrlCache.get(imageId))) || '';
+          if (imageId && dataUrl) imageDataUrlCache.set(imageId, dataUrl);
+          return { imageId, dataUrl, ts: Number(fr && fr.ts) || 0, index: i };
+        }).filter((fr) => fr.imageId);
+        if (!frames.length) {
+          skipped += 1;
+          continue;
+        }
+        pendingAttachments.push({
+          id: f.videoId,
+          kind: 'video',
+          videoId: f.videoId,
+          name,
+          size,
+          mime: f.mime || 'video/mp4',
+          duration: Number(f.duration) || 0,
+          width: Number(f.width) || 0,
+          height: Number(f.height) || 0,
+          frames
+        });
+        addedVideos += 1;
+        addedFrames += frames.length;
       } else {
         pendingAttachments.push({
           id: `f_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
@@ -5150,25 +5896,28 @@
     renderAttachments();
     updateComposer();
     scheduleContextMeterUpdate(0);
-    const visionState = addedImages ? modelVisionState(selectedModel) : null;
+    const visionState = (addedImages || addedVideos) ? modelVisionState(selectedModel) : null;
     // v3.6.3（TC-CHAT-005 观察项②）：混合选择合法与非法文件时，把被拒文件与原因一并提示，不再静默丢弃
     const rejectedNote = rejectedList.length
       ? `；另有 ${rejectedList.length} 个未添加：${rejectedList.slice(0, 3).join('；')}${rejectedList.length > 3 ? ` 等 ${rejectedList.length} 个` : ''}`
       : '';
     const hasRejected = rejectedList.length > 0;
-    if (addedImages && isToolAgent(chatAgent())) {
-      toast('当前技能是内置工具，不支持图片附件；请移除图片，或切换到通用助手等对话技能' + rejectedNote, true);
+    if ((addedImages || addedVideos) && isToolAgent(chatAgent())) {
+      toast('当前技能是内置工具，不支持图片、视频或文本附件；请移除附件，或切换到通用助手等对话技能' + rejectedNote, true);
       return;
     }
     if (visionState === false) {
-      toast('当前模型未启用视觉输入（未加载 mmproj），请切换支持视觉的模型' + rejectedNote, true);
+      toast('当前模型未启用视觉输入（未加载 mmproj），视频拆帧与图片识别都不可用，请切换支持视觉的模型' + rejectedNote, true);
       return;
     }
     if (tooMany) toast(`最多添加 ${MAX_ATTACHMENTS} 个附件${rejectedNote}`, true);
     else if (added) {
-      const okText = addedImages ? `已添加 ${added} 个附件（图片 ${addedImages} 张），发送时会随消息一起提交` : `已添加 ${added} 个附件，发送时会作为上下文一并提交`;
-      toast(okText + rejectedNote, hasRejected);
-    } else if (skipped || hasRejected) toast('没有可添加的图片或文本文件' + rejectedNote, true);
+      const parts = [];
+      if (addedImages) parts.push(`图片 ${addedImages} 张`);
+      if (addedVideos) parts.push(`视频 ${addedVideos} 段（共抽取 ${addedFrames} 帧）`);
+      if (added > addedImages + addedVideos) parts.push(`文本 ${added - addedImages - addedVideos} 份`);
+      toast(`已添加 ${added} 个附件（${parts.join('、')}），发送时会随消息一起提交` + rejectedNote, hasRejected);
+    } else if (skipped || hasRejected) toast('没有可添加的图片、视频或文本文件' + rejectedNote, true);
   }
 
   async function pickAttachments() {
@@ -5184,14 +5933,14 @@
     try {
       const r = await api.pickFiles();
       if (!r || r.canceled) return;
-      if (r.error) {
-        toast(`添加失败：${r.error}`, true);
-        return;
-      }
       const list = Array.isArray(r.files) ? r.files : [];
       const rejected = Array.isArray(r.errors) ? r.errors : [];
-      if (!list.length) return;
-      addAttachmentFiles(list, rejected);
+      if (!list.length && !rejected.length) {
+        if (r.error) toast(`添加失败：${r.error}`, true);
+        return;
+      }
+      const prepared = await prepareIncomingFiles(list, rejected);
+      if (prepared.files.length || prepared.rejected.length) addAttachmentFiles(prepared.files, prepared.rejected);
     } catch (err) {
       toast(`添加失败：${(err && err.message) || err}`, true);
     }
@@ -5262,6 +6011,19 @@
     return res.file;
   }
 
+  async function importInlineVideoFile(file) {
+    const name = String(file.name || '');
+    const size = Number(file.size) || 0;
+    if (size > 80 * 1024 * 1024) throw new Error('视频超过 80 MB 上限');
+    if (!api.importVideoData) throw new Error('当前版本不支持导入视频数据');
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (!bytes.length) throw new Error('视频内容为空');
+    const res = await api.importVideoData({ name, dataBase64: bytesToBase64(bytes) });
+    if (!res || !res.ok || !res.file) throw new Error((res && res.error) || '视频读取失败');
+    return res.file;
+  }
+
   async function importInlineTextFile(file) {
     const name = String(file.name || '粘贴文本.txt');
     const size = Number(file.size) || 0;
@@ -5308,18 +6070,23 @@
       const name = String((f && f.name) || '图片');
       const type = String((f && f.type) || '').toLowerCase();
       const isImage = type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+      const isVideo = type.startsWith('video/') || /\.(mp4|m4v|webm|mov|ogv)$/i.test(name);
       try {
         if (isImage) allFiles.push(await importInlineImageFile(f));
+        else if (isVideo) allFiles.push(await importInlineVideoFile(f));
         else if (type.startsWith('text/') || /\.(txt|md|markdown|json|csv|tsv|log|js|mjs|cjs|ts|tsx|jsx|py|java|c|h|cpp|hpp|cs|go|rs|rb|php|html|css|scss|xml|yaml|yml|ini|toml|sh|bat|ps1|sql)$/i.test(name)) {
           allFiles.push(await importInlineTextFile(f));
         } else {
-          throw new Error('仅支持图片或文本文件');
+          throw new Error('仅支持图片、视频或文本文件');
         }
       } catch (err) {
         rejected.push(`${name}：${(err && err.message) || err}`);
       }
     }
-    if (allFiles.length || rejected.length) addAttachmentFiles(allFiles, rejected);
+    if (allFiles.length || rejected.length) {
+      const prepared = await prepareIncomingFiles(allFiles, rejected);
+      if (prepared.files.length || prepared.rejected.length) addAttachmentFiles(prepared.files, prepared.rejected);
+    }
   }
 
   async function pasteClipboardImageAsAttachment() {
@@ -5333,8 +6100,9 @@
       return;
     }
     const r = await api.readClipboardImage();
-    if (r && r.ok && r.file) {
-      addAttachmentFiles([r.file]);
+    if (r && r.ok && (r.files || r.file)) {
+      const list = Array.isArray(r.files) && r.files.length ? r.files : [r.file];
+      addAttachmentFiles(list);
       return;
     }
     if (r && r.empty) {
@@ -5342,6 +6110,27 @@
       return;
     }
     toast(`粘贴图片失败：${(r && r.error) || '未知错误'}`, true);
+  }
+
+  async function pasteClipboardVideoAsAttachment() {
+    if (stream || toolRunning) {
+      toast(stream ? '正在生成回复，请先停止生成' : '正在执行工具，请稍候再粘贴视频');
+      return;
+    }
+    if (rejectAttachmentsForToolAgent()) return;
+    if (!api.readClipboardVideo) {
+      toast('当前版本不支持粘贴视频', true);
+      return;
+    }
+    toast('正在读取视频并抽取关键帧…');
+    const r = await api.readClipboardVideo();
+    if (!r || !r.ok || !r.file) {
+      if (r && r.empty) toast('剪贴板里没有可粘贴的视频', true);
+      else toast(`粘贴视频失败：${(r && r.error) || '未知错误'}`, true);
+      return;
+    }
+    const prepared = await prepareIncomingFiles([r.file], []);
+    if (prepared.files.length || prepared.rejected.length) addAttachmentFiles(prepared.files, prepared.rejected);
   }
 
   async function handleComposerPasteEvent(e) {
@@ -5354,7 +6143,48 @@
     const hasImageFile = files.some((f) => /^image\//i.test((f && f.type) || '')) || imageItems.length > 0;
     // 纯文本 / 同时带文本的富内容：保留 Ctrl+V 原生文本粘贴，不抢占
     if (plain) return;
-    if (!hasImageFile && !files.length) return;
+    // 资源管理器复制的文件在 paste 事件里往往既没有 files 也没有 text/plain，
+    // 先同步拦截（避免默认粘贴失败），再向主进程确认剪贴板里是图片文件还是视频文件。
+    if (!hasImageFile && !files.length) {
+      if (!api.clipboardInfo && !api.readClipboardVideo) return;
+      e.preventDefault();
+      if (stream || toolRunning) {
+        toast(stream ? '正在生成回复，请先停止生成' : '正在执行工具，请稍候再粘贴');
+        return;
+      }
+      let info = { hasText: false, hasImage: false, hasVideo: false };
+      try {
+        if (api.clipboardInfo) info = await api.clipboardInfo();
+      } catch {
+        info = { hasText: false, hasImage: false, hasVideo: false };
+      }
+      if (info.hasText) {
+        try {
+          const text = api.readClipboardText ? await api.readClipboardText() : '';
+          if (text && els.input) {
+            const s = els.input.selectionStart || 0;
+            const en = els.input.selectionEnd || 0;
+            els.input.focus();
+            els.input.setSelectionRange(s, en);
+            const ok = document.execCommand('insertText', false, text);
+            if (!ok) {
+              els.input.setRangeText(text, s, en, 'end');
+              els.input.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          }
+        } catch {}
+        return;
+      }
+      if (info.hasImage) {
+        await pasteClipboardImageAsAttachment();
+        return;
+      }
+      if (info.hasVideo) {
+        await pasteClipboardVideoAsAttachment();
+        return;
+      }
+      return;
+    }
     e.preventDefault();
     if (stream || toolRunning) {
       toast(stream ? '正在生成回复，请先停止生成' : '正在执行工具，请稍候再粘贴图片');
@@ -5396,11 +6226,11 @@
     if (!menu || !els.input) return;
     const token = ++inputCtxToken;
     inputCtxSelection = { start: els.input.selectionStart || 0, end: els.input.selectionEnd || 0 };
-    let info = { hasText: false, hasImage: false };
+    let info = { hasText: false, hasImage: false, hasVideo: false };
     try {
       if (api.clipboardInfo) info = await api.clipboardInfo();
     } catch {
-      info = { hasText: false, hasImage: false };
+      info = { hasText: false, hasImage: false, hasVideo: false };
     }
     if (token !== inputCtxToken || currentView !== 'chat') return;
     const { start, end } = inputCtxSelection;
@@ -5409,7 +6239,7 @@
     const appendItem = (cmd, label, disabled, kind) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'ctx-item' + (cmd === 'paste' || cmd === 'paste-image' ? ' is-paste' : '');
+      btn.className = 'ctx-item' + (cmd === 'paste' || cmd === 'paste-image' || cmd === 'paste-video' ? ' is-paste' : '');
       btn.dataset.cmd = cmd;
       btn.setAttribute('role', 'menuitem');
       btn.disabled = !!disabled;
@@ -5432,8 +6262,9 @@
     appendItem('cut', '剪切', !hasSel);
     appendItem('copy', '复制', !hasSel);
     if (info.hasText) appendItem('paste', '粘贴', false);
-    else if (!info.hasImage) appendItem('paste', '粘贴', true);
+    else if (!info.hasImage && !info.hasVideo) appendItem('paste', '粘贴', true);
     if (info.hasImage) appendItem('paste-image', '粘贴图片', false, info.hasText ? '图片' : '');
+    if (info.hasVideo) appendItem('paste-video', '粘贴视频', false, info.hasText || info.hasImage ? '视频' : '');
     const sep = document.createElement('div');
     sep.className = 'ctx-sep';
     sep.setAttribute('role', 'separator');
@@ -5480,6 +6311,14 @@
           input.setRangeText('', start, end, 'start');
           input.dispatchEvent(new Event('input', { bubbles: true }));
         }
+      }
+      return;
+    }
+    if (cmd === 'paste-video') {
+      try {
+        await pasteClipboardVideoAsAttachment();
+      } catch (err) {
+        toast(`粘贴视频失败：${(err && err.message) || err}`, true);
       }
       return;
     }
@@ -5814,19 +6653,23 @@
       }
       if (m.role === 'user') {
         const atts = Array.isArray(m.attachments) ? m.attachments : [];
-        const imageAtts = atts.filter(isImageAttachment);
+        const visualAtts = atts.filter((a) => isImageAttachment(a) || isVideoAttachment(a));
         const urls = [];
         const missing = [];
-        for (const a of imageAtts) {
-          const imageId = a.imageId || a.id || '';
-          let url = imageId ? imageDataUrlCache.get(imageId) : '';
-          if (!url && imageId) url = await loadImageDataUrl(imageId);
-          if (url) urls.push(url);
-          else missing.push(a.name || '未命名图片');
+        for (const a of visualAtts) {
+          const ids = isVideoAttachment(a) ? videoFrameIds(a) : [a.imageId || a.id || ''];
+          const label = a.name || (isVideoAttachment(a) ? '未命名视频' : '未命名图片');
+          for (let i = 0; i < ids.length; i++) {
+            const imageId = ids[i];
+            let url = imageId ? imageDataUrlCache.get(imageId) : '';
+            if (!url && imageId) url = await loadImageDataUrl(imageId);
+            if (url) urls.push(url);
+            else missing.push(isVideoAttachment(a) ? `${label} 第 ${i + 1} 帧` : label);
+          }
         }
         let textPart = AgentCore.buildAttachmentContext(m.content, atts);
         if (missing.length) {
-          const note = `（提示：以下图片附件在本机已找不到，未能随本轮发送：${missing.join('、')}）`;
+          const note = `（提示：以下图片/视频帧附件在本机已找不到，未能随本轮发送：${missing.join('、')}）`;
           textPart = textPart ? `${textPart}\n\n${note}` : note;
         }
         payloadMessages.push({ role: 'user', content: core.buildOpenAIMessageContent(textPart, urls) });
@@ -6132,14 +6975,19 @@
   }
 
   async function sendMessage(rawText) {
-    const text = String(rawText == null ? '' : rawText).trim();
+    let text = String(rawText == null ? '' : rawText).trim();
     const hasAttachments = pendingAttachments.length > 0;
-    const pendingImages = pendingAttachments.filter((a) => a && a.kind === 'image');
+    const pendingVisual = pendingAttachments.filter((a) => a && (a.kind === 'image' || a.kind === 'video'));
     if ((!text && !hasAttachments) || stream || toolRunning) return;
     closeDraftOptPopover();
-    const agent = chatAgent();
+    let agent = chatAgent();
+    // v4.3：聊天关键词自动加载全局技能（仅当当前是「通用助手」时自动切换，避免覆盖用户手动选择的技能）
+    if (typeof autoLoadSkillForText === 'function') {
+      const triggered = autoLoadSkillForText(text);
+      if (triggered) agent = chatAgent();
+    }
     if (isToolAgent(agent) && hasAttachments) {
-      toast('当前技能为内置工具，不支持图片或文本附件；请先移除附件或切换到通用助手等对话技能', true);
+      toast('当前技能为内置工具，不支持图片、视频或文本附件；请先移除附件或切换到通用助手等对话技能', true);
       return;
     }
     if (!isToolAgent(agent)) {
@@ -6152,7 +7000,7 @@
         switchView('models');
         return;
       }
-      if (pendingImages.length && modelVisionState(selectedModel) === false) {
+      if (pendingVisual.length && modelVisionState(selectedModel) === false) {
         toast('当前模型未启用视觉输入（mmproj 未加载），请切换支持视觉的模型', true);
         return;
       }
@@ -6162,8 +7010,8 @@
     pendingAttachments = [];
     renderAttachments();
     let conv = activeConv();
-    const fallbackTitle = pendingImages.length
-      ? `图片：${pendingImages[0].name || '图片'}`
+    const fallbackTitle = pendingVisual.length
+      ? `${pendingVisual[0].kind === 'video' ? '视频' : '图片'}：${pendingVisual[0].name || (pendingVisual[0].kind === 'video' ? '视频' : '图片')}`
       : files[0]
         ? `文件：${files[0].name || '附件'}`
         : '';
@@ -6200,6 +7048,27 @@
         if (f.kind === 'image') {
           if (f.imageId && f.dataUrl) imageDataUrlCache.set(f.imageId, f.dataUrl);
           return { kind: 'image', imageId: f.imageId, name: f.name, size: f.size, mime: f.mime || '' };
+        }
+        if (f.kind === 'video') {
+          const frameIds = (f.frames || []).map((fr) => fr && fr.imageId).filter(Boolean);
+          const frameTimes = (f.frames || []).map((fr) => Number(fr && fr.ts) || 0);
+          for (const fr of f.frames || []) {
+            if (fr && fr.imageId && fr.dataUrl && !imageDataUrlCache.has(fr.imageId)) imageDataUrlCache.set(fr.imageId, fr.dataUrl);
+          }
+          return {
+            kind: 'video',
+            videoId: f.videoId,
+            name: f.name,
+            size: f.size,
+            mime: f.mime || 'video/mp4',
+            duration: Number(f.duration) || 0,
+            width: Number(f.width) || 0,
+            height: Number(f.height) || 0,
+            frameIds,
+            frameTimes,
+            frameCount: frameIds.length,
+            posterId: frameIds[0] || ''
+          };
         }
         return { kind: 'text', name: f.name, size: f.size, content: f.content };
       });
@@ -9714,7 +10583,7 @@
     }
 
     // 侧边栏
-    if (els.btnSidebarExpand) els.btnSidebarExpand.addEventListener('click', () => setSidebarCollapsed(false));
+    if (els.btnSidebarExpand) els.btnSidebarExpand.addEventListener('click', () => setSidebarCollapsed(!sidebarCollapsed));
     els.btnNewChat.addEventListener('click', startNewChat);
     els.btnOpenLogs.addEventListener('click', () => openSettings(true));
     els.btnSvcToggle.addEventListener('click', async () => {
@@ -9759,7 +10628,34 @@
       if (agentMenuOpen) closeAgentMenu();
       else openAgentMenu();
     });
+    els.agentMenu.addEventListener('input', (e) => {
+      const input = e.target.closest('[data-agent-menu-search]');
+      if (!input) return;
+      agentMenuQuery = input.value || '';
+      renderAgentMenu();
+      const next = els.agentMenu.querySelector('[data-agent-menu-search]');
+      if (next) {
+        next.focus();
+        try {
+          next.setSelectionRange(next.value.length, next.value.length);
+        } catch {}
+      }
+    });
     els.agentMenu.addEventListener('click', (e) => {
+      const groupToggle = e.target.closest('[data-toggle-group]');
+      if (groupToggle) {
+        e.preventDefault();
+        e.stopPropagation();
+        const key = groupToggle.dataset.toggleGroup || '';
+        if (!key) return;
+        if (agentMenuQuery.trim()) agentMenuQuery = '';
+        const expanded = getAgentMenuExpanded();
+        if (expanded.has(key)) expanded.delete(key);
+        else expanded.add(key);
+        saveAgentMenuExpanded();
+        renderAgentMenu();
+        return;
+      }
       const openLib = e.target.closest('[data-open-skills]');
       if (openLib) {
         closeAgentMenu();
@@ -10235,6 +11131,18 @@
 
     // 消息操作：复制代码块 / 诊断报错 / 复制整条回复 / 重新生成或重跑工具
     els.msgStream.addEventListener('click', async (e) => {
+      // 视频附件：点击卡片头展开 / 收起关键帧
+      const videoToggle = e.target.closest('[data-video-toggle]');
+      if (videoToggle) {
+        e.preventDefault();
+        e.stopPropagation();
+        const card = videoToggle.closest('.msg-video-card');
+        if (card) {
+          const open = card.classList.toggle('is-open');
+          videoToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+        return;
+      }
       // 图片消息：点击缩略图放大，再点还原；不触发复制等其它消息动作
       const imageItem = e.target.closest('.msg-image-item');
       if (imageItem) {
@@ -11661,6 +12569,7 @@
 
     // v3.1：恢复侧边栏状态与默认分区
     setSidebarCollapsed(storageGet(STORAGE_SIDEBAR) === 'collapsed', { silent: true });
+    initResizableSidebars();
     setSettingsSection('service');
     renderAttachments();
     initDownloadDock();

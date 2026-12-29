@@ -332,6 +332,23 @@
       while (suggestions.length < 3) {
         suggestions.push(suggestions.length === 0 ? `用「${name}」帮我处理一个任务` : suggestions.length === 1 ? '先给我一个执行步骤清单' : '帮我检查结果和下一步');
       }
+      const rawKeywords = Array.isArray(item.keywords)
+        ? item.keywords
+        : typeof item.keywords === 'string'
+          ? item.keywords.split(/[,，、;；\n]+/)
+          : [];
+      const keywords = [];
+      const seenKw = new Set();
+      for (const kw of rawKeywords) {
+        const k = String(kw == null ? '' : kw).replace(/\s+/g, ' ').trim();
+        if (!k || k.length < 2 || k.length > 28) continue;
+        const key = k.toLowerCase();
+        if (seenKw.has(key)) continue;
+        seenKw.add(key);
+        keywords.push(k);
+        if (keywords.length >= 12) break;
+      }
+      if (!keywords.length && name.length >= 2) keywords.push(name);
       seen.add(id);
       out.push({
         id,
@@ -350,6 +367,7 @@
         version: typeof item.version === 'string' ? item.version : '1.0.0',
         temperature: Number.isFinite(t) && t >= 0 && t <= 2 ? Math.round(t * 100) / 100 : 0.4,
         prompt: prompt.slice(0, 8000),
+        keywords,
         suggestions: suggestions.slice(0, 3),
         tools: [],
         builtin: false,
@@ -699,18 +717,52 @@
    */
   function buildAttachmentContext(text, attachments) {
     const rawQuestion = String(text == null ? '' : text);
-    const list = Array.isArray(attachments)
-      ? attachments.filter((a) => a && typeof a.content === 'string' && a.content.length > 0)
-      : [];
-    if (!list.length) return rawQuestion;
-    // 仅附附件、不输入文字也可以直接发送：补一个明确的默认问题，避免模型收到空的「用户的问题」。
-    const question = rawQuestion.trim() ? rawQuestion : '请阅读以上附件，总结要点并给出清晰、完整的回答。';
-    const blocks = list.map((a, i) => {
-      const name = a.name || `附件 ${i + 1}`;
-      const body = a.content.replace(/\r\n/g, '\n');
-      return `【附件 ${i + 1}：${name}】\n\`\`\`\`\n${body}\n\`\`\`\``;
+    const all = Array.isArray(attachments) ? attachments.filter((a) => a && typeof a === 'object') : [];
+    const list = all.filter((a) => typeof a.content === 'string' && a.content.length > 0);
+    const videos = all.filter((a) => {
+      if (a.kind !== 'video') return false;
+      const n = Array.isArray(a.frameIds) ? a.frameIds.length : Number(a.frameCount) || 0;
+      return n > 0;
     });
-    return `以下是用户提供的参考资料（共 ${list.length} 份），请结合它们回答后面的问题：\n\n${blocks.join('\n\n')}\n\n---\n用户的问题：\n${question}`;
+    const images = all.filter((a) => a.kind === 'image');
+    if (!list.length && !videos.length && !images.length) return rawQuestion;
+    // 仅附附件、不输入文字也可以直接发送：补一个明确的默认问题，避免模型收到空的「用户的问题」。
+    const defaultQuestion = videos.length
+      ? '请按时间顺序分析这段视频的画面内容、镜头变化、场景与人物动作、节奏；如有关键信息或异常，请指出对应的帧时间点。'
+      : images.length && !list.length
+        ? '请查看以上图片，描述画面内容、关键细节与可能的含义，并给出清晰、完整的回答。'
+        : '请阅读以上附件，总结要点并给出清晰、完整的回答。';
+    const question = rawQuestion.trim() ? rawQuestion : defaultQuestion;
+    const sections = [];
+    if (videos.length) {
+      const blocks = videos.map((v, i) => {
+        const ids = Array.isArray(v.frameIds) ? v.frameIds.filter(Boolean) : [];
+        const count = ids.length || Number(v.frameCount) || 0;
+        const times = Array.isArray(v.frameTimes) ? v.frameTimes : [];
+        const dur = Number(v.duration);
+        const durText = Number.isFinite(dur) && dur > 0 ? `${dur.toFixed(1)} 秒` : '时长未知';
+        const timeText = times.length
+          ? `；关键帧时间点：${times.map((t, j) => `第 ${j + 1} 帧 ${Number(t).toFixed(1)}s`).join('、')}`
+          : '';
+        return `【视频 ${i + 1}：${v.name || '未命名视频'}｜${durText}｜共 ${count} 帧】\n本条消息随后按时间顺序附带 ${count} 张视频关键帧图片，请把它们视为同一段视频的连续画面来分析画面、镜头、场景与动作变化${timeText}`;
+      });
+      sections.push(`以下是用户提供的视频关键帧（已在本机按时间顺序抽取）：\n\n${blocks.join('\n\n')}`);
+    }
+    if (list.length) {
+      const blocks = list.map((a, i) => {
+        const name = a.name || `附件 ${i + 1}`;
+        const body = a.content.replace(/\r\n/g, '\n');
+        return `【附件 ${i + 1}：${name}】\n\`\`\`\`\n${body}\n\`\`\`\``;
+      });
+      if (videos.length) {
+        sections.push(`以下是用户提供的参考资料（共 ${list.length} 份）：\n\n${blocks.join('\n\n')}`);
+      } else {
+        sections.push(`以下是用户提供的参考资料（共 ${list.length} 份），请结合它们回答后面的问题：\n\n${blocks.join('\n\n')}`);
+      }
+    }
+    return sections.length
+      ? `${sections.join('\n\n')}\n\n---\n用户的问题：\n${question}`
+      : question;
   }
 
   /** 把一条会话导出为 Markdown。 */
@@ -734,7 +786,19 @@
       if (m.role === 'user') {
         lines.push('## 用户', '', String(m.content || ''), '');
         if (Array.isArray(m.attachments) && m.attachments.length) {
-          const names = m.attachments.map((a) => (a && a.name ? `「${a.name}」` : '「未命名文件」')).join('、');
+          const names = m.attachments
+            .map((a) => {
+              if (!a || !a.name) return '「未命名文件」';
+              if (a.kind === 'video') {
+                const dur = Number(a.duration);
+                const durText = Number.isFinite(dur) && dur > 0 ? `${dur.toFixed(1)} 秒` : '';
+                const count = (Array.isArray(a.frameIds) && a.frameIds.length) || Number(a.frameCount) || 0;
+                const detail = [durText, count ? `${count} 帧关键帧` : ''].filter(Boolean).join(' · ');
+                return `「${a.name}」${detail ? `（视频 · ${detail}）` : '（视频）'}`;
+              }
+              return `「${a.name}」`;
+            })
+            .join('、');
           lines.push(`附件：${names}`, '');
         }
       } else {
@@ -745,6 +809,82 @@
       }
     }
     return `${lines.join('\n').trimEnd()}\n`;
+  }
+
+  function normalizeTriggerText(s) {
+    return String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  function triggerHit(hay, needle) {
+    const n = normalizeTriggerText(needle);
+    if (!n || n.length < 2) return false;
+    if (/^[a-z0-9 .+#_-]+$/.test(n)) {
+      const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^a-z0-9])${esc}(?:$|[^a-z0-9])`, 'i').test(hay);
+    }
+    return hay.includes(n);
+  }
+
+  /**
+   * v4.3：全局技能关键词自动加载。
+   * - 当前必须是「通用助手」（general）才会按普通关键词自动切换，避免覆盖用户手动选择的技能；
+   * - 显式前缀 `/技能名` 或 `@技能名` 允许从任意技能切换；
+   * - 返回 { skill, keyword, explicit, score } 或 null。
+   */
+  function detectSkillTrigger(rawText, skills, currentAgentId) {
+    const text = normalizeTriggerText(rawText);
+    if (!text) return null;
+    const list = Array.isArray(skills) ? skills : [];
+    const current = String(currentAgentId || 'general');
+    let best = null;
+    for (const sk of list) {
+      if (!sk || !sk.isSkill || !sk.id) continue;
+      const name = normalizeTriggerText(sk.name);
+      if (!name) continue;
+      const keywords = (Array.isArray(sk.keywords) ? sk.keywords : [])
+        .map(normalizeTriggerText)
+        .filter((k) => k && k.length >= 2 && k !== name);
+      let score = 0;
+      let hit = '';
+      let explicit = false;
+      const candidates = [name, ...keywords];
+      for (const cand of candidates) {
+        if (!cand) continue;
+        for (const prefix of ['/', '@']) {
+          const full = prefix + cand;
+          if (text === full || text.startsWith(full + ' ') || text.startsWith(full + '，') || text.startsWith(full + ',') || text.startsWith(full + '。')) {
+            const sc = 10000 + cand.length * 10 + (cand === name ? 200 : 0);
+            if (sc > score) {
+              score = sc;
+              hit = prefix + cand;
+              explicit = true;
+            }
+          }
+        }
+      }
+      if (!score) {
+        const compact = text.replace(/\s+/g, '');
+        if (name.length >= 2 && (triggerHit(text, name) || compact.includes(name.replace(/\s+/g, '')))) {
+          score = 1000 + name.length * 10;
+          hit = sk.name;
+        }
+        for (const kw of keywords) {
+          if (triggerHit(text, kw)) {
+            const sc = 100 + kw.length * 10;
+            if (sc > score) {
+              score = sc;
+              hit = kw;
+            }
+          }
+        }
+      }
+      if (!score) continue;
+      if (current !== 'general' && !explicit) continue;
+      if (!best || score > best.score || (score === best.score && hit.length > best.keyword.length)) {
+        best = { skill: sk, keyword: hit, explicit, score };
+      }
+    }
+    return best;
   }
 
   const AgentCore = {
@@ -782,7 +922,8 @@
     isAgentOverridden,
     buildBuiltinOverride,
     buildAttachmentContext,
-    buildConversationMarkdown
+    buildConversationMarkdown,
+    detectSkillTrigger
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = AgentCore;

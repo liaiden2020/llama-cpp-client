@@ -311,3 +311,47 @@ test('内置智能体覆盖层：applyAgentOverrides 锁定 id/tools/category/bu
   const draftBad = AgentCore.validateAgentDraft({ name: 'ok', prompt: 'p', temperature: 0.7, topP: 1.5 });
   assert.equal(draftBad.ok, false);
 });
+
+test('buildAttachmentContext：纯图片补默认提问，且不产生空文本包装', () => {
+  const out = AgentCore.buildAttachmentContext('', [{ kind: 'image', name: 'a.png', imageId: 'img_abc123' }]);
+  assert.ok(out.startsWith('请查看以上图片，描述画面内容、关键细节与可能的含义'));
+  assert.ok(!out.includes('用户的问题：'));
+  assert.equal(AgentCore.buildAttachmentContext('这是什么', [{ kind: 'image', name: 'a.png', imageId: 'img_abc123' }]), '这是什么');
+});
+
+test('buildAttachmentContext：视频按关键帧时间点生成镜头分析上下文', () => {
+  const out = AgentCore.buildAttachmentContext('看下镜头', [{
+    kind: 'video', name: '镜头.mp4', duration: 3, frameCount: 6, frameTimes: [0.1, 0.7, 1.3, 1.9, 2.4, 2.9]
+  }]);
+  assert.ok(out.includes('【视频 1：镜头.mp4｜3.0 秒｜共 6 帧】'));
+  assert.ok(out.includes('第 6 帧 2.9s'));
+  assert.ok(out.endsWith('用户的问题：\n看下镜头'));
+  const onlyVideo = AgentCore.buildAttachmentContext('', [{ kind: 'video', name: 'v.mp4', duration: 0, frameIds: ['a', 'b'] }]);
+  assert.ok(onlyVideo.includes('请按时间顺序分析这段视频'));
+});
+
+test('detectSkillTrigger：关键词自动切换、普通闲聊不触发、手动技能不被覆盖、显式 /技能 可切换', () => {
+  const skills = [
+    { isSkill: true, id: 'sk_internal-comms', name: '内部沟通写作', keywords: ['周报', '复盘邮件'] },
+    { isSkill: true, id: 'sk_humanizer-zh', name: '中文写作润色', keywords: ['去ai味', '润色'] },
+    { isSkill: true, id: 'sk_screenplay-structure', name: '剧本结构诊断', keywords: ['剧本结构', '三幕'] }
+  ];
+  const auto = AgentCore.detectSkillTrigger('帮我写个周报，总结本周进展', skills, 'general');
+  assert.equal(auto.skill.id, 'sk_internal-comms');
+  assert.equal(auto.explicit, false);
+  assert.equal(AgentCore.detectSkillTrigger('今天天气怎么样，随便聊聊', skills, 'general'), null);
+  assert.equal(AgentCore.detectSkillTrigger('帮我写个周报', skills, 'sk_humanizer-zh'), null);
+  const manual = AgentCore.detectSkillTrigger('帮我把这段话润色一下', skills, 'sk_humanizer-zh');
+  assert.equal(manual, null);
+  const explicit = AgentCore.detectSkillTrigger('/剧本结构 帮我分析一下这段大纲', skills, 'sk_humanizer-zh');
+  assert.equal(explicit.skill.id, 'sk_screenplay-structure');
+  assert.equal(explicit.explicit, true);
+});
+
+test('buildConversationMarkdown：视频附件导出包含时长与关键帧数量', () => {
+  const md = AgentCore.buildConversationMarkdown(
+    { title: '视频分析', messages: [{ role: 'user', content: '看下镜头', attachments: [{ kind: 'video', name: '镜头.mp4', duration: 3, frameCount: 6 }] }] },
+    null
+  );
+  assert.ok(md.includes('附件：「镜头.mp4」（视频 · 3.0 秒 · 6 帧关键帧）'));
+});

@@ -9,11 +9,12 @@
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13605%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新本地构建 v4.2.0：全流程系统测试与体验收口**（暂不推送 GitHub，待确认）：完成从启动到退出的全流程隔离系统测试，修复 10 类真实缺陷与 1 项设置页视觉串扰——仅文本附件可直接发送、附件扩展名白名单拒绝伪装 PDF、右键菜单键盘可用、侧栏收起后顶栏提供展开按钮、会话切换不再残留附件/草稿、全局搜索清筛选并纳入已安装技能、工具执行期间锁定会话与附件、弹窗/浮层下快捷键不穿透、非法端口失败回填、内置工具入口拦截附件。本地安装包 `LlamaLauncher-Setup-4.2.0.exe`（138.6 MB，SHA256 `63EE21F9…BD1E07`）已通过全流程 24/24、输入专项 12/12、图片边界 6/6、15 个单测、构建一致性与安装卸载验证。  
+> **最新本地构建 v4.3.0：右键粘贴图片文件、视频关键帧识别、技能自动加载与双侧可调栏**（暂不推送 GitHub，待确认）：① 资源管理器复制图片后输入框右键「粘贴图片」直接可用，Ctrl+V 同步支持图片/视频文件；② 视频支持选择/拖拽/粘贴/右键，本机抽 6 帧（不依赖 ffmpeg）作为多模态输入交给视觉模型，附件与消息卡片可回看关键帧；③ 技能菜单 6 个分类默认收起、可展开/搜索，30 个内置技能全部支持聊天关键词自动加载（如「周报」→「内部沟通写作」），也可用 `/技能名` 显式切换且不覆盖手动选择；④ 左侧栏顶栏左上角常驻一键收起/展开，竖线可拖拽拉宽/拉窄、键盘与双击复位、窄屏自适应；⑤ 原右上角「运行参数 / 导出 / 清空 / WebUI」迁入可收起、可拖拽拉伸的右侧「会话工具」栏；并修复纯图片消息默认提问、视频大文件 IPC 体积与 WebM 时长/首帧抽帧边界。本地安装包 `LlamaLauncher-Setup-4.3.0.exe`（138.6 MB，SHA256 `7C06E4DB…FD596F`）已通过专项 E2E 17/17、全流程 24/24、输入专项 12/12、图片边界 6/6、11 个单测脚本、构建一致性与安装卸载验证。  
+> **v4.2.0（本地构建）**：全流程系统测试与体验收口，修复 10 类真实缺陷与 1 项设置页视觉串扰；安装包 `LlamaLauncher-Setup-4.2.0.exe`（138.6 MB，SHA256 `63EE21F9…BD1E07`）。  
 > **GitHub 最新已发布 v4.0.0「白瓷书桌」**：全站界面重构——统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话 / 智能体 / 模型 / 设置 7 节与全部弹窗抽屉重绘、`Ctrl K` 全局搜索、`1440×900 / 1280×800 / 1180×720` 三档适配；去掉生图 / 剧本 / 分镜 / 提示词工坊与独立引擎页。已合并全部 v3.9.0 引擎更新可靠性改动（多自定义加速源、测速优选、真实 HTTP 代理验证、自动回滚故障注入扩展）。安装包 `LlamaLauncher-Setup-4.0.0.exe`（138.6 MB，SHA256 `3583068A…7B9D3207`）。  
 > 安装包下载：[Releases · v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0) · [v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0)（v3.9.0 未单独发布，已并入 v4.0.0）
-> v4.0.0 至 v4.2.0 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.2.0：[Release 正文](launcher/docs/v4.2.0-Release正文.md) · [验收记录](launcher/docs/v4.2.0-验收记录.md)（本地构建，暂不推送） ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
+> v4.0.0 至 v4.3.0 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.3.0：[方案](launcher/docs/v4.3.0-需求整理与专业方案.md) · [Release 正文](launcher/docs/v4.3.0-Release正文.md) · [验收记录](launcher/docs/v4.3.0-验收记录.md)（本地构建，暂不推送） ｜ v4.2.0：[Release 正文](launcher/docs/v4.2.0-Release正文.md) · [验收记录](launcher/docs/v4.2.0-验收记录.md)（本地构建，暂不推送） ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -31,7 +32,17 @@
 | **全局搜索（Ctrl K）** | **运行参数抽屉** |
 | ![全局搜索](launcher/docs/screenshots/v4.0/10-global-search.png) | ![运行参数抽屉](launcher/docs/screenshots/v4.0/11-runparams.png) |
 
-更多页面（新建智能体、技能库、推理参数、关于）见 [launcher/docs/screenshots/v4.0](launcher/docs/screenshots/v4.0/)。
+**v4.3.0 新界面**：右侧「会话工具」栏、技能菜单折叠与搜索、右键粘贴图片、视频关键帧卡片、窄屏自适应：
+
+| 右侧会话工具栏 | 技能菜单展开与搜索 |
+| :---: | :---: |
+| ![右侧栏](launcher/docs/screenshots/v4.3.0/01-chat-default.png) | ![技能菜单](launcher/docs/screenshots/v4.3.0/06-skill-menu-expanded.png) |
+| **视频附件（3.0 秒 · 6 帧）** | **视频消息卡片展开关键帧** |
+| ![视频附件](launcher/docs/screenshots/v4.3.0/11-video-attached.png) | ![视频卡片](launcher/docs/screenshots/v4.3.0/12-video-sent-expanded.png) |
+| **右键「粘贴图片」** | **1180×720 窄屏自适应** |
+| ![右键粘贴](launcher/docs/screenshots/v4.3.0/08-ctx-menu-paste-image.png) | ![窄屏](launcher/docs/screenshots/v4.3.0/14-narrow-1180-chat.png) |
+
+更多页面（新建智能体、技能库、推理参数、关于）见 [launcher/docs/screenshots/v4.0](launcher/docs/screenshots/v4.0/)；v4.3.0 全部 15 张截图见 [launcher/docs/screenshots/v4.3.0](launcher/docs/screenshots/v4.3.0/)。
 
 ---
 
@@ -60,6 +71,7 @@
 - **手动停止更可靠（v3.5）**：点击停止先锁定「已停止生成」状态并关闭连接，不会被误判为正常完成或触发自动重试，停止后可立即继续对话。
 - **加载/预热分阶段提示（v3.6）**：首次发送若模型未就绪先显示「正在加载模型…」（已等待秒数 + 45–100 秒冷加载估计 + 后台大内存程序提醒），加载后显示「正在预热模型…」（约 3–10 秒 + 说明不改变模型/采样/上下文）；可随时点停止中断等待；性能元信息新增「加载 Xs」「预热 Xs」。
 - 支持添加最多 6 个文本 / 代码附件（单文件 ≤256KB）作为上下文、重新生成、停止生成、导出 Markdown、回到底部按钮。
+- **剪贴板文件粘贴、视频拆帧与双侧栏（v4.3.0）**：输入框右键「粘贴图片」「粘贴视频」同时支持截图位图与资源管理器复制的文件，Ctrl+V 同步支持；视频（MP4/M4V/WebM/MOV/OGV，≤80 MB）支持选择/拖拽/粘贴/右键，本机抽 6 帧（<1 秒 4 帧，最长边 768）按 `image_url` 送入视觉模型并附视频说明，附件 chip 与消息卡片可展开 6 帧关键帧、刷新后历史恢复，纯文本模型会拦截并提示；技能菜单 6 分类默认收起、可展开/搜索，全部 30 个内置技能与导入技能（frontmatter keywords/名称兜底）支持关键词自动加载（如「周报」→「内部沟通写作」）与 `/技能名` 显式切换，不覆盖手动选择；左侧栏顶栏左上常驻一键收起/展开（`Ctrl+B` 同步），竖线拖拽 200–420、键盘/双击复位、窄屏 224/208 自适应；右上「运行参数 / 导出 / 清空 / WebUI」迁入右侧「会话工具」栏，支持收起/展开/拖拽 220–460、状态持久化。
 - **全流程稳定性与体验收口（v4.2.0）**：仅文本附件可不配文字直接发送并自动补默认提问；`.pdf` 等非白名单扩展名被拒绝；输入框右键菜单支持方向键、Home/End、Enter 与 Esc；侧栏收起后顶栏提供「展开侧栏」按钮；切换/新建/删除会话自动清空未发送附件与草稿；全局搜索会先清除列表筛选并定位目标，同时可搜索已安装技能并打开预览；内置工具执行期间锁定会话与附件；弹窗/抽屉/浮层打开时全局快捷键不穿透；非法端口保存失败后回填当前值；内置工具智能体在入口拒绝附件不再产生孤儿图片。
 - **输入体验（v4.1.0）**：从 Windows 文件管理器把图片 / 文本 / 代码文件直接拖进聊天框，悬停出现白瓷投放遮罩、松手进入附件区并自动聚焦；`Ctrl+V` 粘贴文本沿用原生行为，粘贴图片自动生成 `粘贴图片-<时间戳>.png` 附件且不覆盖已输入文字；输入框右键出现中文菜单 `剪切 / 复制 / 粘贴 / 粘贴图片 / 全选`，粘贴插在右键光标处。仅聊天页可投放，非聊天页与弹窗打开时不会误触发。
 - 中文输入法保护：组合态（`isComposing` / `keyCode=229`）下 Enter 不误发送、Esc 不误关弹窗。

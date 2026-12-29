@@ -8,6 +8,7 @@
 
 const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron');
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
@@ -1317,6 +1318,15 @@ const IMAGE_EXT_FOR_MIME = {
   'image/gif': 'gif',
   'image/bmp': 'bmp'
 };
+// v4.3：视频附件（主进程只负责校验/落盘/按需读回，拆帧在渲染层用 <video> + <canvas> 完成，不依赖外部 ffmpeg）
+const VIDEO_EXTS = ['mp4', 'm4v', 'webm', 'mov', 'ogv'];
+const VIDEO_EXT_FOR_MIME = {
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'video/ogg': 'ogv'
+};
+const VIDEO_MAX_BYTES = 80 * 1024 * 1024;
 
 function sniffImageMime(buf) {
   if (!buf || buf.length < 12) return '';
@@ -1329,8 +1339,34 @@ function sniffImageMime(buf) {
   return '';
 }
 
+function sniffVideoMime(buf) {
+  if (!buf || buf.length < 12) return '';
+  if (buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+    if (brand.startsWith('qt')) return 'video/quicktime';
+    return 'video/mp4';
+  }
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  if (buf.subarray(0, 4).toString('ascii') === 'OggS') return 'video/ogg';
+  return '';
+}
+
 function chatImagesDir() {
   return path.join(app.getPath('userData'), 'chat-images');
+}
+
+function chatVideosDir() {
+  return path.join(app.getPath('userData'), 'chat-videos');
+}
+
+function persistChatVideo(buf, mime) {
+  const dir = chatVideosDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const id = `vid_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
+  const ext = VIDEO_EXT_FOR_MIME[mime] || 'mp4';
+  const filePath = path.join(dir, `${id}.${ext}`);
+  fs.writeFileSync(filePath, buf);
+  return { id, filePath };
 }
 
 function persistChatImage(buf, mime) {
@@ -1349,6 +1385,7 @@ function readAttachmentFile(filePath) {
   const name = path.basename(filePath);
   const ext = path.extname(name).slice(1).toLowerCase();
   const isImageExt = IMAGE_EXTS.includes(ext);
+  const isVideoExt = VIDEO_EXTS.includes(ext);
 
   if (isImageExt) {
     if (stat.size > IMAGE_MAX_BYTES) throw new Error(`图片超过 ${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)} MB 上限`);
@@ -1366,7 +1403,27 @@ function readAttachmentFile(filePath) {
     };
   }
 
-  if (stat.size > IMAGE_MAX_BYTES) throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限`);
+  if (isVideoExt) {
+    if (stat.size > VIDEO_MAX_BYTES) throw new Error(`视频超过 ${Math.round(VIDEO_MAX_BYTES / 1024 / 1024)} MB 上限`);
+    const buf = fs.readFileSync(filePath);
+    const mime = sniffVideoMime(buf);
+    if (!mime) throw new Error('视频格式无效或不受支持（仅支持 MP4 / M4V / WebM / MOV / OGV）');
+    const saved = persistChatVideo(buf, mime);
+    return {
+      kind: 'video',
+      videoId: saved.id,
+      name,
+      size: stat.size,
+      mime
+    };
+  }
+
+  if (stat.size > ATTACH_MAX_BYTES && !IMAGE_EXTS.includes(ext)) {
+    // 超过 256KB 的非图片/视频文件不再读入内存；但允许内容其实是图片的大文件走下方魔数识别前先拦 10MB
+    if (stat.size > IMAGE_MAX_BYTES) {
+      throw new Error(`文件超过 ${Math.round(ATTACH_MAX_BYTES / 1024)} KB 上限（纯文本/代码附件上限 256 KB）`);
+    }
+  }
   const buf = fs.readFileSync(filePath);
   // 兼容「内容其实是图片、只是扩展名写错」的文件：按魔数识别为图片。
   const sniffedImage = sniffImageMime(buf);
@@ -1415,7 +1472,92 @@ function importImageBuffer(buf, rawName) {
   };
 }
 
-// Electron 45 的 clipboard 使用异步 Web 风格 API（has/read/readText），这里兼容探测与读取图片
+function parseClipboardUriPaths(rawText) {
+  const out = [];
+  const seen = new Set();
+  const add = (p) => {
+    const s = String(p || '').trim();
+    if (!s) return;
+    const key = process.platform === 'win32' ? s.toLowerCase() : s;
+    if (seen.has(key)) return;
+    try {
+      const st = fs.statSync(s);
+      if (!st.isFile()) return;
+    } catch {
+      return;
+    }
+    seen.add(key);
+    out.push(s);
+  };
+  const lines = String(rawText || '').replace(/\r/g, '').split('\n');
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    if (/^file:\/\//i.test(t)) {
+      try {
+        add(fileURLToPath(t));
+      } catch {
+        try {
+          add(decodeURIComponent(t.replace(/^file:\/\//i, '')));
+        } catch {}
+      }
+    } else if (path.isAbsolute(t)) {
+      add(t);
+    }
+  }
+  return out;
+}
+
+// 读取剪贴板里的本地文件列表：资源管理器复制图片/视频文件时走 text/uri-list / FileName，而不是 image/png 位图
+async function readClipboardFilePaths() {
+  const rawTexts = [];
+  if (clipboard && typeof clipboard.read === 'function') {
+    let items = [];
+    try {
+      items = await clipboard.read();
+    } catch {}
+    for (const item of items || []) {
+      const types = Array.isArray(item.types) ? item.types : [];
+      const uriType = types.find((t) => /^text\/uri-list$/i.test(t));
+      if (uriType) {
+        try {
+          const blob = await item.getType(uriType);
+          if (blob) rawTexts.push(await blob.text());
+        } catch {}
+      }
+      const fileNameType = types.find((t) => /format="?FileName"?/i.test(t));
+      if (fileNameType) {
+        try {
+          const blob = await item.getType(fileNameType);
+          if (blob) {
+            const buf = Buffer.from(await blob.arrayBuffer());
+            const txt = buf.toString('utf8').replace(/\0+/g, '\n');
+            rawTexts.push(txt);
+          }
+        } catch {}
+      }
+    }
+  }
+  const all = [];
+  const seen = new Set();
+  for (const text of rawTexts) {
+    for (const p of parseClipboardUriPaths(text)) {
+      const key = process.platform === 'win32' ? p.toLowerCase() : p;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(p);
+    }
+  }
+  const images = [];
+  const videos = [];
+  for (const p of all) {
+    const ext = path.extname(p).slice(1).toLowerCase();
+    if (IMAGE_EXTS.includes(ext)) images.push(p);
+    else if (VIDEO_EXTS.includes(ext)) videos.push(p);
+  }
+  return { all, images, videos };
+}
+
 async function clipboardHasImageData() {
   if (clipboard && typeof clipboard.has === 'function') {
     for (const mime of ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp']) {
@@ -1423,16 +1565,38 @@ async function clipboardHasImageData() {
         if (await clipboard.has(mime)) return true;
       } catch {}
     }
+  } else if (clipboard && typeof clipboard.readImage === 'function') {
+    try {
+      if (!clipboard.readImage().isEmpty()) return true;
+    } catch {}
+  }
+  try {
+    const { images } = await readClipboardFilePaths();
+    return images.length > 0;
+  } catch {
     return false;
   }
-  if (clipboard && typeof clipboard.readImage === 'function') {
-    try {
-      return !clipboard.readImage().isEmpty();
-    } catch {
-      return false;
-    }
+}
+
+async function clipboardHasVideoData() {
+  try {
+    const { videos } = await readClipboardFilePaths();
+    return videos.length > 0;
+  } catch {
+    return false;
   }
-  return false;
+}
+
+async function readClipboardVideoAttachment() {
+  const { videos } = await readClipboardFilePaths();
+  if (!videos.length) return { ok: false, empty: true, error: '剪贴板里没有可粘贴的视频' };
+  try {
+    const file = readAttachmentFile(videos[0]);
+    pushLog(`已从剪贴板读取视频附件：${file.name}`, 'sys');
+    return { ok: true, file };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) || String(err) };
+  }
 }
 
 async function readClipboardImageAttachment() {
@@ -1465,7 +1629,31 @@ async function readClipboardImageAttachment() {
       if (img && !img.isEmpty()) buf = img.toPNG();
     } catch {}
   }
-  if (!buf || !buf.length) return { ok: false, empty: true, error: '剪贴板里没有可粘贴的图片' };
+  if (!buf || !buf.length) {
+    // v4.3：资源管理器 / 浏览器「复制图片文件」时剪贴板只有文件路径列表，按本地图片文件读取
+    let paths = [];
+    try {
+      paths = (await readClipboardFilePaths()).images;
+    } catch {}
+    if (paths.length) {
+      const files = [];
+      const errors = [];
+      for (const p of paths.slice(0, 6)) {
+        try {
+          const f = readAttachmentFile(p);
+          if (f && f.kind === 'image') files.push(f);
+        } catch (err) {
+          errors.push(`${path.basename(p)}：${(err && err.message) || err}`);
+        }
+      }
+      if (files.length) {
+        pushLog(`已从剪贴板读取图片文件：${files.map((f) => f.name).join('、')}`, 'sys');
+        return { ok: true, file: files[0], files };
+      }
+      if (errors.length) return { ok: false, error: errors[0] };
+    }
+    return { ok: false, empty: true, error: '剪贴板里没有可粘贴的图片' };
+  }
   const mime = sniffImageMime(buf);
   if (!mime) return { ok: false, empty: true, error: '剪贴板里没有可粘贴的图片' };
   const ext = IMAGE_EXT_FOR_MIME[mime] || 'png';
@@ -1496,11 +1684,36 @@ function readAttachmentPaths(inputPaths) {
   }
   if (files.length) {
     const imageCount = files.filter((f) => f.kind === 'image').length;
-    const textCount = files.length - imageCount;
-    const detail = imageCount && textCount ? `（图片 ${imageCount}、文本 ${textCount}）` : imageCount ? '（图片）' : '';
+    const videoCount = files.filter((f) => f.kind === 'video').length;
+    const textCount = files.length - imageCount - videoCount;
+    const parts = [];
+    if (imageCount) parts.push(`图片 ${imageCount}`);
+    if (videoCount) parts.push(`视频 ${videoCount}`);
+    if (textCount) parts.push(`文本 ${textCount}`);
+    const detail = parts.length > 1 || imageCount || videoCount ? `（${parts.join('、')}）` : '';
     pushLog(`已读取 ${files.length} 个附件${detail}：${files.map((f) => f.name).join('、')}`, 'sys');
   }
   return { canceled: false, files, errors };
+}
+
+function loadChatVideoData(videoId) {
+  const id = String(videoId || '');
+  if (!/^vid_[a-z0-9_]{6,48}$/i.test(id)) return { ok: false, error: '无效的视频标识' };
+  const dir = chatVideosDir();
+  for (const ext of ['mp4', 'mov', 'webm', 'ogv', 'm4v']) {
+    const filePath = path.join(dir, `${id}.${ext}`);
+    try {
+      if (!fs.existsSync(filePath)) continue;
+      const buf = fs.readFileSync(filePath);
+      const mime = sniffVideoMime(buf) || `video/${ext === 'mov' ? 'quicktime' : ext === 'ogv' ? 'ogg' : 'mp4'}`;
+      // v4.3：返回原始字节而非 base64 dataURL，避免 80MB 视频在 IPC 中再膨胀 33%；
+      // 渲染层用 Blob URL 交给 <video> 解码，抽帧完成后立即 revoke。
+      return { ok: true, mime, bytes: buf };
+    } catch {
+      return { ok: false, error: '读取视频失败' };
+    }
+  }
+  return { ok: false, error: '视频文件已不存在' };
 }
 
 function loadChatImage(imageId) {
@@ -1593,11 +1806,12 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
         paths = paths.map(String).filter(Boolean);
       } else {
         const res = await dialog.showOpenDialog(win, {
-          title: '添加图片或文本文件',
+          title: '添加图片、视频或文本文件',
           defaultPath: app.getPath('documents'),
           properties: ['openFile', 'multiSelections'],
           filters: [
             { name: '图片', extensions: IMAGE_EXTS },
+            { name: '视频', extensions: VIDEO_EXTS },
             { name: '文本与代码', extensions: ATTACH_EXTS },
             { name: '所有文件', extensions: ['*'] }
           ]
@@ -1620,7 +1834,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     }
   });
 
-  // v4.1：剪贴板能力探测（右键菜单置灰状态）
+  // v4.1：剪贴板能力探测（右键菜单置灰状态）；v4.3 增加文件列表里的图片/视频识别
   ipcMain.handle('app:clipboardInfo', async () => {
     try {
       let text = '';
@@ -1628,9 +1842,10 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
         text = (await clipboard.readText()) || '';
       } catch {}
       const hasImage = await clipboardHasImageData();
-      return { hasText: text.length > 0, hasImage };
+      const hasVideo = await clipboardHasVideoData();
+      return { hasText: text.length > 0, hasImage, hasVideo };
     } catch {
-      return { hasText: false, hasImage: false };
+      return { hasText: false, hasImage: false, hasVideo: false };
     }
   });
 
@@ -1642,7 +1857,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     }
   });
 
-  // v4.1：系统剪贴板里的截图/图片 → 落盘并返回附件对象
+  // v4.1：系统剪贴板里的截图/图片 → 落盘并返回附件对象；v4.3 兼容复制的图片文件
   ipcMain.handle('app:readClipboardImage', async () => {
     try {
       return await readClipboardImageAttachment();
@@ -1650,6 +1865,17 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       return { ok: false, error: (err && err.message) || String(err) };
     }
   });
+
+  ipcMain.handle('app:readClipboardVideo', async () => {
+    try {
+      return await readClipboardVideoAttachment();
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.3：视频附件按需读回 data URL（渲染层 <video> 拆帧，不依赖 ffmpeg）
+  ipcMain.handle('app:loadVideoData', (_e, videoId) => loadChatVideoData(videoId));
 
   // v4.1：浏览器拖拽 / Ctrl+V 得到的无本地路径图片 File → 字节流落盘
   ipcMain.handle('app:importImageData', (_e, payload) => {
@@ -1663,6 +1889,26 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       const fallbackName = `粘贴图片-${clipboardImageStamp()}.${IMAGE_EXTS.includes(ext) ? ext : 'png'}`;
       const file = importImageBuffer(buf, String(p.name || '').trim() || fallbackName);
       return { ok: true, file };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err) };
+    }
+  });
+
+  // v4.3：浏览器拖拽 / Ctrl+V 得到的无本地路径视频 File → 校验后落盘，返回视频描述（拆帧由渲染层完成）
+  ipcMain.handle('app:importVideoData', (_e, payload) => {
+    try {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      const b64 = typeof p.dataBase64 === 'string' ? p.dataBase64.replace(/^data:[^;]+;base64,/i, '') : '';
+      if (!b64) return { ok: false, error: '视频内容为空' };
+      if (b64.length > Math.ceil((VIDEO_MAX_BYTES * 4) / 3) + 16) return { ok: false, error: `视频超过 ${Math.round(VIDEO_MAX_BYTES / 1024 / 1024)} MB 上限` };
+      const buf = Buffer.from(b64, 'base64');
+      const mime = sniffVideoMime(buf);
+      if (!mime) return { ok: false, error: '视频格式无效或不受支持（仅支持 MP4 / M4V / WebM / MOV / OGV）' };
+      const saved = persistChatVideo(buf, mime);
+      const rawName = String(p.name || '').trim();
+      const ext = VIDEO_EXT_FOR_MIME[mime] || 'mp4';
+      const name = rawName || `粘贴视频-${clipboardImageStamp()}.${ext}`;
+      return { ok: true, file: { kind: 'video', videoId: saved.id, name, size: buf.length, mime } };
     } catch (err) {
       return { ok: false, error: (err && err.message) || String(err) };
     }

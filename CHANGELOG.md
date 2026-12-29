@@ -3,6 +3,31 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.3.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+
+**右键粘贴图片文件、视频关键帧多模态识别、技能分类折叠与关键词全局自动加载、左侧栏常驻开关与拖拽调宽、右侧「会话工具」栏；修复纯图片默认提问、视频 IPC 体积与抽帧边界**
+
+### 新增与修复
+
+- **剪贴板文件型图片（P0）**：`main.js` 新增剪贴板文件列表解析（`FileNameW` / `FileName` / `text/uri-list`）→ `readClipboardFilePaths`；`app:clipboardInfo` 返回 `{ hasText, hasImage, hasVideo }`；输入框右键菜单动态提供「粘贴图片」「粘贴视频」；`app:readClipboardImage` 兼容位图与资源管理器图片文件；`handleComposerPasteEvent` 在 `DataTransfer.files` 为空时先 `preventDefault()` 再按文本/图片/视频分派。
+- **视频关键帧识别（P0）**：支持选择、拖拽、Ctrl+V、右键「粘贴视频」；MP4/M4V/WebM/MOV/OGV，上限 80 MB；`<video>`+Canvas 抽 6 帧（<1 秒抽 4 帧，最长边 768、JPEG 0.84），帧存入 `chat-images`、原视频存入 `userData/chat-videos`；发送时按顺序带 6 张 `image_url` 与文件名/时长/帧时间点上下文；附件 chip 显示首帧与「秒 · 帧」，消息卡片 `.msg-video-card` 可展开关键帧，历史按 `frameIds/frameTimes/posterId/frameCount` 恢复；CSP 增加 `media-src 'self' data: blob:`。
+- **视频链路优化**：`loadChatVideoData` 改为返回原始字节（`bytes: buf`），渲染层 Blob URL 播放并在抽帧后 revoke，避免 80 MB 视频 base64 dataURL 的 IPC 膨胀；`duration=Infinity` 的 WebM 通过 `durationchange` 探测真实时长；首帧 t=0 等 `loadeddata/canplay`；未知时长仅取首帧。
+- **纯图片默认提问（P1）**：`AgentCore.buildAttachmentContext` 为仅有图片且无文字的消息补默认提问「请查看以上图片，描述画面内容、关键细节与可能的含义，并给出清晰、完整的回答。」，仅图片/纯文本不再产生空段落包装。
+- **技能菜单（P0）**：技能菜单新增 `.am-search-input`；6 个分类组默认收起，可展开/收起并持久化至 `llamaLauncher.agentMenuExpanded.v1`；搜索自动展开命中组、无结果展示空态。
+- **关键词全局自动加载（P0）**：`catalog.js` 为全部 30 个内置技能配置 `SKILL_KEYWORDS`；`shared/skill-pack.js` 的 `normalizeKeywords` 解析 frontmatter `keywords` 并为导入技能从名称派生兜底；`AgentCore.detectSkillTrigger` 在「通用助手」下按关键词自动切换（如「周报」→「内部沟通写作」），支持 `/技能名`、`@技能名` 显式切换，手动选定的技能不被普通关键词覆盖。
+- **左侧栏（P0）**：顶栏左上角常驻 `#btnSidebarExpand` 一键收起/展开；`#sidebarResizer` 竖线拖拽调宽（200–420，默认 280）、方向键 ±16/±40、Home/双击复位、持久化；`@media (max-width:1320px/1220px)` 默认收窄为 224/208，用户自定义宽度优先。
+- **右侧「会话工具」栏（P0）**：原头部「运行参数 / 导出 / 清空 / WebUI」迁入 `#chatRightDock` 的 `#rdockTools`；`#rdockResizer` 可拖拽拉宽（220–460，默认 272）、键盘/复位/持久化收起状态；收起后头部出现「工具栏」按钮；空态工具卡可见。
+- **导出增强**：`buildConversationMarkdown` 的视频附件输出「（视频 · 3.0 秒 · 6 帧关键帧）」。
+- **测试**：新建 `scripts/test-e2e-v43-features.js`（17 项）；更新 `test-e2e-v41-input.js`、`test-e2e-v362-chat-image-boundary.js`、`test-e2e-v42-fullflow.js`（版本断言 4.3.0）；`test-agent-core.js` 新增纯图片默认提问、视频上下文、技能触发规则、导出视频信息用例；版本号与关于面板升至 4.3.0。
+
+### 验证
+
+- **v4.3 专项 E2E 17/17 PASS**（`qa-results/v4.3.0/features/results.json`，`exceptions=[]`、`consoleErrors=[]`），截图 15 张（`launcher/docs/screenshots/v4.3.0/`）；视频抽 6 帧实测约 161–163 ms。
+- **全量回归**：v4.2 全流程 24/24 PASS；v4.1 输入专项 12/12 PASS；v3.6.2 图片边界 6/6 PASS；11 个单测脚本全部 exit 0。
+- **构建与安装卸载**：`allOk=true`（asarVersion/about 均 4.3.0、标记齐全、内置引擎 53 文件 / 81,216,797 字节 / build 13605）；`LlamaLauncher-Setup-4.3.0.exe`，`145,369,826` 字节（138.6 MB），SHA256 `7C06E4DBE93F5E0B83B513C33663E981A73E9E24A5F86321131204D068FD596F`；静默安装 exit 0（14,550 ms，130 文件 / 458,743,825 字节）；安装版冒烟 PASS（version=4.3.0、packaged=true、about=v4.3.0、realSettingsUnchanged=true）；静默卸载 exit 0（8,099 ms）零残留，真实 `skills.json` 保留 2 个导入技能；历史 4.2.0 安装包保留。
+- 文档：`launcher/docs/v4.3.0-需求整理与专业方案.md`、`v4.3.0-验收记录.md`、`v4.3.0-Release正文.md`。
+- **发布状态**：仅本地构建与提交，**未推送 GitHub**（待用户核验后统一推送 main/tag/Release）。
+
 ## [v4.2.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
 
 **全流程系统测试与体验收口：修复 10 类真实缺陷与设置页导航样式串扰；仅文本附件可发送、附件扩展名白名单、右键菜单键盘操作、侧栏收起后展开入口、会话切换清草稿、全局搜索清除筛选并纳入技能、工具执行锁会话、浮层快捷键隔离、非法端口回填、内置工具入口拦截附件**

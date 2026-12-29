@@ -98,9 +98,17 @@
   const IMAGE_TOKEN_ESTIMATE = 1024;
 
   function countImageAttachments(attachments) {
-    return Array.isArray(attachments)
-      ? attachments.filter((a) => a && a.kind === 'image').length
-      : 0;
+    if (!Array.isArray(attachments)) return 0;
+    let n = 0;
+    for (const a of attachments) {
+      if (!a) continue;
+      if (a.kind === 'image') n += 1;
+      else if (a.kind === 'video') {
+        const frames = Array.isArray(a.frameIds) ? a.frameIds.length : Number(a.frameCount) || 0;
+        n += Math.max(0, frames);
+      }
+    }
+    return n;
   }
 
   /**

@@ -688,7 +688,7 @@ async function run() {
   fs.mkdirSync(SHOTS, { recursive: true });
   let server = null;
   let hfServer = null;
-  console.log(`[v4.2.0 fullflow E2E] base=${h.base}`);
+  console.log(`[v4.3.0 fullflow E2E] base=${h.base}`);
   const convs = {};
   try {
     h.hfPort = await getFreePort();
@@ -711,7 +711,7 @@ async function run() {
       const st = await h.cdp.eval(`(async () => { const info = await window.launcher.info(); return { view: document.body.dataset.view, version: info.appVersion, agents: document.querySelectorAll('#agentList .agent-list-item').length, navAgentCount: document.getElementById('navAgentCount')?.textContent, modelName: document.getElementById('modelName')?.textContent, localGroups: info.models?.length || 0 }; })()`);
       assert.strictEqual(view, 'chat');
       assert.strictEqual(st.view, 'chat');
-      assert.strictEqual(st.version, '4.2.0', '本轮应为 4.2.0');
+      assert.strictEqual(st.version, '4.3.0', '本轮应为 4.3.0');
       assert.strictEqual(String(st.navAgentCount), '12', '内置智能体应为 12 个');
       assert(/VisModel/.test(st.modelName || ''), `初始模型应选中 VisModel，实际 ${st.modelName}`);
       await h.cdp.shot(path.join(SHOTS, '01-chat-boot.png'));
@@ -1222,7 +1222,7 @@ async function run() {
         seen.push(sec);
       }
       const about = await h.cdp.eval(`(() => ({ v1: document.getElementById('aboutVersion')?.textContent?.trim() || '', v2: document.getElementById('aboutVersion2')?.textContent?.trim() || '' }))()`);
-      assert(/v4\.2\.0/.test(about.v1) && /v4\.2\.0/.test(about.v2), `关于版本不一致: ${JSON.stringify(about)}`);
+      assert(/v4\.3\.0/.test(about.v1) && /v4\.3\.0/.test(about.v2), `关于版本不一致: ${JSON.stringify(about)}`);
       await h.click('#setNav .set-nav-item[data-set="network"]');
       await sleep(220);
       await h.cdp.shot(path.join(SHOTS, '11-settings-network.png'));
@@ -1344,7 +1344,7 @@ async function run() {
     const passed = h.results.filter((r) => r.status === 'passed').length;
     const failed = h.results.filter((r) => r.status === 'failed').length;
     const report = {
-      suite: 'v4.2.0 full-flow E2E',
+      suite: 'v4.3.0 full-flow E2E',
       startedAt: h.startedAt,
       finishedAt: h.finishedAt,
       base: h.base,

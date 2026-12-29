@@ -111,6 +111,43 @@ function normalizeSuggestions(list, name) {
   return out;
 }
 
+function normalizeKeywords(input, opts = {}) {
+  let rawList = [];
+  if (Array.isArray(input)) rawList = input;
+  else if (typeof input === 'string') {
+    rawList = input
+      .replace(/^\[|\]$/g, '')
+      .split(/[,，、;；\n]+/)
+      .map((s) => s.replace(/^["'\s]+|["'\s]+$/g, ''));
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of rawList) {
+    const k = String(item == null ? '' : item).replace(/\s+/g, ' ').trim();
+    if (!k || k.length < 2 || k.length > 28) continue;
+    const key = k.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(k);
+    if (out.length >= 12) break;
+  }
+  // v4.3：导入技能未显式写 keywords 时，从名称派生兜底触发词（完整名称 + 有区分度的英文词）
+  if (!out.length && opts.imported && opts.name) {
+    const name = String(opts.name).replace(/\s+/g, ' ').trim();
+    if (name.length >= 2) out.push(name);
+    const stop = new Set(['skill', 'prompt', 'tool', 'tools', 'helper', 'assistant', 'writer', 'studio', 'expert']);
+    for (const token of name.toLowerCase().split(/[\s\-_/·]+/)) {
+      const t = token.trim();
+      if (t.length >= 3 && /^[a-z0-9][a-z0-9.+#]*$/.test(t) && !stop.has(t) && !seen.has(t) && !out.some((x) => x.toLowerCase() === t)) {
+        seen.add(t);
+        out.push(t);
+      }
+      if (out.length >= 8) break;
+    }
+  }
+  return out;
+}
+
 /** 归一化内置/导入技能对象为聊天技能（AgentCore 兼容结构） */
 function normalizeSkill(raw, opts = {}) {
   const o = raw && typeof raw === 'object' ? raw : {};
@@ -141,6 +178,7 @@ function normalizeSkill(raw, opts = {}) {
       ? Math.round(Number(o.temperature) * 100) / 100
       : 0.4,
     prompt,
+    keywords: normalizeKeywords(o.keywords || o.triggers || o.tags, { imported: !!opts.imported, name }),
     suggestions: normalizeSuggestions(o.suggestions, name),
     tools: [],
     builtin: false,
@@ -194,6 +232,7 @@ function parseSkillMarkdown(raw, opts = {}) {
       version: String(data.version || '1.0.0'),
       temperature: 0.4,
       prompt,
+      keywords: data.keywords || data.triggers || data.tags || opts.keywords || '',
       suggestions: opts.suggestions
     },
     { imported: true, categoryFallback: 'study' }
