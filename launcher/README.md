@@ -175,6 +175,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
 | `test-thinking-v32.js` | 单测 | v3.2 思考模板画像、档位优先级、请求字段与旧配置迁移（16 项） |
 | `test-agent-core.js` | 单测 | 智能体核心、分类、覆盖锁定、附件、导出 |
+| `test-agent-orchestrator.js` | 单测 + 真实浏览器 | v4.7.0 预研：Agent 工具编排（审批白名单/状态机/崩溃恢复/对账/幂等）与浏览器自动化（真实 Chrome CDP、旧句柄失效、语义重定位、tab 策略）+ 端到端，36 项；需本机 Chrome/Edge，或设 `CHROME_PATH` |
 | `test-unit-v37-engine-updater.js` | 单测 | v3.7 引擎更新器单元/集成（20 项：版本/检查更新分页与 gzip、说明清洗、下载取消 Range 续传、SHA256 拒绝、暂存解压、停服失败中止、自动回滚、手动导入与空 asset 保护、备份上限、客户端更新持久化、U19/U20 网络健壮性与 20s 总时限） |
 | `test-unit-v39-sources.js` | 单测 | v3.9 多自定义加速源与测速单元/集成（10 项：S1–S10 规范化/多源顺序/404/500 回退/摘要不符切源/全失败汇总/旧单源兼容/测速排序与推荐/测速全失败安全/测速走统一代理） |
 | `test-e2e-v39-sources.js` | Mock E2E | v3.9 设置与测速界面专项（7 项：W1 旧单源迁移/W2 三源保存与摘要 ×3/W3 拒绝 4 源与非法源/W4 测速自动重排/W5 全失败不阻塞保存/W6 首源 404 切次源升级/W7 无异常；6 张截图） |
@@ -211,6 +212,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；未接入主流程，36 项实跑通过，含发布门禁与风险登记）
 - [v4.6.1 验收记录](docs/v4.6.1-验收记录.md)（系统代理自动跟随 + 引擎 b13800；单测 10/10、代理 UI E2E 4/4、全量回归与打包冒烟通过；暂不推送 GitHub）
 - [v4.6.0 验收记录](docs/v4.6.0-验收记录.md)（视频增强与缓存治理专项 E2E 7/7 + 全量回归 + 打包冒烟；暂不推送 GitHub）
 - [v4.3.0 需求整理与专业方案](docs/v4.3.0-需求整理与专业方案.md)
