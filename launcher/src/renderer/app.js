@@ -10224,8 +10224,31 @@
     const routeMap = { auto: '自动优选', mirror: 'hf-mirror 镜像', official: 'Hugging Face 官方', custom: '自定义镜像' };
     els.noteNetSource.textContent = sourceLabel;
     els.noteNetRoute.textContent = routeMap[route] || '自动优选';
-    els.noteNetProxy.textContent = proxy || '未设置（直连）';
-    els.noteNetProxy.title = proxy || '未设置代理';
+    if (proxy) {
+      els.noteNetProxy.textContent = proxy;
+      els.noteNetProxy.title = proxy;
+    } else {
+      els.noteNetProxy.textContent = '跟随系统代理…';
+      els.noteNetProxy.title = '读取 Windows 系统代理设置';
+      if (api && api.engine && typeof api.engine.proxyInfo === 'function') {
+        api.engine.proxyInfo().then((info) => {
+          const stillEmpty = !(els.inputHfProxy && els.inputHfProxy.value.trim());
+          if (!stillEmpty) return;
+          if (info && info.source === 'system' && info.masked) {
+            els.noteNetProxy.textContent = `自动 · ${info.masked.replace(/^https?:\/\//i, '')}`;
+            els.noteNetProxy.title = `留空时自动使用系统代理 ${info.masked}`;
+          } else {
+            els.noteNetProxy.textContent = '未设置（直连）';
+            els.noteNetProxy.title = '未检测到系统代理，留空时直连';
+          }
+        }).catch(() => {
+          els.noteNetProxy.textContent = '未设置（直连）';
+        });
+      } else {
+        els.noteNetProxy.textContent = '未设置（直连）';
+        els.noteNetProxy.title = '未设置代理';
+      }
+    }
   }
 
   function openSettings(scrollToLogs = false) {

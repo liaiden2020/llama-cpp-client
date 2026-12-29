@@ -610,7 +610,7 @@
                   <svg class="ic sm" aria-hidden="true"><use href="#i-info"></use></svg><span>关于</span>
                 </button>
                 <div class="set-nav-foot">
-                  <span class="set-nav-ver mono" id="aboutVersion">v4.6.0</span>
+                  <span class="set-nav-ver mono" id="aboutVersion">v4.6.1</span>
                   <span class="set-nav-ver-tip">本地优先 · 数据不出本机</span>
                 </div>
               </nav>
@@ -795,8 +795,8 @@
               <div class="field-head">
                 <label class="field-label" for="inputHfProxy">HTTP 代理（可选，模型下载与引擎更新共用）</label>
               </div>
-              <input class="input input-wide mono" id="inputHfProxy" type="text" placeholder="例如 http://127.0.0.1:7890（如果你自己有代理软件可填）" spellcheck="false" autocomplete="off" />
-              <div class="field-tip">填写后，模型检索、预检与文件下载，以及引擎更新检查与引擎包下载都会通过该代理发出；留空为直连（不自动读取系统代理）。</div>
+              <input class="input input-wide mono" id="inputHfProxy" type="text" placeholder="留空自动跟随系统代理；也可填 http://127.0.0.1:7890" spellcheck="false" autocomplete="off" />
+              <div class="field-tip">手动填写后，模型检索/下载与引擎更新共用此代理；留空时，引擎更新与客户端更新会自动读取 Windows 系统代理（例如 Clash / v2ray 的本地代理端口），检测不到再直连。</div>
             </div>
             <div class="field">
               <div class="field-head">
@@ -910,7 +910,7 @@
           <section class="set-section set-about" data-set="about" hidden>
             <h3 class="set-title">关于</h3>
             <div class="about-row"><span class="about-k">客户端</span><span class="about-v" id="aboutApp">Llama 启动台</span></div>
-            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.6.0</span></div>
+            <div class="about-row"><span class="about-k">版本</span><span class="about-v mono" id="aboutVersion2">v4.6.1</span></div>
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>

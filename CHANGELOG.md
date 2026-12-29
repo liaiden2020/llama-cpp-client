@@ -3,6 +3,29 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.6.1] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+
+**修复设置 → 更新检查/升级速度慢与连接超时：自动跟随 Windows 系统代理 + 自动代理失败回退直连；本地引擎升级到最新 b13800**
+
+### 问题与修复
+
+- **根因**：设置页代理留空时，`engine-updater.js` 只读取手填 `netProxy`，空值即强制直连，忽略 Windows 系统代理（注册表 `ProxyEnable=1`、`ProxyServer=127.0.0.1:7892`）。本机 Node 直连 `api.github.com` 约 11.5 秒报 `ECONNRESET`、`curl` 直连 12 秒 0 字节；经系统代理 0.6 秒完成 API 请求、下载峰值约 22 MB/s。
+- **新增 `src/main/system-proxy.js`**：规范化代理地址；解析 Windows `ProxyServer`（`http=/https=/socks=` 多协议，优先 https 再 http，纯 socks 忽略）；`ProxyEnable=0` 或缺失返回空；回退读取 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` 大小写环境变量；5 秒缓存，异常静默返回空。
+- **`engine-updater.js` 代理策略**：设置手填 `netProxy`（兼容旧 `hfProxy`） > 自动探测系统代理 > 直连；新增 `getProxyInfo()` 与 `getStatus().proxy`；新增 `fetchJsonSmart()`，自动系统代理网络失败时回退直连重试一次（手填代理不回退）；`check` / `checkAppUpdate` 改用；下载日志与错误提示区分系统代理/手动代理/直连；升级成功后刷新并持久化 `lastCheck`，修复 `engine-state.json` 仍显示升级前版本。
+- **主进程与界面**：`main.js` 注入 `detectSystemProxy`，新增 IPC `engine:proxyInfo`；`preload.js` 暴露 `engine.proxyInfo()`；设置页代理占位与说明文案改为「留空自动跟随系统代理」，网络摘要留空时显示 `自动 · <host:port>` 或 `未设置（直连）`。
+- **本地引擎升级**：真实经系统代理用修复后的更新器从 b13605 升级到 **b13800**（commit `3234c400b`，zip 31,226,267 字节，SHA256 `cecb2f90…fba46b12`），`check` 596 ms、`upgrade` 3807 ms；项目根目录、`launcher/vendor/llama`、`dist/win-unpacked/resources/llama` 均为 b13800；真实 `engine-state.json` 更新为 b13800/最新。附带修复构建陷阱：`scripts/build.js::syncVendor()` 会把项目根目录旧引擎同步回 vendor，故同步升根目录。
+- **版本与测试**：`package.json`、`index.html` about 升至 4.6.1；新增单测 `scripts/test-unit-v461-system-proxy.js`（10）、E2E `scripts/test-e2e-v461-proxy-ui.js`（4 项，Mock 代理 + `HTTPS_PROXY` 注入）；`test-unit-v37-engine-updater.js` 期望更新为 b13800；`test-e2e-v42-fullflow.js`、`smoke-v46-packaged.js` 版本断言更新为 4.6.1。
+
+### 验证
+
+- **v4.6.1 系统代理单测 10/10 PASS**；既有引擎单测 v37 20/20、v38 15/15、v39 10/10 PASS。
+- **代理 UI E2E：开发版 4/4 PASS、打包版 4/4 PASS**（设置页显示 `自动 · 127.0.0.1:<port>`；Mock 代理命中后引擎检查 35–40 ms、客户端检查 3 ms；0 异常）。真实 HTTPS+CONNECT 升级链路在系统代理开启时已验证：`check` 596–1207 ms 返回 b13800，`upgrade` 3807 ms 完成，版本输出 `build 13800, commit 3234c400b`。
+- **全量回归**：全流程 24/24、v4.3 功能 17/17、v4.1 输入 12/12、图片边界 6/6 PASS；打包版冒烟 PASS（appVersion 4.6.1、isPackaged=true、about v4.6.1、whisper/ffmpeg 探测正常）；移除代理后直连检查约 7.2–8.4 秒成功不超时。
+- **构建与安装包**：`LlamaLauncher-Setup-4.6.1.exe` 148,332,383 字节（141.5 MB），SHA256 `48AFE3FE348888B6ED26676F2AB537102D08BF9781AD956552670E9C49C64631`；`app.asar` 内 `src/main.js` 与源码逐字节一致；历史 4.6.0 / 4.3.0 等安装包保留。
+- 文档：`launcher/docs/v4.6.1-验收记录.md`；截图 `launcher/docs/screenshots/v4.6.1/01-settings-network-system-proxy.png`。
+- **已知说明**：测试期间用户系统代理被关闭（`ProxyEnable` 1→0），故打包版 UI E2E 用本地 Mock 代理注入；当前系统无代理时自动回退直连，重新开启代理软件后自动跟随恢复。
+- **发布状态**：本地构建与本地 git 提交，**未推送 GitHub**（待用户确认）。
+
 ## [v4.6.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
 
 **视频增强与缓存治理三阶段合并：历史聊天媒体孤儿清理、长视频自适应抽帧、视频兼容双引擎（ffmpeg 兜底）、本地音轨转写（whisper.cpp + 模型管理）**

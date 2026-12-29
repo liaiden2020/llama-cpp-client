@@ -17,6 +17,7 @@ const crypto = require('node:crypto');
 const Doc = require('./shared/model-doctor');
 const { createHfService } = require('./main/hf-service');
 const { createEngineUpdater } = require('./main/engine-updater');
+const { detectSystemProxy } = require('./main/system-proxy');
 const { createSkillStore } = require('./main/skill-store');
 const { discoverMmprojFiles, buildModelsPresetIni } = require('./main/models-preset');
 const mediaGc = require('./main/media-gc');
@@ -2829,6 +2830,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
   });
   // v3.7 引擎更新中心：版本探测 / 一键升级 / 取消 / 手动 zip 导入 / 回滚 / 客户端更新提示
   ipcMain.handle('engine:status', () => getEngineUpdater().getStatus());
+  ipcMain.handle('engine:proxyInfo', () => getEngineUpdater().getProxyInfo());
   ipcMain.handle('engine:testSources', (_e, payload) => getEngineUpdater().testSources(payload || {}));
   ipcMain.handle('engine:check', (_e, opts) => getEngineUpdater().check(opts || {}));
   ipcMain.handle('engine:upgrade', (_e, payload) => getEngineUpdater().upgrade(payload || {}));
@@ -2906,6 +2908,7 @@ function getEngineUpdater() {
     },
     getServerState: () => ({ ...state, hasChild: !!child }),
     getSettings: () => settings,
+    detectSystemProxy: () => detectSystemProxy(),
     getAppVersion: () => app.getVersion(),
     getBundledDir: () => {
       const c = llamaCandidates().find((x) => x.source === 'bundled');

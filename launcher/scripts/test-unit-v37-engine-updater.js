@@ -92,8 +92,8 @@ async function main() {
     serverStatus: 'stopped',
     external: false,
     engineSource: 'bundled',
-    version: '1.2.0-dev (build 13605, commit 2cd6e67b0)',
-    tag: 'b13605',
+    version: '1.2.0-dev (build 13800, commit 3234c400b)',
+    tag: 'b13800',
     failStart: false,
     failStop: false,
     healthy: true,
@@ -125,7 +125,7 @@ async function main() {
         body: '## What\'s Changed\n- mock build 99999\n- improve vulkan',
         assets: [asset]
       },
-      { tag_name: 'b13605', assets: [] }
+      { tag_name: 'b13800', assets: [] }
     ];
   }
 
@@ -276,8 +276,8 @@ async function main() {
       serverStatus: 'stopped',
       external: false,
       engineSource: 'bundled',
-      version: '1.2.0-dev (build 13605, commit 2cd6e67b0)',
-      tag: 'b13605',
+      version: '1.2.0-dev (build 13800, commit 3234c400b)',
+      tag: 'b13800',
       failStart: false,
       failStop: false,
       healthy: true,
@@ -353,13 +353,13 @@ async function main() {
       return 'b99999 digest/sha256 解析正确';
     });
 
-    await test('U2 check：发现 b99999，落后 86394，二次调用命中缓存', async () => {
+    await test('U2 check：发现 b99999，落后 86199，二次调用命中缓存', async () => {
       resetEnv();
       const { updater, events } = makeUpdater();
       const r1 = await updater.check();
       assert.strictEqual(r1.ok, true, JSON.stringify(r1));
       assert.strictEqual(r1.hasUpdate, true);
-      assert.strictEqual(r1.behind, 99999 - 13605);
+      assert.strictEqual(r1.behind, 99999 - 13800);
       assert.strictEqual(r1.latest.tag, 'b99999');
       assert.strictEqual(r1.latest.digest, goodSha);
       assert.ok(r1.recent.length <= 5 && r1.recent.length >= 1);
@@ -372,7 +372,7 @@ async function main() {
       assert.ok(!r3.cached);
       const st = updater.getStatus();
       assert.strictEqual(st.hasUpdate, true);
-      assert.strictEqual(st.local.tag, 'b13605');
+      assert.strictEqual(st.local.tag, 'b13800');
       assert.strictEqual(st.local.canUpdate, true);
       assert.ok(events.some((e) => e.phase === 'checking'));
       assert.ok(events.some((e) => e.phase === 'checked' && e.done));
@@ -429,7 +429,7 @@ async function main() {
       assert.strictEqual(r.ok, true, JSON.stringify(r));
       assert.strictEqual(r.code, 'UPGRADED');
       assert.strictEqual(r.targetTag, 'b99999');
-      assert.strictEqual(r.tag, 'b13605', '以真实 llama.exe --version 探测为准');
+      assert.strictEqual(r.tag, 'b13800', '以真实 llama.exe --version 探测为准');
       assert.ok(r.backupId, '应生成备份 id');
       assert.ok(fs.existsSync(path.join(engineDir, markerName)), '新引擎标记文件应已安装');
       const afterFiles = fs.readdirSync(engineDir).filter((n) => /\.(exe|dll)$/i.test(n) || n === 'LICENSE-LLVM-OpenMP');
@@ -468,7 +468,7 @@ async function main() {
       assert.strictEqual(rb.code, 'ROLLED_BACK');
       assert.ok(!fs.existsSync(path.join(engineDir, markerName)), '回滚后标记文件应消失');
       assert.ok(fs.existsSync(path.join(engineDir, 'llama.exe')));
-      assert.strictEqual(rb.tag, 'b13605');
+      assert.strictEqual(rb.tag, 'b13800');
       assert.strictEqual(updater.getStatus().backups.length, 0, '回滚成功后备份应被消耗');
       assert.strictEqual(updater.getStatus().local.files, vendorFiles.length);
       const missing = await updater.rollback('not-exist-id');

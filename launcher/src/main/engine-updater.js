@@ -156,12 +156,15 @@ function maskProxyUrl(raw) {
   }
 }
 
-function formatProxyNetError(err, proxyRaw, action) {
+function formatProxyNetError(err, proxyRaw, action, proxySource) {
   const base = (err && err.message) || String(err || '网络请求失败');
   if (!proxyRaw) return base;
   const code = String((err && err.code) || '');
   if (/ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时/.test(`${code} ${base}`)) {
-    return `${action || '网络请求'}失败：无法通过代理 ${maskProxyUrl(proxyRaw)} 连接目标（${base}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试`;
+    const tip = proxySource === 'system'
+      ? '（当前为自动检测到的系统代理）。请确认代理软件正在运行且端口正确，或在「网络与下载」手动填写可用代理'
+      : '（当前为手动填写的代理）。请确认代理软件正在运行且端口正确，或在「网络与下载」清空代理后重试';
+    return `${action || '网络请求'}失败：无法通过代理 ${maskProxyUrl(proxyRaw)} 连接目标（${base}）${tip}`;
   }
   return base;
 }
@@ -564,11 +567,59 @@ function createEngineUpdater(deps) {
     }
   }
 
-  function proxyUrl() {
+  /**
+   * v4.6.1：代理选择。优先级：设置里手动填写的代理 > 系统代理自动探测 > 直连。
+   * 手动留空不再等于死直连——Windows 上开着 Clash/v2ray 等系统代理时会自动跟随。
+   */
+  function proxySelection() {
     const s = getSettingsSafe();
     // v3.8：统一使用 netProxy；旧配置只有 hfProxy 时自动兼容
-    if (s.netProxy !== undefined && s.netProxy !== null) return String(s.netProxy || '').trim();
-    return String(s.hfProxy || '').trim();
+    const explicit = s.netProxy !== undefined && s.netProxy !== null
+      ? String(s.netProxy || '').trim()
+      : String(s.hfProxy || '').trim();
+    if (explicit) return { url: explicit, source: 'manual' };
+    let auto = '';
+    try {
+      auto = deps.detectSystemProxy ? String(deps.detectSystemProxy() || '').trim() : '';
+    } catch {
+      auto = '';
+    }
+    return auto ? { url: auto, source: 'system' } : { url: '', source: 'none' };
+  }
+
+  function proxyUrl() {
+    return proxySelection().url;
+  }
+
+  function getProxyInfo() {
+    const sel = proxySelection();
+    return {
+      configured: !!sel.url,
+      source: sel.source,
+      url: sel.url,
+      masked: sel.url ? maskProxyUrl(sel.url) : ''
+    };
+  }
+
+  function isProxyNetFailure(e) {
+    const code = String((e && e.code) || '');
+    const msg = String((e && e.message) || e || '');
+    return /ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时|socket hang up/i.test(`${code} ${msg}`);
+  }
+
+  /**
+   * 拉取 JSON：自动系统代理失败时回退直连重试一次（手动代理不回退，尊重用户配置）。
+   * 场景：代理软件关闭后注册表残留代理，或系统代理端口已变。
+   */
+  async function fetchJsonSmart(url, opts = {}) {
+    const sel = proxySelection();
+    try {
+      return await fetchJson(url, Object.assign({}, opts, { proxyUrl: sel.url }));
+    } catch (e) {
+      if (sel.source !== 'system' || !isProxyNetFailure(e)) throw e;
+      log(`[引擎更新] 自动检测到的系统代理 ${maskProxyUrl(sel.url)} 不可用（${(e && e.code) || (e && e.message) || e}），已回退直连重试`, 'warn');
+      return fetchJson(url, Object.assign({}, opts, { proxyUrl: '' }));
+    }
   }
 
   function downloadSources(asset) {
@@ -610,7 +661,7 @@ function createEngineUpdater(deps) {
   }
 
   /** v3.9：单源测速（延迟 + 512KB/2s 窗口内平均速度），不读取超过 maxBytes */
-  function probeOneSource(seed, proxyRaw) {
+  function probeOneSource(seed, proxyRaw, proxySource) {
     const maxBytes = Math.max(16 * 1024, Number(speedTuning.maxBytes) || 512 * 1024);
     const readWindowMs = Math.max(300, Number(speedTuning.readWindowMs) || 2000);
     const connectTimeoutMs = Math.max(500, Number(speedTuning.connectTimeoutMs) || 4000);
@@ -691,14 +742,14 @@ function createEngineUpdater(deps) {
             if (!settled) finish(bytes > 0, { error: '响应提前结束，未收到有效数据' });
           });
           res.on('error', (e) => {
-            if (!settled) finish(false, { error: formatProxyNetError(e, proxyRaw, '测速') });
+            if (!settled) finish(false, { error: formatProxyNetError(e, proxyRaw, '测速', proxySource) });
           });
           res.on('close', () => {
             if (!settled) finish(bytes > 0, { error: '连接关闭，未收到有效数据' });
           });
         })
         .catch((err) => {
-          finish(false, { error: formatProxyNetError(err, proxyRaw, '测速'), latencyMs: Date.now() - start });
+          finish(false, { error: formatProxyNetError(err, proxyRaw, '测速', proxySource), latencyMs: Date.now() - start });
         });
     });
   }
@@ -723,7 +774,9 @@ function createEngineUpdater(deps) {
       const prefixes = normalizeCustomSources(nonEmpty);
       const invalidCount = Math.max(0, nonEmpty.length - prefixes.length);
       const probeUrl = speedProbeUrl();
-      const proxyRaw = proxyUrl();
+      const sel = proxySelection();
+      const proxyRaw = sel.url;
+      const proxySource = sel.source;
       const seeds = prefixes.map((prefix, i) => {
         const u = buildMirrorUrl(prefix, probeUrl);
         const label = prefixes.length > 1 ? `自定义加速源 ${i + 1}` : '自定义加速源';
@@ -734,7 +787,7 @@ function createEngineUpdater(deps) {
       const results = [];
       // 顺序测速，避免多个源并发抢占带宽导致速度排名失真
       for (const seed of [officialSeed, ...seeds]) {
-        const r = await probeOneSource(seed, proxyRaw);
+        const r = await probeOneSource(seed, proxyRaw, proxySource);
         results.push(r);
       }
       const customResults = results.filter((r) => r.kind === 'custom');
@@ -1399,6 +1452,7 @@ function createEngineUpdater(deps) {
       lastResult,
       appUpdate,
       appVersion: appCurrent,
+      proxy: getProxyInfo(),
       maxBackups: MAX_BACKUPS
     };
   }
@@ -1422,8 +1476,7 @@ function createEngineUpdater(deps) {
       const local = collectLocal();
       if (!local) throw new Error('未找到 llama.exe，请先在「服务与目录」中指定引擎路径');
       const url = `${apiBase()}/repos/${LLAMA_REPO}/releases?per_page=30`;
-      const data = await fetchJson(url, {
-        proxyUrl: proxyUrl(),
+      const data = await fetchJsonSmart(url, {
         timeoutMs: 20000,
         what: '检查更新',
         headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
@@ -1453,6 +1506,8 @@ function createEngineUpdater(deps) {
         behind: local.build > 0 ? Math.max(0, latest.build - local.build) : 0,
         recent: builds.slice(0, 5).map((b) => ({ tag: b.tag, build: b.build, publishedAt: b.publishedAt, size: b.size }))
       };
+      const sel = proxySelection();
+      log(`[引擎更新] 检查更新网络路径：${sel.url ? `经${sel.source === 'system' ? '系统代理' : '手动代理'} ${maskProxyUrl(sel.url)}` : '直连'}`, 'sys');
       lastCheckError = '';
       persistState();
       emitProgress({ phase: 'checked', label: hasUpdate ? `发现新版本 ${latest.tag}` : '引擎已是最新版本', percent: 100, done: true });
@@ -1460,7 +1515,8 @@ function createEngineUpdater(deps) {
       return Object.assign({ ok: true }, lastCheck);
     } catch (e) {
       const rawMsg = e && e.message ? e.message : '检查更新失败';
-      const message = formatProxyNetError(e, proxyUrl(), '检查更新');
+      const sel = proxySelection();
+      const message = formatProxyNetError(e, sel.url, '检查更新', sel.source);
       lastCheckError = message;
       log(`[引擎更新] 检查失败：${message}${rawMsg && rawMsg !== message ? `（原始错误：${rawMsg}）` : ''}`, 'warn');
       emitProgress({ phase: 'failed', label: `检查更新失败：${message}`, percent: 100, done: true });
@@ -1477,8 +1533,7 @@ function createEngineUpdater(deps) {
     const current = deps.getAppVersion ? deps.getAppVersion() : '';
     try {
       const url = `${apiBase()}/repos/${APP_REPO}/releases/latest`;
-      const data = await fetchJson(url, {
-        proxyUrl: proxyUrl(),
+      const data = await fetchJsonSmart(url, {
         timeoutMs: 15000,
         what: '检查客户端更新',
         headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
@@ -1537,7 +1592,8 @@ function createEngineUpdater(deps) {
     }
     const maxAttempts = Math.max(1, Number(tuning.maxAttempts) || 1);
     const backoffs = Array.isArray(tuning.retryBackoffMs) && tuning.retryBackoffMs.length ? tuning.retryBackoffMs : [1000];
-    log(`[引擎更新] 下载源顺序：${sources.map((x) => x.label).join(' → ')}${proxyUrl() ? '（已配置代理）' : '（直连）'}`, 'sys');
+    const sel = proxySelection();
+    log(`[引擎更新] 下载源顺序：${sources.map((x) => x.label).join(' → ')}${sel.url ? `（经${sel.source === 'system' ? '系统代理' : '手动代理'} ${maskProxyUrl(sel.url)}）` : '（直连）'}`, 'sys');
 
     let lastErr = null;
     for (let si = 0; si < sources.length; si++) {
@@ -1654,10 +1710,11 @@ function createEngineUpdater(deps) {
       LOW_SPEED: '可点击「一键升级」重试、在「网络与下载」配置加速源，或手动导入 zip',
       DOWNLOAD_STALLED: '可点击「一键升级」重试（将续传已下载部分），或手动导入 zip'
     };
+    const tipSel = proxySelection();
     const tip = tips[err.code]
       ? `；${tips[err.code]}`
-      : proxyUrl() && /ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时/i.test(`${err.code || ''} ${err.message || ''}`)
-        ? `；当前配置了代理 ${maskProxyUrl(proxyUrl())}，请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试`
+      : tipSel.url && isProxyNetFailure(err)
+        ? `；当前经${tipSel.source === 'system' ? '系统代理' : '手动代理'} ${maskProxyUrl(tipSel.url)} 连接，请确认代理软件正在运行且端口正确${tipSel.source === 'system' ? '，或在「网络与下载」手动填写可用代理' : '，或在「网络与下载」清空代理后重试'}`
         : '';
     const suffix = sources.length > 1 ? '（已尝试所有下载源）' : '';
     throw codedError(err.code || 'DOWNLOAD_FAILED', `${err.message || '下载失败'}${suffix}${tip}`);
@@ -1855,6 +1912,21 @@ function createEngineUpdater(deps) {
         elapsedMs: Date.now() - t0
       };
       lastResult = result;
+      // v4.6.1：升级成功后同步刷新本地缓存状态，避免 engine-state.json 仍停留在升级前版本
+      if (lastCheck) {
+        const newTag = ctx.newTag || result.tag || '';
+        const newBuild = parseBuild(newTag, ctx.newVersion || '');
+        if (newTag) lastCheck.localTag = newTag;
+        if (newBuild > 0) lastCheck.localBuild = newBuild;
+        const latestBuild = Number(lastCheck.latest && lastCheck.latest.build) || 0;
+        const hasUpdate = latestBuild > 0 && newBuild > 0
+          ? latestBuild > newBuild
+          : !!(lastCheck.latest && lastCheck.latest.tag && lastCheck.latest.tag !== newTag);
+        lastCheck.hasUpdate = hasUpdate;
+        lastCheck.upToDate = !hasUpdate;
+        lastCheck.behind = latestBuild > 0 && newBuild > 0 ? Math.max(0, latestBuild - newBuild) : 0;
+        persistState();
+      }
       try {
         fs.rmSync(stagingDir, { recursive: true, force: true });
       } catch {
@@ -2101,6 +2173,7 @@ function createEngineUpdater(deps) {
 
   return {
     getStatus,
+    getProxyInfo,
     testSources,
     check,
     upgrade,

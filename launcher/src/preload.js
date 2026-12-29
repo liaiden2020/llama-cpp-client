@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('launcher', {
   },
   engine: {
     status: () => ipcRenderer.invoke('engine:status'),
+    proxyInfo: () => ipcRenderer.invoke('engine:proxyInfo'),
     testSources: (payload) => ipcRenderer.invoke('engine:testSources', payload || {}),
     check: (opts) => ipcRenderer.invoke('engine:check', opts || {}),
     upgrade: (payload) => ipcRenderer.invoke('engine:upgrade', payload || {}),

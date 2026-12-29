@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.6.0`（本地构建，暂不推送 GitHub；GitHub 最新已发布为 `v4.0.0`）。v4.6.0 合并三阶段增强：媒体缓存治理与孤儿清理（设置 → 媒体与缓存）、长视频自适应抽帧（切点检测 + 时长分档预算 + 精细模式）、视频兼容双引擎（Chromium 原生解码 HEVC/MKV，失败自动用 ffmpeg 兜底，支持 AVI/WMV/FLV/MTS/3GP 等）、本地音轨转写（内置 whisper.cpp + 按需下载 base/small 模型，WebAudio/ffmpeg 提取音轨，长音频切片合并，消息卡片台词页签与 Markdown 导出）。累积包含 v4.3.0 右键粘贴图片/视频关键帧/技能自动加载/双侧可调栏、v4.2.0 全流程收口、v4.1.0 输入体验、v4.0.0 白瓷书桌；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS。
+当前版本：`v4.6.1`（本地构建，暂不推送 GitHub；GitHub 最新已发布为 `v4.0.0`）。v4.6.1 修复设置 → 更新检查/升级慢与连接超时：代理留空时自动跟随 Windows 系统代理（Clash / v2ray 等本地代理端口），自动代理不可用回退直连重试，手填代理优先；设置 → 网络与下载摘要显示 `自动 · host:port`；同时把本地引擎升级到最新 `b13800`（项目根目录 / `vendor/llama` / 打包目录一致），并修复升级后 `engine-state.json` 旧版本缓存。累积包含 v4.6.0 视频增强与缓存治理（媒体缓存治理与孤儿清理、长视频自适应抽帧、视频兼容双引擎、本地音轨转写 whisper.cpp + base/small 模型）、v4.3.0 右键粘贴图片/视频关键帧/技能自动加载/双侧可调栏、v4.2.0 全流程收口、v4.1.0 输入体验、v4.0.0 白瓷书桌；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS。
 
 ---
 
@@ -48,7 +48,7 @@ launcher/
 └─ vendor/                   打包前同步的 llama.cpp 二进制（不入 git）
 ```
 
-根目录（与 `launcher/` 同级）放置上游 llama.cpp b13605 的 `llama.exe`、`*.dll` 与 `LICENSE-LLVM-OpenMP`，这些二进制不入 git。
+根目录（与 `launcher/` 同级）放置上游 llama.cpp b13800 的 `llama.exe`、`*.dll` 与 `LICENSE-LLVM-OpenMP`，这些二进制不入 git。
 
 ---
 
@@ -158,7 +158,7 @@ npm run smoke               # 无界面冒烟（--smoke-test）
 ### 打包
 
 ```powershell
-# 前提：仓库根目录已放入 llama.cpp b13605 的 llama.exe + 全部 *.dll + LICENSE-LLVM-OpenMP
+# 前提：仓库根目录已放入 llama.cpp b13800 的 llama.exe + 全部 *.dll + LICENSE-LLVM-OpenMP
 $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 node scripts\build.js
 ```
@@ -211,6 +211,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.6.1 验收记录](docs/v4.6.1-验收记录.md)（系统代理自动跟随 + 引擎 b13800；单测 10/10、代理 UI E2E 4/4、全量回归与打包冒烟通过；暂不推送 GitHub）
+- [v4.6.0 验收记录](docs/v4.6.0-验收记录.md)（视频增强与缓存治理专项 E2E 7/7 + 全量回归 + 打包冒烟；暂不推送 GitHub）
 - [v4.3.0 需求整理与专业方案](docs/v4.3.0-需求整理与专业方案.md)
 - [v4.3.0 Release 正文](docs/v4.3.0-Release正文.md)
 - [v4.3.0 验收记录](docs/v4.3.0-验收记录.md)（专项 E2E 17/17 + 全流程回归 24/24 + 输入 12/12 + 图片边界 6/6 + 11 个单测 + 构建一致性与安装卸载验证；暂不推送 GitHub）

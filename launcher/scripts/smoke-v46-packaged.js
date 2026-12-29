@@ -25,9 +25,9 @@ const { ROOT, sleep, getFreePort, startMockServer, startMockHfServer, Harness } 
     await sleep(400);
     const info = await h.cdp.eval(`(async () => { const i = await window.launcher.info(); return { appVersion: i.appVersion, packaged: i.packaged, isPackaged: i.isPackaged, version: i.version, whisperExe: i.whisperExe, resources: location.href }; })()`);
     const about = await h.cdp.eval(`({ v1: document.getElementById('aboutVersion')?.textContent.trim(), v2: document.getElementById('aboutVersion2')?.textContent.trim() })`);
-    assert.strictEqual(info.appVersion, '4.6.0', `打包版版本应为 4.6.0: ${JSON.stringify(info)}`);
-    assert.strictEqual(about.v1, 'v4.6.0');
-    assert.strictEqual(about.v2, 'v4.6.0');
+    assert.strictEqual(info.appVersion, '4.6.1', `打包版版本应为 4.6.1: ${JSON.stringify(info)}`);
+    assert.strictEqual(about.v1, 'v4.6.1');
+    assert.strictEqual(about.v2, 'v4.6.1');
     assert(/^file:/.test(info.resources) && /app\.asar/.test(decodeURIComponent(info.resources)), `应从 app.asar 加载: ${info.resources}`);
     // 进入设置 → 媒体与缓存
     await h.click('#btnSettings');
