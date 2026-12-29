@@ -216,6 +216,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① 接入只读工具，`browser-automation` 未接入主流程；预研阶段 36 项实跑通过，含发布门禁与风险登记）
 - [v4.7.0 P0-① · 只读工具接账本接线记录](docs/v4.7.0-P0-①-只读工具接账本-接线记录.md)（`model-doctor` / `hf-search` / `prompt-studio` 经主进程编排账本执行；接线单测 32/32、Electron E2E 8/8、回归 36/36 + 19/19；未改版本号、未接写工具审批卡）
+- [v4.7.0 P0-② · 写工具审批门禁任务清单与审批卡交互稿](docs/v4.7.0-P0-②-写工具审批门禁-任务清单与审批卡交互稿.md)（设计稿：试点写工具 `hf-download` 契约、`planWrite / decideApproval / operationState` IPC、审批卡 8 态与视觉规范、意图路由、威胁模型、WBS 与测试矩阵；待确认 D1–D4 后实施）
 - [v4.6.1 验收记录](docs/v4.6.1-验收记录.md)（系统代理自动跟随 + 引擎 b13800；单测 10/10、代理 UI E2E 4/4、全量回归与打包冒烟通过；暂不推送 GitHub）
 - [v4.6.0 验收记录](docs/v4.6.0-验收记录.md)（视频增强与缓存治理专项 E2E 7/7 + 全量回归 + 打包冒烟；暂不推送 GitHub）
 - [v4.3.0 需求整理与专业方案](docs/v4.3.0-需求整理与专业方案.md)
