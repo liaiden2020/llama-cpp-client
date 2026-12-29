@@ -9,14 +9,14 @@
 [![llama.cpp](https://img.shields.io/badge/llama.cpp-b13800%20Vulkan-4b5563?style=flat-square)](https://github.com/ggml-org/llama.cpp)
 [![License](https://img.shields.io/badge/license-MIT-4b5563?style=flat-square)](LICENSE)
 
-> **最新本地构建 v4.6.1：修复更新慢/连接超时（自动跟随系统代理）＋ 引擎升级 b13800（暂不推送 GitHub，待确认）**：设置页代理留空时不再强制直连，自动读取 Windows 系统代理（Clash / v2ray 等本地代理端口），自动代理失败回退直连重试，手填代理仍优先；设置 → 网络与下载摘要显示 `自动 · host:port`。真实经系统代理检查 0.6 秒、升级 b13605 → b13800 3.8 秒；项目根目录 / vendor / 打包目录引擎均为 b13800。本地安装包 `LlamaLauncher-Setup-4.6.1.exe`（141.5 MB，SHA256 `48AFE3FE…C64631`）已通过系统代理单测 10/10、代理 UI E2E 4/4（开发版与打包版）、全流程 24/24、v4.3 回归 17/17、v4.1 输入 12/12、图片边界 6/6、打包版冒烟。  
-> **v4.6.0（本地构建）**：视频增强与缓存治理（暂不推送 GitHub，待确认）：① 设置 → 媒体与缓存：统计聊天图片/关键帧与原视频占用，一键清理无引用的孤儿文件（二次确认，原视频 24h TTL）；② 长视频自适应抽帧：按镜头切点 + 时长分档预算最多 12 帧（精细模式 16 帧），首尾帧与切点优先并均匀补足；③ 视频兼容双引擎：Electron 45 Chromium 原生解码 HEVC/H.265、MKV，遇到 AVI/WMV/FLV/MTS/3GP 等自动调用外部 ffmpeg（自动探测系统 PATH，也可在设置页指定路径）兜底抽帧；④ 本地音轨转写：内置 whisper.cpp（不内置模型），设置页按需下载 `base-q5_1`（56.94 MB）/ `small-q5_1`（181.3 MB）并做大小 + SHA256 校验，视频附件一键「转写台词」，消息卡片新增「台词转写」页签，转写文本随提示词发送并写入 Markdown 导出；长音频自动切片合并。本地安装包 `LlamaLauncher-Setup-4.6.0.exe`（141.4 MB，SHA256 `414FC39E…E91948D9`）已通过专项 E2E 7/7、全流程 24/24、v4.3 回归 17/17、输入专项 12/12、图片边界 6/6、20 个单测/白盒脚本、打包版冒烟。  
+> **最新已发布 v4.6.1：修复更新慢/连接超时（自动跟随系统代理）＋ 引擎升级 b13800**：设置页代理留空时不再强制直连，自动读取 Windows 系统代理（Clash / v2ray 等本地代理端口），自动代理失败回退直连重试，手填代理仍优先；设置 → 网络与下载摘要显示 `自动 · host:port`。真实经系统代理检查 0.6 秒、升级 b13605 → b13800 3.8 秒；项目根目录 / vendor / 打包目录引擎均为 b13800。本地安装包 `LlamaLauncher-Setup-4.6.1.exe`（141.5 MB，SHA256 `48AFE3FE…C64631`）已通过系统代理单测 10/10、代理 UI E2E 4/4（开发版与打包版）、全流程 24/24、v4.3 回归 17/17、v4.1 输入 12/12、图片边界 6/6、打包版冒烟。发布地址：[Release v4.6.1](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.6.1)。  
+> **v4.6.0（已并入 v4.6.1 发布）**：视频增强与缓存治理：① 设置 → 媒体与缓存：统计聊天图片/关键帧与原视频占用，一键清理无引用的孤儿文件（二次确认，原视频 24h TTL）；② 长视频自适应抽帧：按镜头切点 + 时长分档预算最多 12 帧（精细模式 16 帧），首尾帧与切点优先并均匀补足；③ 视频兼容双引擎：Electron 45 Chromium 原生解码 HEVC/H.265、MKV，遇到 AVI/WMV/FLV/MTS/3GP 等自动调用外部 ffmpeg（自动探测系统 PATH，也可在设置页指定路径）兜底抽帧；④ 本地音轨转写：内置 whisper.cpp（不内置模型），设置页按需下载 `base-q5_1`（56.94 MB）/ `small-q5_1`（181.3 MB）并做大小 + SHA256 校验，视频附件一键「转写台词」，消息卡片新增「台词转写」页签，转写文本随提示词发送并写入 Markdown 导出；长音频自动切片合并。本地安装包 `LlamaLauncher-Setup-4.6.0.exe`（141.4 MB，SHA256 `414FC39E…E91948D9`）已通过专项 E2E 7/7、全流程 24/24、v4.3 回归 17/17、输入专项 12/12、图片边界 6/6、20 个单测/白盒脚本、打包版冒烟。  
 > **v4.3.0（本地构建）**：右键粘贴图片文件、视频关键帧多模态识别、技能分类折叠与关键词全局自动加载、左侧栏常驻开关与拖拽调宽、右侧「会话工具」栏；安装包 `LlamaLauncher-Setup-4.3.0.exe`（138.6 MB，SHA256 `7C06E4DB…FD596F`）。  
 > **v4.2.0（本地构建）**：全流程系统测试与体验收口，修复 10 类真实缺陷与 1 项设置页视觉串扰；安装包 `LlamaLauncher-Setup-4.2.0.exe`（138.6 MB，SHA256 `63EE21F9…BD1E07`）。  
 > **GitHub 最新已发布 v4.0.0「白瓷书桌」**：全站界面重构——统一浅色视觉、四入口顶栏（对话 / 智能体 / 模型 / 设置）、对话 / 智能体 / 模型 / 设置 7 节与全部弹窗抽屉重绘、`Ctrl K` 全局搜索、`1440×900 / 1280×800 / 1180×720` 三档适配；去掉生图 / 剧本 / 分镜 / 提示词工坊与独立引擎页。已合并全部 v3.9.0 引擎更新可靠性改动（多自定义加速源、测速优选、真实 HTTP 代理验证、自动回滚故障注入扩展）。安装包 `LlamaLauncher-Setup-4.0.0.exe`（138.6 MB，SHA256 `3583068A…7B9D3207`）。  
 > 安装包下载：[Releases · v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0) · [v3.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.8.0) · [v3.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.7.0) · [v3.6.2](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.2) · [v3.6.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v3.6.0)（v3.9.0 未单独发布，已并入 v4.0.0）
 > v4.0.0 至 v4.6.1 均为累积升级包；可从 v3.6.0 或更早版本直接覆盖安装，保留设置、会话、技能库与模型目录配置。
-> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.6.1：[验收记录](launcher/docs/v4.6.1-验收记录.md)（本地构建，暂不推送） ｜ v4.6.0：[方案](launcher/docs/v4.4-v4.6-视频增强与缓存治理方案.md) · [验收记录](launcher/docs/v4.6.0-验收记录.md)（本地构建，暂不推送） ｜ v4.3.0：[方案](launcher/docs/v4.3.0-需求整理与专业方案.md) · [Release 正文](launcher/docs/v4.3.0-Release正文.md) · [验收记录](launcher/docs/v4.3.0-验收记录.md)（本地构建，暂不推送） ｜ v4.2.0：[Release 正文](launcher/docs/v4.2.0-Release正文.md) · [验收记录](launcher/docs/v4.2.0-验收记录.md)（本地构建，暂不推送） ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
+> 更新记录：[CHANGELOG.md](CHANGELOG.md) ｜ v4.6.1：[Release 正文](launcher/docs/v4.6.1-Release正文.md) · [验收记录](launcher/docs/v4.6.1-验收记录.md)（已发布） ｜ v4.6.0：[方案](launcher/docs/v4.4-v4.6-视频增强与缓存治理方案.md) · [验收记录](launcher/docs/v4.6.0-验收记录.md)（本地构建，暂不推送） ｜ v4.3.0：[方案](launcher/docs/v4.3.0-需求整理与专业方案.md) · [Release 正文](launcher/docs/v4.3.0-Release正文.md) · [验收记录](launcher/docs/v4.3.0-验收记录.md)（本地构建，暂不推送） ｜ v4.2.0：[Release 正文](launcher/docs/v4.2.0-Release正文.md) · [验收记录](launcher/docs/v4.2.0-验收记录.md)（本地构建，暂不推送） ｜ v4.1.0：[Release 正文](launcher/docs/v4.1.0-Release正文.md) · [验收记录](launcher/docs/v4.1.0-验收记录.md)（本地构建，待发布） ｜ v4.0.0：[Release 正文](launcher/docs/v4.0.0-Release正文.md) · [验收记录](launcher/docs/v4.0.0-验收记录.md) ｜ v3.9.0：[Release 正文](launcher/docs/v3.9.0-Release正文.md) · [验收记录](launcher/docs/v3.9.0-验收记录.md) ｜ v3.8.0：[Release 正文](launcher/docs/v3.8.0-Release正文.md) · [验收记录](launcher/docs/v3.8.0-验收记录.md) ｜ v3.7.0：[Release 正文](launcher/docs/v3.7.0-Release正文.md) · [验收记录](launcher/docs/v3.7.0-验收记录.md) · [v3.6.2](launcher/docs/v3.6.2-Release正文.md) · [v3.6.3 验收](launcher/docs/v3.6.3-验收记录.md) · [v3.6 验收](launcher/docs/v3.6-验收记录.md) · [v3.5 验收](launcher/docs/v3.5-验收记录.md)
 
 ---
 
@@ -147,15 +147,15 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 当前 GitHub 已发布最新版为 [v4.0.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)，可下载 **`LlamaLauncher-Setup-4.0.0.exe`**；本轮本地验收的最新版为 `launcher/dist/LlamaLauncher-Setup-4.6.1.exe`（校验见下，**暂不推送 GitHub**，待用户确认无问题后再发布）。
+1. 当前 GitHub 最新已发布版为 [v4.6.1](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.6.1)，可下载 **`LlamaLauncher-Setup-4.6.1.exe`**；历史版本见 [v4.0.0 Release](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)（本地 `launcher/dist/LlamaLauncher-Setup-4.6.1.exe` 校验见下）。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线寻模 · Hugging Face**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，在底栏「模型与思考强度」入口选择模型与档位，在「底部智能体入口」选择智能体，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
 
-**v4.6.1 本地构建安装包校验（暂不推送）**
+**v4.6.1 已发布安装包校验**
 
-- 文件：`launcher/dist/LlamaLauncher-Setup-4.6.1.exe`（本地产物，尚未上传 GitHub）
+- 文件：`LlamaLauncher-Setup-4.6.1.exe`（随 GitHub Release v4.6.1 附件发布，亦在本地 `launcher/dist/`）
 - 大小：141.5 MB（`148,332,383` 字节）
 - SHA256：`48AFE3FE348888B6ED26676F2AB537102D08BF9781AD956552670E9C49C64631`（与 `launcher/dist/SHA256SUMS.txt` 一致）
 - 范围：修复引擎/客户端更新慢与连接超时（自动跟随 Windows 系统代理、自动代理失败回退直连、设置页提示与摘要）；本地引擎升级至 b13800（根目录 / vendor / 打包目录一致）；包含 v4.6.0 视频增强与缓存治理、v4.3.0–v4.1.0 全部内容。
@@ -284,7 +284,7 @@
 
 | 版本 | 日期 | 更新亮点 |
 | --- | --- | --- |
-| **v4.6.1**（本地构建，暂不推送） | 2026-12-29 | **更新链路修复与引擎 b13800**：设置页代理留空时自动跟随 Windows 系统代理（Clash / v2ray 等本地端口），自动代理失败回退直连，手填代理优先；网络摘要显示 `自动 · host:port`；真实经系统代理检查 0.6 秒、升级 b13605→b13800 3.8 秒；修复升级后 `engine-state.json` 旧版本缓存与构建同步回退陷阱；单测 10/10、代理 UI E2E 开发/打包各 4/4、全流程 24/24、v4.3 17/17、v4.1 12/12、图片边界 6/6、打包冒烟 PASS；本地安装包 `LlamaLauncher-Setup-4.6.1.exe`（148,332,383 字节，SHA256 `48AFE3FE…C64631`） |
+| **v4.6.1**（已发布） | 2026-12-29 | **更新链路修复与引擎 b13800**：设置页代理留空时自动跟随 Windows 系统代理（Clash / v2ray 等本地端口），自动代理失败回退直连，手填代理优先；网络摘要显示 `自动 · host:port`；真实经系统代理检查 0.6 秒、升级 b13605→b13800 3.8 秒；修复升级后 `engine-state.json` 旧版本缓存与构建同步回退陷阱；单测 10/10、代理 UI E2E 开发/打包各 4/4、全流程 24/24、v4.3 17/17、v4.1 12/12、图片边界 6/6、打包冒烟 PASS；本地安装包 `LlamaLauncher-Setup-4.6.1.exe`（148,332,383 字节，SHA256 `48AFE3FE…C64631`） |
 | **v4.6.0**（本地构建） | 2026-12-29 | **视频增强与缓存治理**：媒体缓存孤儿清理、长视频自适应抽帧、视频兼容双引擎（Chromium + ffmpeg 兜底）、本地音轨转写（whisper.cpp + base/small 模型）；专项 E2E 7/7、全量回归通过；本地安装包 `LlamaLauncher-Setup-4.6.0.exe`（148,262,661 字节，SHA256 `414FC39E…E91948D9`） |
 | **v4.1.0**（本地构建，待发布） | 2026-12-29 | **输入体验与生图/生视频技能**：文件管理器拖图直接进聊天框（投放遮罩、混合文件、坏图拒绝、非聊天页不误触发）；剪贴板文本/图片 `Ctrl+V`（图片落盘 `粘贴图片-<时间>.png`）；输入框右键中文菜单（剪切 / 复制 / 粘贴 / 粘贴图片 / 全选）；技能导入上限 8000 字；真实技能库装入 `image-prompt`（★4,453）与 `seedance-prompt-zh`（★4,721，7,290 字完整注入）；专项 E2E 基线 2/11 → 12/12，回归与单测全部通过；本地安装包 `LlamaLauncher-Setup-4.1.0.exe`（145,355,737 字节，SHA256 `043E62FD…7B048FE`）安装/卸载冒烟 PASS，未推送 GitHub |
 | **v4.0.0**（已发布） | 2026-12-27 | **「白瓷书桌 Porcelain Desk」全站界面重构**：白瓷浅色视觉 + 四入口顶栏（对话 / 智能体 / 模型 / 设置）；对话三栏与右侧便签、智能体网格 + 详情栏、模型书架 + 在线寻模、设置 7 节（引擎更新并入设置）、`Ctrl K` 全局搜索、运行参数抽屉与全部弹窗浅色化；去掉生图 / 剧本 / 分镜 / 提示词工坊、独立引擎页与风格切换器；三档响应式通过；合并 v3.9.0 引擎更新改动；源码隔离冒烟 / 构建一致性 `allOk` / 静默安装 / 安装版隔离冒烟 / 静默卸载全部通过；安装包 `LlamaLauncher-Setup-4.0.0.exe`（145,349,988 字节，SHA256 `3583068A…7B9D3207`） |

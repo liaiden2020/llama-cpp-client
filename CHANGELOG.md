@@ -3,7 +3,7 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
-## [v4.6.1] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+## [v4.6.1] — 2026-12-29（已发布 GitHub：Release v4.6.1）
 
 **修复设置 → 更新检查/升级速度慢与连接超时：自动跟随 Windows 系统代理 + 自动代理失败回退直连；本地引擎升级到最新 b13800**
 
@@ -24,9 +24,9 @@
 - **构建与安装包**：`LlamaLauncher-Setup-4.6.1.exe` 148,332,383 字节（141.5 MB），SHA256 `48AFE3FE348888B6ED26676F2AB537102D08BF9781AD956552670E9C49C64631`；`app.asar` 内 `src/main.js` 与源码逐字节一致；历史 4.6.0 / 4.3.0 等安装包保留。
 - 文档：`launcher/docs/v4.6.1-验收记录.md`；截图 `launcher/docs/screenshots/v4.6.1/01-settings-network-system-proxy.png`。
 - **已知说明**：测试期间用户系统代理被关闭（`ProxyEnable` 1→0），故打包版 UI E2E 用本地 Mock 代理注入；当前系统无代理时自动回退直连，重新开启代理软件后自动跟随恢复。
-- **发布状态**：本地构建与本地 git 提交，**未推送 GitHub**（待用户确认）。
+- **发布状态**：已推送 GitHub `main` 并创建 tag `v4.6.1` 与 [Release v4.6.1](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.6.1)，随附 `LlamaLauncher-Setup-4.6.1.exe` 与 `SHA256SUMS.txt`；v4.6.0 视频增强内容随本版一并发布。
 
-## [v4.6.0] — 2026-12-29（本地构建，暂不推送 GitHub，待用户确认）
+## [v4.6.0] — 2026-12-29（已并入 v4.6.1 发布）
 
 **视频增强与缓存治理三阶段合并：历史聊天媒体孤儿清理、长视频自适应抽帧、视频兼容双引擎（ffmpeg 兜底）、本地音轨转写（whisper.cpp + 模型管理）**
 
