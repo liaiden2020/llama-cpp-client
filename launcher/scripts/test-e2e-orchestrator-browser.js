@@ -297,8 +297,8 @@ async function main() {
   let hfServer = null;
 
   async function check(name, fn) {
-    if (ONLY.length && !ONLY.some((p) => name.startsWith(p))) {
-      console.log(  skip );
+    if (ONLY.length && !ONLY.includes(name.split(' ')[0])) {
+      console.log('  skip ' + name);
       return;
     }
     const t0 = Date.now();
