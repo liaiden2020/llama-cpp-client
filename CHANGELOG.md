@@ -3,7 +3,7 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
-## [v4.7.0] — 2026-12-30（本地构建与安装验证完成，暂不推送 GitHub，待用户确认）
+## [v4.7.0] — 2026-12-30（已发布 GitHub：Release v4.7.0）
 
 **Agent 工具编排与浏览器自动化：只读工具接账本（P0-①）、写工具审批门禁（P0-②）、账本权威恢复入口与 UI（P1-A）、浏览器自动化接入（P1-B：读 2 写 1 工具 + 内置网页助手）**
 
@@ -44,7 +44,7 @@
   - 网页助手 `agent-core` 描述/欢迎语/建议问题更新为搜索、读正文、总结、页内检索、追问；模型医生建议问题移除写死的 `诊断 Qwen4-35B-A3B-PLE-Q4`。
 - **测试修复**：审批门禁 E2E A7 原在发送后约 1.2 秒强杀进程导致 Chromium `localStorage` 未刷盘；改为等待 1.2 秒后正常关闭重启（A6/A8 仍覆盖强杀/崩溃路径），修改后 8/8 通过。
 - **回归**：开发版单测 `agent-core`（13 智能体、无 `prompt-studio`）、`hf-service` 13、`model-doctor` 12、`agent-orchestrator` 36/36、`orchestrator-browser` 26/26、`orchestrator-wiring` 32/32、`orchestrator-writes` 45/45、`orchestrator-recovery` 14/14、`web-assistant` 21/21、`prompt-studio` 12 全通过；既有 E2E 回归网页助手 11/11、浏览器 10/10、只读 8/8、审批 8/8、恢复 6/6 全通过。
-- **同版本重打包**：`LlamaLauncher-Setup-4.7.0.exe` **148,405,849 字节（141.5 MB）**，SHA256 `6C9CEF449F478F017F8A4207E6505B768052FBA1DC4337CC14C2226DAA94B226`（替代上一构建 `FE629810…`）；打包版真实审计 E2E 12/12 PASS、打包冒烟 PASS、`app.asar` 修复一致性检查 PASS。版本号保持 4.7.0，未 push；文档同步本文件、根/`launcher` README、`v4.7.0-验收记录.md`、`v4.7.0-Release正文.md` 与审计设计稿。
+- **同版本重打包**：`LlamaLauncher-Setup-4.7.0.exe` **148,405,849 字节（141.5 MB）**，SHA256 `6C9CEF449F478F017F8A4207E6505B768052FBA1DC4337CC14C2226DAA94B226`（替代上一构建 `FE629810…`）；打包版真实审计 E2E 12/12 PASS、打包冒烟 PASS、`app.asar` 修复一致性检查 PASS。版本号保持 4.7.0；已推送 GitHub main / tag v4.7.0 并发布 Release v4.7.0（附件安装包与 SHA256SUMS.txt）；文档同步本文件、根/`launcher` README、`v4.7.0-验收记录.md`、`v4.7.0-Release正文.md` 与审计设计稿。
 - **说明**：真实模型医生证据使用隔离目录中规范 GGUF 头文件 + 真实镜像下载的迷你 v3 GGUF + 真实损坏文件，不等同于真实大模型推理；测试未触碰真实 `%APPDATA%\Llama 启动台` 与 `D:\AISHEN\Model`。
 
 ### 验证
@@ -65,7 +65,7 @@
 
 ### 发布状态
 
-- 仅本地构建、提交与验证；**未推送 GitHub、未创建 tag/Release**。按既定发布节奏待用户确认后统一推送 `main`、tag `v4.7.0` 与 Release（附件 `LlamaLauncher-Setup-4.7.0.exe`、`SHA256SUMS.txt`）。
+- 已发布：GitHub `main`、tag `v4.7.0` 与 Release v4.7.0 已推送/上传（附件 `LlamaLauncher-Setup-4.7.0.exe`、`SHA256SUMS.txt`）；发布地址 https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.7.0 。
 
 ## [v4.6.1] — 2026-12-29（已发布 GitHub：Release v4.6.1）
 
