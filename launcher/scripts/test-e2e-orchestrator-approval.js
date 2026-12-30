@@ -10,7 +10,7 @@
  *   A4 第二个仓库 → 点击「拒绝」→ rejected 卡片、账本 rejected、文件请求 0；再批准 already-settled
  *   A5 超时（LLAMA_APPROVAL_TTL_MS=4000）→ 卡片自动变「已超时失效」、账本 expired+handoff、文件请求 0
  *   A6 重启（pending 未过期）→ 卡片对账仍待确认；点击批准 → verified，attempts 仍为 1（不是 2 次）
- *   A7 重启（pending 已过期：改账本 requestedAt 拨早）→ recover+sweep 后卡片对账「已超时失效」、handoff、0 文件请求
+ *   A7 重启（pending 已过期：改账本 requestedAt 拨早）→ 正常关闭重启 + recover+sweep 后卡片对账「已超时失效」、handoff、0 文件请求
  *   A8 非法 decision（INVALID_DECISION，卡片仍待确认且随后可拒绝）＋ 账本损坏后发下载 → 无审批卡、无直连下载、无 HF 请求、显示编排层不可用
  *
  * 用法：node scripts/test-e2e-orchestrator-approval.js [--out=../qa-results/v4.7.0/p0-2-approval/e2e.json] [--shots=...]
@@ -382,14 +382,15 @@ async function main() {
 
     // ---------------------------------------------------------------
     // A7：重启（pending 已过期）
-    await check('A7 重启（pending 已过期）：强杀 → 改账本 requestedAt 拨早 → 重启 recover+sweep → 卡片「已超时失效」、handoff、0 新文件请求', async () => {
+    await check('A7 重启（pending 已过期）：关闭重启 → 改账本 requestedAt 拨早 → 重启 recover+sweep → 卡片「已超时失效」、handoff、0 新文件请求', async () => {
       await switchAgentViaMenu(h, 'model-scout');
       await sendToolTurn(h, MINI_TURN);
       const op = await waitForNode(() => latestOp(lp(), (x) => x.tool === 'hf-download' && x.args.repoId === MINI_REPO && x.status === 'awaiting-approval') || null, 6000, 'A7 账本 awaiting-approval');
       await waitCardPhase(h, op.operationId, 'awaiting', 5000, 'A7 卡片 awaiting');
-      await sleep(6000); // 等会话落盘后再强杀
-      killHard(h);
-      await sleep(700);
+      await sleep(1200);
+      // 等 Chromium 把 localStorage 会话落盘（DOMStorage 异步刷盘）后正常关闭；A6 已单独覆盖强杀崩溃恢复
+      await h.closeWindow();
+      await sleep(500);
       // 把 requestedAt 拨早到 12 分钟前（> 10 分钟 TTL），模拟长时间离线后重启
       const led = readLedger(lp());
       led.operations[op.operationId].approvals[0].requestedAt = Date.now() - 12 * 60 * 1000;

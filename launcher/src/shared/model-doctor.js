@@ -759,7 +759,8 @@ function buildDiagnosis(opts) {
     if (report.fileSize > 0 && report.fileSize < 10 * 1024 * 1024) {
       report.reasons.push(`当前文件仅 ${formatBytes(report.fileSize)}，体积过小，很可能是下载中断或占位文件。`);
     }
-    report.fixes.push({ act: 'open-online-search', label: '去在线模型库重新下载', query: modelId, primary: true });
+    // 损坏/非 GGUF 文件无法从文件名推断原仓库，直接用通用量化关键词给出可下载的替代模型，避免搜索无意义的文件名得到空结果
+    report.fixes.push({ act: 'open-online-search', label: '去在线模型库找替代模型', query: 'GGUF Q4_K_M', primary: true });
     report.fixes.push({ act: 'open-models-dir', label: '打开模型目录' });
     return report;
   }

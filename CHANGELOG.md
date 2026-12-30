@@ -28,6 +28,25 @@
 - **测试**：新增 `scripts/test-web-assistant.js` **21/21**、`scripts/test-e2e-web-assistant.js` **11/11**（Electron + 真实 Chrome + 本地 fixture + Mock HF + Mock llama）、`scripts/smoke-web-assistant-real.js` 真实 Bing 搜索 + example.com 读取/页内检索冒烟通过；既有单测与 E2E 全量回归通过（`test-e2e-orchestrator-readtools.js` 工具数断言更新为 8 读）；归档 `qa-results/v4.7.0/p0-web-assistant/`。同版本 4.7.0 重新打包，打包版网页助手 E2E 11/11、浏览器 E2E 10/10、打包冒烟 PASS、asar 12 个关键源码文件与工作树一致。
 - **文档**：新增 `launcher/docs/网页助手可用性与v4.7.0新功能审计-任务清单与设计稿.md`（含 v4.7.0 新功能审计、设计与 A1–A13 完成结果）；同步 `launcher/README.md` 与 `launcher/docs/v4.7.0-验收记录.md` 修订记录。
 
+### 2026-12-30 第二轮：其他新功能真实可用性审计与修复（不升版本号，仍为 4.7.0）
+
+**目标**：逐项确认真实可用性，识别并修复「样板 / 花架子 / 断链 / 误导」，不用 mock 或代码存在代替真实集成证据。
+
+- **新增真实审计 E2E**：`launcher/scripts/test-e2e-v470-feature-audit-real.js`（隔离临时 `userData/modelsDir`，真实 Electron 应用 + 真实 `https://hf-mirror.com` + 真实 Chrome + 真实 GGUF 下载），覆盖 F1/F1.5/F2–F11；开发版与打包版均 **12/12 通过**，归档 `qa-results/v4.7.0/feature-audit/`。
+- **模型医生修复**：
+  - 点名诊断不存在模型时不再静默用目录第一个模型顶替：返回 missing，对话明确提示「没有找到模型『…』…本次没有诊断其他无关模型」，不新增 diagnose 账本记录。
+  - 泛问「为什么我的模型加载报错？」仅在目标状态确为 `failed` 时传 `modelStatus='failed'`；目录只有正常模型时返回体检通过 `severity=ok`，不误报运行失败。
+  - 损坏/非 GGUF 文件诊断卡「去在线模型库找替代模型」改用通用量化关键词 `GGUF Q4_K_M`（原用损坏文件名搜索返回 0），真实搜索返回 24 张真实卡。
+- **HF 预检提示修复**：`preflightRemoteFile` 返回 `kind` 与具体 `h.error`；真实 GGUF v1 文件现提示「不支持的 GGUF 版本 v1（当前支持 v2 / v3）」，不再笼统说「不是 GGUF 文件头」；真实 v3 文件 `ggml-org/models` → `tinyllamas/stories260K.gguf`（1,185,376 字节，SHA256 `270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d`）完成审批→重启恢复→下载→体检闭环。
+- **文案与口径纠偏**：
+  - `prompt-studio`（提示词工坊）在首轮审计表误写为「真实可用」；更正为「历史遗留兼容契约，不是 v4.7.0 用户可用功能」：v4.0 起无界面入口、`agent-core` 过滤、13 个内置智能体无此项，仅保留编排兼容注册与纯函数单测；不恢复入口。
+  - 模型猎手推荐摘要由「下载完成后会自动体检」改为「下载完成后会出现在模型中心，可随时让模型医生体检」，并明确区分：卡片「一键下载/立即下载」与仓库弹窗按钮是**用户本人手动直连**的既有 UI 路径，对话内说下载才走 `hf-download` 审批卡。
+  - 网页助手 `agent-core` 描述/欢迎语/建议问题更新为搜索、读正文、总结、页内检索、追问；模型医生建议问题移除写死的 `诊断 Qwen4-35B-A3B-PLE-Q4`。
+- **测试修复**：审批门禁 E2E A7 原在发送后约 1.2 秒强杀进程导致 Chromium `localStorage` 未刷盘；改为等待 1.2 秒后正常关闭重启（A6/A8 仍覆盖强杀/崩溃路径），修改后 8/8 通过。
+- **回归**：开发版单测 `agent-core`（13 智能体、无 `prompt-studio`）、`hf-service` 13、`model-doctor` 12、`agent-orchestrator` 36/36、`orchestrator-browser` 26/26、`orchestrator-wiring` 32/32、`orchestrator-writes` 45/45、`orchestrator-recovery` 14/14、`web-assistant` 21/21、`prompt-studio` 12 全通过；既有 E2E 回归网页助手 11/11、浏览器 10/10、只读 8/8、审批 8/8、恢复 6/6 全通过。
+- **同版本重打包**：`LlamaLauncher-Setup-4.7.0.exe` **148,405,849 字节（141.5 MB）**，SHA256 `6C9CEF449F478F017F8A4207E6505B768052FBA1DC4337CC14C2226DAA94B226`（替代上一构建 `FE629810…`）；打包版真实审计 E2E 12/12 PASS、打包冒烟 PASS、`app.asar` 修复一致性检查 PASS。版本号保持 4.7.0，未 push；文档同步本文件、根/`launcher` README、`v4.7.0-验收记录.md`、`v4.7.0-Release正文.md` 与审计设计稿。
+- **说明**：真实模型医生证据使用隔离目录中规范 GGUF 头文件 + 真实镜像下载的迷你 v3 GGUF + 真实损坏文件，不等同于真实大模型推理；测试未触碰真实 `%APPDATA%\Llama 启动台` 与 `D:\AISHEN\Model`。
+
 ### 验证
 
 - **单测/白盒（25 个脚本全部 exit 0）**：`test-orchestrator-wiring.js` 32/32、`test-orchestrator-writes.js` 45/45、`test-orchestrator-recovery.js` 14/14、`test-orchestrator-browser.js` 26/26、`test-agent-orchestrator.js` 36/36、`test-agent-core.js` 19 项、`test-chat-core.js` 33、`test-chat-core-v33.js` 7、`test-hf-service.js` 13、`test-media-gc.js` 5、`test-model-doctor.js` 12、`test-models-preset.js` 10、`test-prompt-studio.js` 12、`test-video-sampling.js` 7、`test-thinking-v32.js` 16、`test-unit-formal-v313.js` 7、`test-unit-v36-rp-probe.js` 13、`test-unit-v36-skill-import.js` 9、`test-unit-v37-engine-updater.js` 20、`test-unit-v38-engine-network.js` 15、`test-unit-v39-sources.js` 10、`test-unit-v461-system-proxy.js` 10、`test-v35-recovery.js` 8、`test-v35-skills.js` 9、`test-whisper-runner.js` 9。

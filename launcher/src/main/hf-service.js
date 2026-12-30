@@ -921,7 +921,8 @@ function createHfService(deps) {
           isGguf: false,
           architecture: '',
           supported: false,
-          message: h.kind === 'lfs-pointer' ? '远端返回的是 LFS 指针而非模型本体' : '远端返回内容不是 GGUF 文件头'
+          kind: h.kind || '',
+          message: h.kind === 'lfs-pointer' ? '远端返回的是 LFS 指针而非模型本体' : h.error ? `远端文件不是受支持的 GGUF 模型：${h.error}` : '远端返回内容不是 GGUF 文件头'
         };
       } catch (err) {
         lastErr = err;

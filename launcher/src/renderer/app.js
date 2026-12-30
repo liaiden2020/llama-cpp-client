@@ -9850,17 +9850,22 @@
       const found = allEntries.find((e) => e.id === base || e.fileName.toLowerCase() === raw.split(/[\\/]/).pop().toLowerCase());
       return found || { id: base, fileName: `${base}.gguf`, filePath: /[\\/]/.test(raw) ? raw : undefined };
     }
+    // 1.5) 用户在请求里点名了某个具体模型（如「诊断 Qwen4-35B-A3B-PLE-Q4」），但本地目录没有匹配项：
+    //      明确返回未找到，绝不静默拿目录里第一个无关模型顶替诊断
+    const explicitModel = /(?:诊断|体检|检查|看看|分析|我的)\s*(?:一下|这个)?\s*([A-Za-z][A-Za-z0-9_.]*(?:-[A-Za-z0-9_.]+)+)/i.exec(text);
+    if (explicitModel && explicitModel[1]) return { missing: true, id: explicitModel[1] };
     // 2) 问「为什么报错 / 加载失败」且体检发现异常模型时，优先诊断异常模型
     const knownErrors = Object.values(healthMap).filter((r, idx, arr) => r && r.severity === 'error' && arr.findIndex((x) => x.modelId === r.modelId) === idx);
     if (/报错|失败|不兼容|加载不了|打不开|不能用|出错|崩/.test(text) && knownErrors.length) {
       return { id: knownErrors[0].modelId, filePath: knownErrors[0].filePath, status: 'failed' };
     }
-    // 3) 选中模型或本地第一个模型
+    // 3) 只有当前明确选中的模型可作为兜底；不再静默拿目录里第一个模型顶替，
+    //    否则用户泛问「为什么加载报错」且尚无体检结果时，会把一个正常模型误报成运行失败
     if (selectedModel) {
       const f = allEntries.find((e) => e.id === selectedModel);
       if (f) return f;
     }
-    return allEntries[0] || null;
+    return null;
   }
 
   // v4.7.0 P0-①：只读工具统一经主进程编排账本执行（plan → execute → verified）。
@@ -10158,7 +10163,11 @@
           content = healthScanToMarkdown(scan);
         } else {
           const target = pickTargetModelForDoctor(userText);
-          if (!target) {
+          if (target && target.missing) {
+            data = { kind: 'tool-error', message: `本地模型目录里没有找到「${target.id}」。本次没有诊断其他无关模型，请核对文件名，或先做一次全库体检查看目录里现有的模型。` };
+            summary = `没有找到模型「${target.id}」`;
+            content = `**没有找到模型「${target.id}」**\n\n我在本地模型目录里没有找到这个名字对应的模型，为避免误导，没有拿目录里其他模型顶替诊断。\n\n你可以：\n1. 发送「帮我体检整个模型目录」查看现有模型和体检结果；\n2. 核对模型文件名（可只发其中一段，例如 \`Qwen3-8B\` 或完整 \`.gguf\` 文件名）；\n3. 如果这个模型还没下载，切到「模型猎手」搜索并下载。`;
+          } else if (!target) {
             // 目录为空：跑全库扫描给出明确引导
             const res = await runOrchestratedRead('model-doctor', { action: 'scan' }, async () => {
               const scan = await api.scanModelHealth();
@@ -10171,8 +10180,8 @@
             summary = '模型目录里目前没有找到 .gguf 主模型文件。请先确认「设置 → 服务与启动」里的模型目录是否正确，或者让我帮你在线下载一个标准 GGUF 模型。';
             content = healthScanToMarkdown(scan || { dir: '', total: 0, okCount: 0, warnCount: 0, errorCount: 0, items: [] });
           } else {
-            const isErrorAsk = /报错|失败|加载不|打不开|不能用|出错|崩|为什么|无法|跑不起来|闪退|退出/.test(userText);
-            const modelStatus = isErrorAsk || target.status === 'failed' ? 'failed' : target.status || undefined;
+            // 只有模型状态确实为 failed（或命中了体检异常项）才传 failed；不能仅凭用户句子里带「报错/为什么」就断言某个模型运行失败
+            const modelStatus = target.status === 'failed' ? 'failed' : target.status || undefined;
             const diagArgs = { action: 'diagnose', modelId: target.id };
             if (target.filePath) diagArgs.filePath = target.filePath;
             if (modelStatus) diagArgs.modelStatus = modelStatus;
@@ -10787,7 +10796,7 @@
           }
           data = { kind: 'hf-recommend', intent: userText, items: r.items || [], base: r.base || '', recommend: isRecommend };
           summary = (r.items && r.items.length)
-            ? `为你找到 ${r.items.length} 个合适的开源 GGUF 模型（数据源：${(r.base || '').includes('hf-mirror') ? '国内镜像 hf-mirror.com' : r.base || 'Hugging Face'}）。每张卡片都可以「一键下载推荐版本」或「挑选其他量化」，下载完成后我会自动体检并加入你的模型列表。`
+            ? `为你找到 ${r.items.length} 个合适的开源 GGUF 模型（数据源：${(r.base || '').includes('hf-mirror') ? '国内镜像 hf-mirror.com' : r.base || 'Hugging Face'}）。每张卡片都可以「一键下载推荐版本」或「挑选其他量化」（卡片/弹窗按钮为你本人手动点击的直接下载；在对话里说「下载 xxx」则先出审批卡）。下载完成后会出现在模型中心，可随时让模型医生体检。`
             : `没搜到匹配「${userText}」的 GGUF 模型仓库。你可以换个关键词（例如直接说「Qwen4 GGUF」或「DeepSeek」），或者把具体的 作者/仓库名 发给我。`;
           content = (r.items && r.items.length ? `## 为你推荐的模型（${r.items.length} 个）\n\n` + hfToMarkdownList(r.items) : `未找到匹配「${userText}」的 GGUF 仓库，换个关键词再试试。`);
         }
@@ -12260,7 +12269,7 @@
 
     if (msg.toolPending) {
       box.classList.add('is-pending');
-      box.innerHTML = `<div class="tc-pending"><span class="typing"><i></i><i></i><i></i></span><div><b>正在执行本机工具…</b><p>模型医生读取模型文件头 / 模型猎手连接 Hugging Face / 网页助手用本机无头浏览器读取页面可见元素；提交表单须先审批。全程不需要对话模型在线。</p></div></div>`;
+      box.innerHTML = `<div class="tc-pending"><span class="typing"><i></i><i></i><i></i></span><div><b>正在执行本机工具…</b><p>模型医生读取模型文件头 / 模型猎手连接 Hugging Face / 网页助手联网搜索或读取网页正文（提交表单须先审批）。全程不需要对话模型在线。</p></div></div>`;
       return wrap;
     }
 
