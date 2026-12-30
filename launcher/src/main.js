@@ -2865,6 +2865,34 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
     }
   });
+  // v4.7.0 P1-A：恢复入口（账本权威的待处理列表 / 手动对账 / 交人工）。
+  // 对账只对 ambiguous 生效并只调用工具只读 reconcile；交人工只对 ambiguous 生效；其余状态网关 fail-closed 拒绝。
+  ipcMain.handle('orchestrator:recoveryList', () => {
+    try {
+      return getOrchestratorService().listRecoveryItems();
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+  ipcMain.handle('orchestrator:reconcileOperation', async (_e, payload) => {
+    try {
+      const operationId = typeof payload === 'string' ? payload : payload && payload.operationId;
+      return await getOrchestratorService().reconcileOperation(operationId);
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
+  ipcMain.handle('orchestrator:handoffOperation', (_e, payload) => {
+    try {
+      const operationId = typeof payload === 'string' ? payload : payload && payload.operationId;
+      return getOrchestratorService().handoffOperation(operationId);
+    } catch (err) {
+      const code = (err && err.code) || 'ORCHESTRATOR_UNAVAILABLE';
+      return { ok: false, status: 'unavailable', code, error: { code, message: (err && err.message) || '编排层不可用' } };
+    }
+  });
 
   // 窗口控制
   ipcMain.handle('win:minimize', () => win && win.minimize());

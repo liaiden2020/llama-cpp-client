@@ -288,6 +288,17 @@
     btnDiagClose: $('btnDiagClose'),
     btnDiagCopy: $('btnDiagCopy'),
     btnDiagOpenDir: $('btnDiagOpenDir'),
+    // v4.7.0 P1-A：恢复入口与待处理操作面板
+    rvEntry: $('rvEntry'),
+    rvEntryCount: $('rvEntryCount'),
+    rvEntrySub: $('rvEntrySub'),
+    recoveryModal: $('recoveryModal'),
+    recoveryModalScrim: $('recoveryModalScrim'),
+    recoveryBody: $('recoveryBody'),
+    recoveryFootNote: $('recoveryFootNote'),
+    btnRecoveryCloseX: $('btnRecoveryCloseX'),
+    btnRecoveryClose: $('btnRecoveryClose'),
+    btnRecoveryRefresh: $('btnRecoveryRefresh'),
     dlDock: $('dlDock'),
     dlDockBody: $('dlDockBody'),
     dlDockSummary: $('dlDockSummary'),
@@ -10419,13 +10430,536 @@
     const orch = api && api.orchestrator;
     if (!orch || typeof orch.onEvent !== 'function') return;
     orch.onEvent((evt) => {
-      if (!evt || !evt.operationId) return;
+      if (!evt) return;
+      // P1-A：任何编排事件都可能改变待处理集合（审批 / 恢复 / 对账 / 交人工），节流刷新侧栏入口与面板
+      scheduleRecoveryRefresh();
+      if (!evt.operationId) return;
       const t = String(evt.type || '');
-      if (t === 'approval.expired' || t === 'approval.decided' || t === 'operation.handoff' || t === 'operation.verified' || t === 'operation.failed') {
+      if (t === 'approval.expired' || t === 'approval.decided' || t === 'operation.handoff' || t === 'operation.verified' || t === 'operation.failed' || t === 'operation.reconciled') {
         // 事件只带编号/原因：统一回到账本投影取权威状态
         reconcileApprovalCard(evt.operationId);
       }
     });
+  }
+
+  // ------------------------------------------------------------------
+  // v4.7.0 P1-A：恢复入口与待处理操作面板（.rv-*）
+  //   账本权威：待确认（批准 / 拒绝）、待核对（对账 / 交人工）、已转人工（只读）。
+  //   对账只对 ambiguous 生效且只调用工具只读 reconcile；handoff 永不自动执行。
+  //   入口在左侧资料架顶部，重启后落在「新对话」也可从账本找回无卡片 pending。
+  // ------------------------------------------------------------------
+
+  const recoveryState = {
+    items: [],
+    counts: { approval: 0, ambiguous: 0, handoff: 0, total: 0 },
+    loaded: false,
+    loading: false,
+    error: '',
+    busy: new Set(), // "act:operationId"：面板动作互斥（防双击 / 并发 IPC）
+    refreshing: false,
+    refreshQueued: false,
+    lastFocus: null
+  };
+  let recoveryRefreshTimer = 0;
+  const approvalResolving = new Set(); // operationId：会话内卡片正在对账 / 交人工
+
+  const RECOVERY_REASON_TEXT = {
+    'manual-handoff': '已由你转人工处理',
+    'approval-timeout': '审批超时未确认，已自动作废且未执行',
+    'approval-invalidated': '审批记录失效，已停止执行',
+    'resume-required': '已批准但进程在开始执行前中断，已停止自动化',
+    VERIFY_FAILED: '结果校验未通过，已停止自动化',
+    'approval-stale-binding': '审批绑定失效（参数变化或账本被改写），未执行',
+    'reconcile-retry-manual': '对账确认未提交且仍有重试额度，按规则不自动重放，已转人工',
+    CRASH_IN_FLIGHT: '进程在等待工具响应期间中断，结果未知',
+    timeout: '工具响应超时，结果未知'
+  };
+
+  function rvFmtTime(ms) {
+    const n = Number(ms) || 0;
+    if (!n) return '—';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '—';
+    const p = (x) => String(x).padStart(2, '0');
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function recoveryReasonText(item) {
+    const code = String((item && item.reason) || '');
+    if (RECOVERY_REASON_TEXT[code]) return RECOVERY_REASON_TEXT[code];
+    if (item && item.error && item.error.message) return item.error.message;
+    return code || '已转人工处理';
+  }
+
+  function recoveryBusyFor(opId) {
+    for (const k of recoveryState.busy) {
+      if (k.endsWith(`:${opId}`)) return true;
+    }
+    return false;
+  }
+
+  function isRecoveryModalOpen() {
+    return !!(els.recoveryModal && !els.recoveryModal.hidden);
+  }
+
+  function scheduleRecoveryRefresh() {
+    if (recoveryRefreshTimer) return;
+    recoveryRefreshTimer = setTimeout(() => {
+      recoveryRefreshTimer = 0;
+      recoveryRefresh();
+    }, 60);
+  }
+
+  function renderRecoveryEntry() {
+    const el = els.rvEntry;
+    if (!el) return;
+    const c = recoveryState.counts || {};
+    const total = Number(c.total) || 0;
+    const err = recoveryState.error || '';
+    if (err) {
+      el.hidden = false;
+      el.dataset.rvTone = 'error';
+      if (els.rvEntryCount) els.rvEntryCount.textContent = '!';
+      if (els.rvEntrySub) els.rvEntrySub.textContent = '编排层不可用 · 点击查看';
+      el.title = `编排层不可用：${err}`;
+      return;
+    }
+    el.title = '查看账本中待确认 / 待核对 / 已转人工的操作';
+    if (!total) {
+      el.hidden = true;
+      delete el.dataset.rvTone;
+      return;
+    }
+    const actionable = (Number(c.approval) || 0) + (Number(c.ambiguous) || 0) > 0;
+    el.hidden = false;
+    el.dataset.rvTone = actionable ? 'action' : 'info';
+    if (els.rvEntryCount) els.rvEntryCount.textContent = String(total);
+    const parts = [];
+    if (Number(c.approval) > 0) parts.push(`待确认 ${c.approval}`);
+    if (Number(c.ambiguous) > 0) parts.push(`待核对 ${c.ambiguous}`);
+    if (Number(c.handoff) > 0) parts.push(`人工处理 ${c.handoff}`);
+    if (els.rvEntrySub) els.rvEntrySub.textContent = parts.join(' · ') || '账本中有待处理操作';
+  }
+
+  async function recoveryRefresh() {
+    if (recoveryState.refreshing) {
+      recoveryState.refreshQueued = true;
+      return;
+    }
+    recoveryState.refreshing = true;
+    recoveryState.loading = true;
+    try {
+      const orch = api && api.orchestrator;
+      let res = null;
+      if (!orch || typeof orch.recoveryList !== 'function') {
+        res = { ok: false, error: { message: '编排层不可用' } };
+      } else {
+        try {
+          res = await orch.recoveryList();
+        } catch (err) {
+          res = { ok: false, error: { message: (err && err.message) || '编排层不可用' } };
+        }
+      }
+      if (res && res.ok === true && Array.isArray(res.items)) {
+        recoveryState.items = res.items;
+        if (res.counts && typeof res.counts === 'object') {
+          recoveryState.counts = res.counts;
+        } else {
+          const approval = res.items.filter((i) => i && i.kind === 'approval').length;
+          const ambiguous = res.items.filter((i) => i && i.kind === 'ambiguous').length;
+          const handoff = res.items.filter((i) => i && i.kind === 'handoff').length;
+          recoveryState.counts = { approval, ambiguous, handoff, total: res.items.length };
+        }
+        recoveryState.error = '';
+        recoveryState.loaded = true;
+      } else {
+        recoveryState.error = (res && res.error && res.error.message) || (res && res.code) || '编排层不可用';
+        recoveryState.items = [];
+        recoveryState.counts = { approval: 0, ambiguous: 0, handoff: 0, total: 0 };
+        recoveryState.loaded = true;
+      }
+    } catch (err) {
+      recoveryState.error = (err && err.message) || '编排层不可用';
+      recoveryState.items = [];
+      recoveryState.counts = { approval: 0, ambiguous: 0, handoff: 0, total: 0 };
+      recoveryState.loaded = true;
+    } finally {
+      recoveryState.refreshing = false;
+      recoveryState.loading = false;
+      renderRecoveryEntry();
+      if (isRecoveryModalOpen()) renderRecoveryPanel();
+      if (recoveryState.refreshQueued) {
+        recoveryState.refreshQueued = false;
+        setTimeout(() => {
+          recoveryRefresh();
+        }, 0);
+      }
+    }
+  }
+
+  function rvAddRows(box, rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    const dl = apNode('dl', 'rv-rows');
+    for (const r of rows.slice(0, 5)) {
+      if (!r || !r.label) continue;
+      const row = apNode('div', 'rv-row');
+      row.append(apNode('dt', '', r.label));
+      const dd = apNode('dd', r.path ? 'mono path' : '');
+      dd.textContent = String(r.value || '');
+      if (r.sub) dd.append(apNode('span', 'rv-sub', r.sub));
+      row.append(dd);
+      dl.append(row);
+    }
+    if (dl.childNodes.length) box.append(dl);
+  }
+
+  function buildRecoveryItemEl(item) {
+    const kind = item.kind || 'handoff';
+    const busy = recoveryBusyFor(item.operationId);
+    const box = apNode('article', `rv-item rv-kind-${kind}`);
+    box.dataset.rvItem = kind;
+    box.dataset.rvOp = item.operationId || '';
+    box.dataset.rvStatus = item.status || '';
+
+    const head = apNode('div', 'rv-item-head');
+    const kick = kind === 'approval' ? '待确认' : kind === 'ambiguous' ? '待核对' : '已转人工';
+    head.append(apNode('span', 'rv-kicker', kick));
+    const toolLabel = item.toolLabel || (item.preview && item.preview.toolLabel) || item.tool || '操作';
+    const riskText = item.risk === 'read' ? '只读操作' : '写入操作';
+    head.append(apNode('span', kind === 'handoff' ? 'rv-pill' : 'rv-pill is-warn', `${riskText} · ${toolLabel}`));
+    if (kind === 'approval' && Number(item.expiresAt) > 0) {
+      const timer = apNode('span', 'rv-timer');
+      timer.append(document.createTextNode('剩余 '));
+      const b = apNode('b', 'mono', apFmtCountdown(Number(item.expiresAt) - Date.now()));
+      b.dataset.apExpires = String(Number(item.expiresAt));
+      timer.append(b);
+      head.append(timer);
+    } else {
+      head.append(apNode('span', 'rv-time', rvFmtTime(item.updatedAt || item.createdAt)));
+    }
+    box.append(head);
+
+    box.append(apNode('div', 'rv-item-title', item.title || `${toolLabel}操作`));
+    rvAddRows(box, item.preview && item.preview.rows);
+
+    if (kind === 'approval') {
+      box.append(apNode('div', 'rv-item-desc', '等待你确认：批准后才会开始执行；超过有效期未确认会自动作废，不执行任何操作。'));
+    } else if (kind === 'ambiguous') {
+      box.append(apNode('div', 'rv-item-desc', (item.error && item.error.message) || '请求已发出，但没有收到结果'));
+      if (item.reconciliation && Number(item.reconciliation.at)) {
+        box.append(apNode('div', 'rv-item-meta', `上次对账：${rvFmtTime(item.reconciliation.at)} · 仍无法确认`));
+      }
+      box.append(apNode('div', 'rv-item-desc', '为避免重复操作，不会自动重发。点「对账」只读核对本机任务列表与磁盘；仍无法确认时可「交人工」处理。'));
+    } else {
+      box.append(apNode('div', 'rv-item-desc', `原因：${recoveryReasonText(item)}`));
+      if (item.error && item.error.code && item.error.message && item.error.message !== recoveryReasonText(item)) {
+        box.append(apNode('div', 'rv-item-meta', `${item.error.code} · ${item.error.message}`));
+      }
+      box.append(apNode('div', 'rv-item-desc', '已停止自动化，仅供只读查看；该操作永不自动执行。'));
+    }
+
+    if (kind === 'approval' || kind === 'ambiguous') {
+      const bar = apNode('div', 'rv-actions');
+      if (kind === 'approval') {
+        const approveLabel = (item.preview && item.preview.approveLabel) || '批准';
+        const okBtn = apNode('button', 'b-btn sm primary', busy ? '正在提交…' : approveLabel);
+        okBtn.type = 'button';
+        okBtn.dataset.rvAct = 'approve';
+        okBtn.dataset.rvOp = item.operationId || '';
+        okBtn.dataset.rvApr = item.approvalId || '';
+        const noBtn = apNode('button', 'b-btn sm', '拒绝');
+        noBtn.type = 'button';
+        noBtn.dataset.rvAct = 'reject';
+        noBtn.dataset.rvOp = item.operationId || '';
+        noBtn.dataset.rvApr = item.approvalId || '';
+        if (busy || !item.approvalId) {
+          okBtn.disabled = true;
+          noBtn.disabled = true;
+        }
+        bar.append(okBtn, noBtn, apNode('span', 'rv-hint', '批准只执行一次，拒绝后不会执行'));
+      } else {
+        const recBtn = apNode('button', 'b-btn sm primary', busy ? '对账中…' : '对账');
+        recBtn.type = 'button';
+        recBtn.dataset.rvAct = 'reconcile';
+        recBtn.dataset.rvOp = item.operationId || '';
+        const handBtn = apNode('button', 'b-btn sm', '交人工');
+        handBtn.type = 'button';
+        handBtn.dataset.rvAct = 'handoff';
+        handBtn.dataset.rvOp = item.operationId || '';
+        if (busy) {
+          recBtn.disabled = true;
+          handBtn.disabled = true;
+        }
+        bar.append(recBtn, handBtn, apNode('span', 'rv-hint', '对账不会重新执行'));
+      }
+      box.append(bar);
+    }
+
+    const foot = apNode('div', 'rv-foot');
+    foot.append(apNode('span', 'mono', item.operationId || ''));
+    if (item.tool) foot.append(apNode('span', '', item.tool));
+    if (Number(item.attempts) > 0) foot.append(apNode('span', '', `尝试 ${item.attempts} 次`));
+    if (kind !== 'approval') foot.append(apNode('span', '', `更新 ${rvFmtTime(item.updatedAt || item.createdAt)}`));
+    box.append(foot);
+    return box;
+  }
+
+  function renderRecoveryPanel() {
+    const body = els.recoveryBody;
+    if (!body) return;
+    body.textContent = '';
+    if (els.btnRecoveryRefresh) els.btnRecoveryRefresh.disabled = !!recoveryState.loading;
+    const footNote = els.recoveryFootNote;
+    if (recoveryState.error) {
+      const empty = apNode('div', 'rv-empty is-error');
+      empty.append(apNode('b', '', '无法读取编排账本'));
+      empty.append(apNode('p', '', recoveryState.error));
+      const retry = apNode('button', 'b-btn sm', '重试');
+      retry.type = 'button';
+      retry.dataset.rvAct = 'retry';
+      empty.append(retry);
+      body.append(empty);
+      if (footNote) footNote.textContent = '编排层不可用时不提供任何执行入口';
+      return;
+    }
+    if (!recoveryState.loaded && recoveryState.loading) {
+      body.append(apNode('div', 'rv-empty', '正在读取编排账本…'));
+      if (footNote) footNote.textContent = '';
+      return;
+    }
+    const items = recoveryState.items || [];
+    if (!items.length) {
+      const empty = apNode('div', 'rv-empty');
+      empty.append(apNode('b', '', '没有待处理操作'));
+      empty.append(apNode('p', '', '账本里没有待确认的审批、待核对的结果或已转人工的操作。'));
+      body.append(empty);
+      if (footNote) footNote.textContent = '账本是权威记录';
+      return;
+    }
+    const groups = [
+      { kind: 'approval', title: '待确认', sub: '写操作在你批准前不会执行；重启后仍可在这里批准或拒绝，无卡片也可见' },
+      { kind: 'ambiguous', title: '待核对', sub: '请求已发出但没有收到结果；只做只读对账，绝不自动重发' },
+      { kind: 'handoff', title: '已转人工', sub: '以下操作已停止自动化，只读查看，永不自动执行' }
+    ];
+    for (const g of groups) {
+      const list = items.filter((it) => it && it.kind === g.kind);
+      if (!list.length) continue;
+      const sec = apNode('section', `rv-sec rv-sec-${g.kind}`);
+      const head = apNode('div', 'rv-sec-head');
+      head.append(apNode('h4', '', g.title));
+      head.append(apNode('span', 'rv-sec-count', String(list.length)));
+      sec.append(head);
+      sec.append(apNode('p', 'rv-sec-sub', g.sub));
+      for (const it of list) sec.append(buildRecoveryItemEl(it));
+      body.append(sec);
+    }
+    if (footNote) footNote.textContent = `共 ${items.length} 项待处理 · 账本为权威记录`;
+  }
+
+  function openRecoveryModal() {
+    if (!els.recoveryModal) return;
+    if (!isRecoveryModalOpen()) {
+      recoveryState.lastFocus = document.activeElement;
+      if (els.diagModal && !els.diagModal.hidden) closeDiagnosisModal();
+      if (els.repoModal && !els.repoModal.hidden) closeRepoModal();
+    }
+    els.recoveryModal.hidden = false;
+    document.body.classList.add('has-modal-open');
+    renderRecoveryPanel();
+    recoveryRefresh();
+    const closeBtn = els.btnRecoveryCloseX || els.btnRecoveryClose;
+    if (closeBtn) {
+      try {
+        closeBtn.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
+  }
+
+  function closeRecoveryModal() {
+    if (!isRecoveryModalOpen()) return;
+    els.recoveryModal.hidden = true;
+    const otherOpen = (els.diagModal && !els.diagModal.hidden) || (els.repoModal && !els.repoModal.hidden);
+    if (!otherOpen) document.body.classList.remove('has-modal-open');
+    const restoreTo = recoveryState.lastFocus;
+    recoveryState.lastFocus = null;
+    if (restoreTo && restoreTo.isConnected && typeof restoreTo.focus === 'function') {
+      try {
+        restoreTo.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
+  }
+
+  async function recoveryRefreshSafe() {
+    try {
+      await recoveryRefresh();
+    } catch {
+      /* 刷新失败由面板错误态呈现 */
+    }
+  }
+
+  async function handleRecoveryAction(act, btn) {
+    if (act === 'retry') {
+      await recoveryRefreshSafe();
+      return;
+    }
+    const opId = String((btn && btn.dataset.rvOp) || '');
+    if (!opId || recoveryBusyFor(opId)) return;
+    const item = (recoveryState.items || []).find((it) => it && it.operationId === opId);
+    if (!item) return;
+    const orch = api && api.orchestrator;
+    if (!orch) {
+      toast('编排层不可用，未执行任何操作', true);
+      return;
+    }
+    const key = `${act}:${opId}`;
+    recoveryState.busy.add(key);
+    if (isRecoveryModalOpen()) renderRecoveryPanel();
+    try {
+      if (act === 'approve' || act === 'reject') {
+        if (item.kind !== 'approval' || !item.approvalId) return;
+        if (typeof orch.decideApproval !== 'function') {
+          toast('编排层不可用，无法提交审批', true);
+          return;
+        }
+        const decision = act === 'approve' ? 'approved' : 'rejected';
+        let resp = null;
+        try {
+          resp = await orch.decideApproval({ approvalId: item.approvalId, decision });
+        } catch (err) {
+          resp = { ok: false, code: 'DECIDE_FAILED', error: { code: 'DECIDE_FAILED', message: (err && err.message) || '审批提交失败' } };
+        }
+        if (resp && resp.ok === true && !resp.alreadySettled) {
+          if (resp.decision === 'rejected') {
+            toast('已拒绝 · 未执行任何操作');
+          } else if (resp.operationStatus === 'verified') {
+            toast(resp.result && resp.result.taskId ? `已批准并开始下载 · 任务 ${resp.result.taskId}` : '已批准并开始执行');
+          } else if (resp.operationStatus === 'failed') {
+            toast(`已批准，但执行失败：${(resp.error && resp.error.message) || '未通过核验'}`, true);
+          } else if (resp.operationStatus === 'ambiguous') {
+            toast('已批准，但结果待核对；请稍后在「待核对」里对账');
+          } else if (resp.operationStatus === 'handoff') {
+            toast(`已批准但已转人工处理：${(resp.error && resp.error.message) || '请人工确认'}`, true);
+          } else {
+            toast('已批准 · 状态已更新');
+          }
+        } else if (resp && resp.ok === true && resp.alreadySettled) {
+          toast(resp.expired || resp.approvalStatus === 'expired' ? '该审批已超时作废，未执行任何操作' : '该审批已结算，未重复执行');
+        } else {
+          toast((resp && resp.error && resp.error.message) || '审批未生效，请重试', true);
+        }
+      } else if (act === 'reconcile') {
+        if (item.kind !== 'ambiguous') return;
+        if (typeof orch.reconcileOperation !== 'function') {
+          toast('编排层不可用，无法对账', true);
+          return;
+        }
+        let resp = null;
+        try {
+          resp = await orch.reconcileOperation(opId);
+        } catch (err) {
+          resp = { ok: false, error: { message: (err && err.message) || '对账失败' } };
+        }
+        if (resp && resp.ok === true) {
+          if (resp.alreadySettled) toast('该操作已转人工，保持只读');
+          else if (resp.operationStatus === 'verified') toast('对账完成：已确认结果存在，操作已完成');
+          else if (resp.operationStatus === 'failed') toast('对账完成：确认未提交且尝试次数已用尽，已标记失败', true);
+          else if (resp.operationStatus === 'handoff') toast('对账：确认未提交但仍有重试额度，已转人工处理');
+          else toast('对账完成：仍无法确认结果，保持「待核对」，可继续对账或交人工');
+        } else {
+          toast((resp && resp.error && resp.error.message) || '对账失败，请重试', true);
+        }
+      } else if (act === 'handoff') {
+        if (item.kind !== 'ambiguous') return;
+        if (typeof orch.handoffOperation !== 'function') {
+          toast('编排层不可用，无法交人工', true);
+          return;
+        }
+        let resp = null;
+        try {
+          resp = await orch.handoffOperation(opId);
+        } catch (err) {
+          resp = { ok: false, error: { message: (err && err.message) || '转人工失败' } };
+        }
+        if (resp && resp.ok === true) toast(resp.alreadySettled ? '该操作已在人工处理列表' : '已转人工处理 · 该操作不会自动执行');
+        else toast((resp && resp.error && resp.error.message) || '转人工失败，请重试', true);
+      }
+    } finally {
+      recoveryState.busy.delete(key);
+      try {
+        await reconcileApprovalCard(opId);
+      } catch {
+        /* 会话卡片回填失败不影响面板刷新 */
+      }
+      await recoveryRefreshSafe();
+    }
+  }
+
+  function setCardResolveBusy(opId, busy) {
+    const btns = document.querySelectorAll('[data-ap-resolve]');
+    for (const b of btns) {
+      if ((b.dataset.op || '') === opId) b.disabled = !!busy;
+    }
+  }
+
+  async function handleApprovalResolveAction(resolve, btn) {
+    if (resolve !== 'reconcile' && resolve !== 'handoff') return;
+    const opId = String((btn && btn.dataset.op) || '');
+    if (!opId || approvalResolving.has(opId)) return;
+    const orch = api && api.orchestrator;
+    if (!orch) {
+      toast('编排层不可用，未执行任何操作', true);
+      return;
+    }
+    approvalResolving.add(opId);
+    setCardResolveBusy(opId, true);
+    try {
+      let resp = null;
+      try {
+        resp = resolve === 'reconcile' ? await orch.reconcileOperation(opId) : await orch.handoffOperation(opId);
+      } catch (err) {
+        resp = { ok: false, error: { message: (err && err.message) || '操作失败' } };
+      }
+      if (resp && resp.ok === true) {
+        if (resolve === 'reconcile') {
+          if (resp.alreadySettled) toast('该操作已转人工，保持只读');
+          else if (resp.operationStatus === 'verified') toast('对账完成：已确认结果存在，操作已完成');
+          else if (resp.operationStatus === 'failed') toast('对账完成：确认未提交且尝试次数已用尽，已标记失败', true);
+          else if (resp.operationStatus === 'handoff') toast('对账：确认未提交但仍有重试额度，已转人工处理');
+          else toast('对账完成：仍无法确认结果，保持「待核对」');
+        } else {
+          toast(resp.alreadySettled ? '该操作已在人工处理列表' : '已转人工处理 · 该操作不会自动执行');
+        }
+      } else {
+        toast((resp && resp.error && resp.error.message) || '操作失败，请重试', true);
+      }
+    } finally {
+      approvalResolving.delete(opId);
+      try {
+        await reconcileApprovalCard(opId);
+      } catch {
+        /* 忽略 */
+      }
+      setCardResolveBusy(opId, false);
+      await recoveryRefreshSafe();
+    }
+  }
+
+  function initRecovery() {
+    if (els.rvEntry) els.rvEntry.addEventListener('click', openRecoveryModal);
+    if (els.btnRecoveryClose) els.btnRecoveryClose.addEventListener('click', closeRecoveryModal);
+    if (els.btnRecoveryCloseX) els.btnRecoveryCloseX.addEventListener('click', closeRecoveryModal);
+    if (els.recoveryModalScrim) els.recoveryModalScrim.addEventListener('click', closeRecoveryModal);
+    if (els.btnRecoveryRefresh) {
+      els.btnRecoveryRefresh.addEventListener('click', () => {
+        recoveryRefreshSafe();
+      });
+    }
+    renderRecoveryEntry();
+    recoveryRefreshSafe();
   }
 
   function approvalViewOf(data) {
@@ -10570,11 +11104,13 @@
           cls: 'is-warn',
           mark: '?',
           b: '请求已发出，但没有收到结果',
-          subs: [{ text: '可能是响应超时或进程中断。为避免重复下载，不会自动重试；后续将在「恢复」入口提供对账（P1）。' }]
+          subs: [{ text: '可能是响应超时或进程中断。为避免重复下载，不会自动重试；请点「对账」核对本机任务列表与磁盘，仍无法确认时可「交人工」处理。' }]
         },
         rows: [repoRow, fileRow].filter(Boolean),
         note: '',
-        footLeft: '状态保留在编排账本，等待对账'
+        actions: 'resolve',
+        hint: '只读对账 · 不会重新执行',
+        footLeft: '状态保留在编排账本，等待对账或交人工'
       };
     }
     // handoff / resume-required / 其他未知终态
@@ -10671,6 +11207,26 @@
     }
 
     if (view.note) box.append(apNode('div', 'ap-note', view.note));
+
+    if (view.actions === 'resolve') {
+      // P1-A：ambiguous 卡片提供「对账 / 交人工」；handoff 卡片没有此分支（只读）
+      const bar = apNode('div', 'ap-actions');
+      const recBtn = apNode('button', 'ap-btn ap-primary', '对账');
+      recBtn.type = 'button';
+      recBtn.dataset.apResolve = 'reconcile';
+      recBtn.dataset.op = data.operationId || '';
+      const handBtn = apNode('button', 'ap-btn ap-ghost', '交人工');
+      handBtn.type = 'button';
+      handBtn.dataset.apResolve = 'handoff';
+      handBtn.dataset.op = data.operationId || '';
+      if (approvalResolving.has(data.operationId || '')) {
+        recBtn.disabled = true;
+        handBtn.disabled = true;
+      }
+      bar.append(recBtn, handBtn);
+      if (view.hint) bar.append(apNode('span', 'ap-hint', view.hint));
+      box.append(bar);
+    }
 
     if (view.actions === 'approve' || view.actions === 'busy') {
       const bar = apNode('div', 'ap-actions');
@@ -11906,6 +12462,11 @@
         closeRepoModal();
         return;
       }
+      if (els.recoveryModal && !els.recoveryModal.hidden) {
+        e.preventDefault();
+        closeRecoveryModal();
+        return;
+      }
       if (els.diagModal && !els.diagModal.hidden) {
         e.preventDefault();
         closeDiagnosisModal();
@@ -12251,6 +12812,20 @@
       if (apBtn && !apBtn.disabled) {
         e.stopPropagation();
         await handleApprovalAction(apBtn.dataset.apAct, apBtn);
+        return;
+      }
+      // v4.7.0 P1-A：会话内 ambiguous 审批卡「对账 / 交人工」按钮
+      const apResolveBtn = e.target.closest('[data-ap-resolve]');
+      if (apResolveBtn && !apResolveBtn.disabled) {
+        e.stopPropagation();
+        await handleApprovalResolveAction(apResolveBtn.dataset.apResolve, apResolveBtn);
+        return;
+      }
+      // v4.7.0 P1-A：待处理操作面板按钮（批准 / 拒绝 / 对账 / 交人工 / 重试）
+      const rvBtn = e.target.closest('[data-rv-act]');
+      if (rvBtn && !rvBtn.disabled) {
+        e.stopPropagation();
+        await handleRecoveryAction(rvBtn.dataset.rvAct, rvBtn);
         return;
       }
       const diagBtn = e.target.closest('[data-diag-act]');
@@ -14333,6 +14908,7 @@
     renderAttachments();
     initDownloadDock();
     initApprovalEvents();
+    initRecovery();
 
     let snapshot = null;
     try {

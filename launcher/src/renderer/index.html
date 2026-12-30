@@ -121,6 +121,17 @@
           </div>
 
           <div class="b-libscroll">
+            <!-- v4.7.0 P1-A：账本待处理操作入口（常驻侧栏，所有页面可见；无未决项时隐藏） -->
+            <button class="rv-entry" id="rvEntry" type="button" hidden aria-haspopup="dialog" aria-controls="recoveryModal" title="查看账本中待确认 / 待核对 / 已转人工的操作">
+              <span class="rv-entry-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5M12 16.5v.01" /><path d="M10.3 3.9 2.6 17.3A1.8 1.8 0 0 0 4.2 20h15.6a1.8 1.8 0 0 0 1.6-2.7L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+              </span>
+              <span class="rv-entry-body">
+                <span class="rv-entry-title"><b>待处理操作</b><span class="rv-entry-count" id="rvEntryCount">0</span></span>
+                <span class="rv-entry-sub" id="rvEntrySub"></span>
+              </span>
+              <span class="rv-entry-go">查看</span>
+            </button>
             <div id="sideChat">
               <div class="b-libhead">
                 <span>最近会话</span>
@@ -1258,6 +1269,30 @@
           <div class="modal-foot-btns ml-auto">
             <button class="btn btn-mini" id="btnDiagCopy" type="button" hidden>复制报告</button>
             <button class="btn btn-mini is-primary" id="btnDiagClose" type="button">知道了</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
+    <!-- v4.7.0 P1-A：待处理操作恢复面板（账本权威找回：待确认 / 待核对 / 已转人工） -->
+    <div class="modal-root" id="recoveryModal" hidden>
+      <div class="modal-scrim" id="recoveryModalScrim"></div>
+      <div class="modal modal-lg rv-modal" role="dialog" aria-modal="true" aria-labelledby="recoveryModalTitle">
+        <header class="modal-head">
+          <h3 class="modal-title" id="recoveryModalTitle">待处理操作</h3>
+          <button class="icon-btn" id="btnRecoveryCloseX" type="button" aria-label="关闭" title="关闭">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
+          </button>
+        </header>
+        <div class="modal-body rv-modal-body">
+          <div class="rv-note">账本是权威记录：重启不会自动重发或重试未完成的操作。待确认的审批在你批准前不会执行；待核对的操作只读对账、不会自动重放；已转人工的操作保持只读。</div>
+          <div id="recoveryBody" class="rv-body"></div>
+        </div>
+        <footer class="modal-foot modal-foot-between">
+          <span class="rv-foot-note" id="recoveryFootNote"></span>
+          <div class="modal-foot-btns">
+            <button class="b-btn sm" id="btnRecoveryRefresh" type="button">刷新</button>
+            <button class="b-btn sm" id="btnRecoveryClose" type="button">关闭</button>
           </div>
         </footer>
       </div>

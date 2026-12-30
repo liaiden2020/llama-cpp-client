@@ -87,6 +87,9 @@ contextBridge.exposeInMainWorld('launcher', {
     planWrite: (payload) => ipcRenderer.invoke('orchestrator:planWrite', payload || {}),
     decideApproval: (payload) => ipcRenderer.invoke('orchestrator:decideApproval', payload || {}),
     operationState: (operationId) => ipcRenderer.invoke('orchestrator:operationState', { operationId }),
+    recoveryList: () => ipcRenderer.invoke('orchestrator:recoveryList'),
+    reconcileOperation: (operationId) => ipcRenderer.invoke('orchestrator:reconcileOperation', { operationId }),
+    handoffOperation: (operationId) => ipcRenderer.invoke('orchestrator:handoffOperation', { operationId }),
     onEvent: (cb) => {
       const listener = (_e, evt) => cb(evt || {});
       ipcRenderer.on('orchestrator:event', listener);

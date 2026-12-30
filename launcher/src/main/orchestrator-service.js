@@ -44,9 +44,19 @@ const WRITE_TOOL_NAMES = Object.freeze(['hf-download']);
 const HF_REPO_ID_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HF_SORTS = Object.freeze(['downloads', 'likes', 'lastModified']);
 const DEFAULT_APPROVAL_TTL_MS = 10 * 60 * 1000;
+// 审批超时定时器遇到瞬时持久化异常（如文件被占用）时的退避重试：最多 3 次，间隔 250 / 500 / 750ms。
+const APPROVAL_EXPIRY_MAX_RETRIES = 3;
+const APPROVAL_EXPIRY_RETRY_MS = 250;
 const MAX_DOWNLOAD_FILES = 16;
 const MAX_FILE_PATH_LEN = 512;
 const SAFE_REPO_FILE_RE = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+const RECOVERY_KIND_ORDER = Object.freeze({ approval: 0, ambiguous: 1, handoff: 2 });
+const TOOL_FALLBACK_LABELS = Object.freeze({
+  'model-doctor': '模型体检',
+  'hf-search': '模型检索',
+  'prompt-studio': '提示词工坊',
+  'hf-download': '模型下载'
+});
 
 function clone(value) {
   if (value === undefined) return undefined;
@@ -563,16 +573,43 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     for (const id of Array.from(approvalTimers.keys())) clearApprovalTimer(id);
   }
 
+  /**
+   * 到期定时器触发的重试：瞬时持久化异常不能让「超时失效」被静默吞掉。
+   * sweepApprovals 只改账本状态（含僵尸 awaiting-approval → handoff），绝不执行工具；
+   * 若 sweep 仍抛错则退避再试，超过上限交由下一次 sweep / 启动 recover / 恢复面板刷新兜底。
+   */
+  function scheduleApprovalExpiryRetry(approvalId, attempt) {
+    if (attempt > APPROVAL_EXPIRY_MAX_RETRIES) return;
+    const rh = setTimeout(() => {
+      approvalTimers.delete(approvalId);
+      let swept = true;
+      try {
+        sweepApprovals({ atStartup: false });
+      } catch {
+        swept = false;
+      }
+      // sweep 内部对单条操作吞掉的 expire-failed 不会抛出：以账本是否仍停在 awaiting-approval 为准决定是否继续退避
+      const found = findApprovalRecord(approvalId);
+      const unresolved = !!(found && found.rec.status === OP_STATUS.AWAITING_APPROVAL);
+      if (!swept || unresolved) scheduleApprovalExpiryRetry(approvalId, attempt + 1);
+    }, APPROVAL_EXPIRY_RETRY_MS * attempt);
+    if (rh && typeof rh.unref === 'function') rh.unref();
+    approvalTimers.set(approvalId, rh);
+  }
+
   function armApprovalTimer(approvalId, expiresAt) {
     clearApprovalTimer(approvalId);
     const delay = Math.max(0, Number(expiresAt) - clock());
     const h = setTimeout(() => {
       approvalTimers.delete(approvalId);
+      let needRetry = false;
       try {
-        expireApprovalInternal(approvalId, 'approval-timeout');
+        const out = expireApprovalInternal(approvalId, 'approval-timeout');
+        needRetry = !!(out && out.ok === false && out.reason === 'expire-failed');
       } catch {
-        /* 下次 sweep / 下一次对账补偿 */
+        needRetry = true;
       }
+      if (needRetry) scheduleApprovalExpiryRetry(approvalId, 1);
     }, Math.min(delay + 15, 2147483647));
     if (h && typeof h.unref === 'function') h.unref();
     approvalTimers.set(approvalId, h);
@@ -1003,6 +1040,223 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     return out;
   }
 
+  // ---------- v4.7.0 P1-A：恢复入口（账本权威找回 / 手动对账 / 交人工） ----------
+
+  function boundApprovalOf(rec) {
+    const all = Array.isArray(rec && rec.approvals) ? rec.approvals : [];
+    const bound = all.filter((a) => a.round === rec.round && a.argsDigest === rec.argsDigest);
+    return bound.length ? bound[bound.length - 1] : all.length ? all[all.length - 1] : null;
+  }
+
+  /** 白名单预览（来自工具 describe，绝不透传 args / 原始结果）；生成失败降级为标题 + 工具名。 */
+  function buildSafePreview(rec) {
+    const def = defsByName.get(rec.tool);
+    const fallbackLabel = TOOL_FALLBACK_LABELS[rec.tool] || rec.tool;
+    const fallback = { title: (def && def.description) || `${fallbackLabel}操作`, toolLabel: fallbackLabel, rows: [], note: '', hint: '', approveLabel: '', danger: false };
+    if (!def || typeof def.describe !== 'function') return fallback;
+    try {
+      const pv = def.describe(clone(rec.args || {}));
+      if (!pv || typeof pv !== 'object') return fallback;
+      const rows = Array.isArray(pv.rows)
+        ? pv.rows
+            .filter((r) => r && typeof r === 'object')
+            .map((r) => {
+              const row = { label: String(r.label || ''), value: String(r.value == null ? '' : r.value) };
+              if (r.mono) row.mono = true;
+              if (r.path) row.path = true;
+              if (r.sub) row.sub = String(r.sub);
+              return row;
+            })
+            .filter((r) => r.label)
+        : [];
+      return {
+        title: String(pv.title || fallback.title),
+        toolLabel: String(pv.toolLabel || fallback.toolLabel),
+        rows,
+        note: String(pv.note || ''),
+        hint: String(pv.hint || ''),
+        approveLabel: String(pv.approveLabel || ''),
+        danger: !!pv.danger
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  /** 单条待处理操作投影：只含状态 / 编号 / 摘要 / 白名单预览，不含完整 args 与原始结果。 */
+  function buildRecoveryItem(rec, kind) {
+    const ttl = ttlOfRecord(rec);
+    const approval = boundApprovalOf(rec);
+    const preview = buildSafePreview(rec);
+    const toolLabel = (preview && preview.toolLabel) || TOOL_FALLBACK_LABELS[rec.tool] || rec.tool;
+    const item = {
+      kind,
+      operationId: rec.operationId,
+      tool: rec.tool,
+      toolLabel,
+      title: (preview && preview.title) || toolLabel,
+      risk: rec.risk || 'write',
+      status: rec.status,
+      approvalId: approval ? approval.approvalId : null,
+      approvalStatus: approval ? approval.status : null,
+      expiresAt: approval && approval.status === 'pending' ? Number(approval.requestedAt) + ttl : null,
+      ttlMs: ttl,
+      createdAt: rec.createdAt || 0,
+      updatedAt: rec.updatedAt || 0,
+      decidedAt: approval && approval.decidedAt ? approval.decidedAt : 0,
+      attempts: (rec.attempts || []).length,
+      reason: null,
+      error: null,
+      reconciliation: null,
+      resultSummary: null,
+      preview
+    };
+    if (rec.result && typeof rec.result === 'object' && rec.result.taskId) {
+      item.resultSummary = {
+        taskId: rec.result.taskId,
+        repoId: rec.result.repoId || '',
+        status: rec.result.status || '',
+        fileCount: Array.isArray(rec.result.files) ? rec.result.files.length : 0
+      };
+    }
+    if (rec.lastError) item.error = { code: rec.lastError.code || 'ERROR', message: rec.lastError.message || '' };
+    if (kind === 'handoff') {
+      const le = rec.lastError || {};
+      item.reason = le.code === 'HANDOFF' ? le.message || 'handoff' : le.code || 'handoff';
+    }
+    if (rec.reconciliation && typeof rec.reconciliation === 'object') {
+      item.reconciliation = { status: rec.reconciliation.status || 'unknown', at: rec.reconciliation.at || 0 };
+    }
+    return item;
+  }
+
+  /**
+   * 账本权威的待处理列表：待确认（有未过期 pending 审批）/ 待核对（ambiguous）/ 已转人工（handoff）。
+   * 调用前先 sweep 自愈（过期 / 僵尸 / 已批准未执行），sweep 只改账本状态，不调用任何工具。
+   */
+  function listRecoveryItems() {
+    try {
+      sweepApprovals({ atStartup: false });
+    } catch {
+      /* 列表仍按当前账本尽力投影 */
+    }
+    const items = [];
+    for (const rec of orch.listOperations()) {
+      if (rec.status === OP_STATUS.AWAITING_APPROVAL) {
+        const approval = boundApprovalOf(rec);
+        if (!approval || approval.status !== 'pending') continue;
+        const expiresAt = Number(approval.requestedAt) + ttlOfRecord(rec);
+        if (clock() >= expiresAt) continue; // 已到点（sweep 理论已处理），不提供批准入口
+        items.push(buildRecoveryItem(rec, 'approval'));
+      } else if (rec.status === OP_STATUS.AMBIGUOUS) {
+        items.push(buildRecoveryItem(rec, 'ambiguous'));
+      } else if (rec.status === OP_STATUS.HANDOFF) {
+        items.push(buildRecoveryItem(rec, 'handoff'));
+      }
+    }
+    items.sort((a, b) => RECOVERY_KIND_ORDER[a.kind] - RECOVERY_KIND_ORDER[b.kind] || (b.updatedAt || 0) - (a.updatedAt || 0));
+    const counts = { approval: 0, ambiguous: 0, handoff: 0, total: items.length };
+    for (const it of items) counts[it.kind] += 1;
+    return { ok: true, items, counts };
+  }
+
+  function recoveryFailure(code, message, extra = {}) {
+    return { ok: false, code, error: { code, message }, ...extra };
+  }
+
+  /**
+   * 手动对账（仅 ambiguous）：调用 orch.resume(id) → ambiguous 只进入 _reconcileAndAdvance（工具只读 reconcile），
+   * 绝不触发 execute / invoke。其他状态一律拒绝（planned 走 resume 会执行，绝不能从 UI 入口触发）。
+   */
+  async function reconcileOperation(operationId) {
+    const id = typeof operationId === 'string' ? operationId.trim() : '';
+    if (!id) return recoveryFailure('OPERATION_NOT_FOUND', '缺少操作编号', { operationId: '', operationStatus: 'unknown' });
+    const rec = orch.getOperation(id);
+    if (!rec) {
+      return recoveryFailure('OPERATION_NOT_FOUND', '找不到该操作', { operationId: id, operationStatus: 'unknown', state: getOperationState(id) });
+    }
+    if (rec.status === OP_STATUS.HANDOFF) {
+      return { ok: true, alreadySettled: true, operationId: id, operationStatus: OP_STATUS.HANDOFF, reconciliationStatus: null, state: getOperationState(id) };
+    }
+    if (rec.status !== OP_STATUS.AMBIGUOUS) {
+      return recoveryFailure('NOT_RECONCILABLE', `操作当前状态为 ${rec.status}，只有结果待核对（ambiguous）的操作可以手动对账`, {
+        operationId: id,
+        operationStatus: rec.status,
+        state: getOperationState(id)
+      });
+    }
+    let resumed;
+    try {
+      resumed = await orch.resume(id);
+    } catch (err) {
+      const code = (err && err.code) || 'RECONCILE_FAILED';
+      return recoveryFailure(code, (err && err.message) || '对账失败', { operationId: id, operationStatus: rec.status, state: getOperationState(id) });
+    }
+    let status = (resumed && resumed.status) || (orch.getOperation(id) || {}).status || OP_STATUS.AMBIGUOUS;
+    const reconciliationStatus = (resumed && resumed.reconciliation && resumed.reconciliation.status) || null;
+    let escalated = false;
+    // 对账确认未提交且仍有重试额度时编排层会转 planned；P1-A 不允许自动重放，立即转人工，避免留下可执行僵尸。
+    if (status === OP_STATUS.PLANNED) {
+      try {
+        const esc = orch.escalate(id, 'reconcile-retry-manual');
+        if (esc && esc.ok) {
+          status = esc.status;
+          escalated = true;
+        }
+      } catch {
+        const after = orch.getOperation(id);
+        if (after) status = after.status;
+      }
+    }
+    const out = {
+      ok: true,
+      operationId: id,
+      operationStatus: status,
+      reconciliationStatus,
+      retryable: !!(resumed && resumed.retryable),
+      state: getOperationState(id)
+    };
+    if (escalated) out.escalatedToHandoff = true;
+    return out;
+  }
+
+  /** 交人工（仅 ambiguous）：escalate → handoff；handoff 幂等；其他状态拒绝，不改账本、不执行。 */
+  function handoffOperation(operationId, reason = 'manual-handoff') {
+    const id = typeof operationId === 'string' ? operationId.trim() : '';
+    if (!id) return recoveryFailure('OPERATION_NOT_FOUND', '缺少操作编号', { operationId: '', operationStatus: 'unknown' });
+    const rec = orch.getOperation(id);
+    if (!rec) {
+      return recoveryFailure('OPERATION_NOT_FOUND', '找不到该操作', { operationId: id, operationStatus: 'unknown', state: getOperationState(id) });
+    }
+    if (rec.status === OP_STATUS.HANDOFF) {
+      return { ok: true, alreadySettled: true, operationId: id, operationStatus: OP_STATUS.HANDOFF, state: getOperationState(id) };
+    }
+    if (rec.status !== OP_STATUS.AMBIGUOUS) {
+      return recoveryFailure('NOT_HANDOFFABLE', `操作当前状态为 ${rec.status}，只有结果待核对（ambiguous）的操作可以交人工处理`, {
+        operationId: id,
+        operationStatus: rec.status,
+        state: getOperationState(id)
+      });
+    }
+    try {
+      const esc = orch.escalate(id, typeof reason === 'string' && reason.trim() ? reason.trim() : 'manual-handoff');
+      if (!esc || !esc.ok) {
+        const after = orch.getOperation(id);
+        if (after && after.status === OP_STATUS.HANDOFF) {
+          return { ok: true, alreadySettled: true, operationId: id, operationStatus: OP_STATUS.HANDOFF, state: getOperationState(id) };
+        }
+        return recoveryFailure('NOT_HANDOFFABLE', `操作无法转人工（${(esc && esc.reason) || 'already-terminal'}）`, {
+          operationId: id,
+          operationStatus: (after && after.status) || rec.status,
+          state: getOperationState(id)
+        });
+      }
+    } catch (err) {
+      return recoveryFailure('HANDOFF_FAILED', (err && err.message) || '转人工失败', { operationId: id, operationStatus: rec.status, state: getOperationState(id) });
+    }
+    return { ok: true, operationId: id, operationStatus: OP_STATUS.HANDOFF, state: getOperationState(id) };
+  }
+
   /** 进程启动恢复：在途 dispatched → ambiguous（不重发）；再 sweep 审批（过期/僵尸/已批准未执行）与重新武装定时器。 */
   function recover() {
     const res = orch.recover();
@@ -1048,6 +1302,9 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     planWriteTool,
     decideApproval,
     getOperationState,
+    listRecoveryItems,
+    reconcileOperation,
+    handoffOperation,
     sweepApprovals,
     recover,
     getStatus,
