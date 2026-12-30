@@ -1840,10 +1840,16 @@
     return card;
   }
 
+  let skillModalLastFocus = null;
+
   function openSkillModal() {
     if (!els.skillModal) return;
     closeAgentMenu();
     closeModelMenu();
+    if (els.skillModal.hidden) {
+      const prevFocus = document.activeElement;
+      skillModalLastFocus = prevFocus && prevFocus !== document.body ? prevFocus : null;
+    }
     skillModalOpen = true;
     pendingRemoveSkillId = '';
     if (els.skillImportMsg) els.skillImportMsg.textContent = '';
@@ -1858,6 +1864,15 @@
     skillModalOpen = false;
     els.skillModal.hidden = true;
     pendingRemoveSkillId = '';
+    const back = skillModalLastFocus;
+    skillModalLastFocus = null;
+    if (back && document.contains(back) && !back.closest('[hidden]') && typeof back.focus === 'function') {
+      try {
+        back.focus();
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function openSkillPreview(id) {
@@ -4654,6 +4669,61 @@
     );
   }
 
+  // 键盘可达性：模态弹窗 / 全局搜索面板打开时，Tab 只在浮层内循环（焦点陷阱）。
+  const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',');
+
+  /** 当前最上层需要圈定焦点的浮层：先全局搜索面板，再任意可见的 .modal-root 对话框主体 */
+  function activeFocusTrapContainer() {
+    const palette = els.searchPalette;
+    if (palette && !palette.hidden) return palette;
+    const root = document.querySelector('.modal-root:not([hidden])');
+    if (!root) return null;
+    return root.querySelector('[role="dialog"]') || root.querySelector('.modal') || root;
+  }
+
+  function trapFocusInOverlay(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const box = activeFocusTrapContainer();
+    if (!box) return;
+    const items = Array.from(box.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+      if (el.hidden || el.closest('[hidden]')) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      const rect = el.getBoundingClientRect();
+      return rect.width > 1 && rect.height > 1;
+    });
+    if (!items.length) {
+      e.preventDefault();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (!box.contains(active)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+      return;
+    }
+    if (e.shiftKey && active === first) {
+      e.preventDefault();
+      last.focus();
+      return;
+    }
+    if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  let searchPaletteLastFocus = null;
+
   function openSearchPalette() {
     if (!els.searchPalette) return;
     if (document.querySelector('.modal-root:not([hidden]), #runParamsDrawer:not([hidden])')) return;
@@ -4661,6 +4731,8 @@
     closeAgentMenu();
     closeDraftOptPopover();
     closeInputCtxMenu();
+    const prevFocus = document.activeElement;
+    searchPaletteLastFocus = prevFocus && prevFocus !== document.body ? prevFocus : null;
     els.searchPalette.hidden = false;
     if (els.searchScrim) els.searchScrim.hidden = false;
     if (els.searchPaletteInput) {
@@ -4671,9 +4743,18 @@
   }
 
   function closeSearchPalette() {
-    if (!els.searchPalette) return;
+    if (!els.searchPalette || els.searchPalette.hidden) return;
     els.searchPalette.hidden = true;
     if (els.searchScrim) els.searchScrim.hidden = true;
+    const back = searchPaletteLastFocus;
+    searchPaletteLastFocus = null;
+    if (back && document.contains(back) && !back.closest('[hidden]') && typeof back.focus === 'function') {
+      try {
+        back.focus();
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function renderSearchPalette(rawQuery) {
@@ -13414,6 +13495,11 @@
         if (e.key === 'Escape') e.stopPropagation();
         return;
       }
+      // 焦点陷阱：模态弹窗 / 全局搜索面板打开时，Tab 只在浮层内循环，不穿透到背后页面
+      if (e.key === 'Tab') {
+        trapFocusInOverlay(e);
+        if (e.defaultPrevented) return;
+      }
       // 全局快捷键：Ctrl+B 收起侧边栏 / Ctrl+N 新对话 / Ctrl+, 设置 / Ctrl+K 搜索会话
       // 弹窗、抽屉、右键菜单等浮层打开时，快捷键让位于浮层自身，不在背后切页或新建会话。
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
@@ -14643,10 +14729,16 @@
     setRpStatus(kind === 'deep' ? '已填入「深度思考」预设，确认后点下方保存生效' : '已填入「极速秒回」预设，确认后点下方保存生效', false);
   }
 
+  let runParamsLastFocus = null;
+
   function openRunParams(opts = {}) {
     if (!els.runParamsDrawer || !info) return;
     runParamsContextModelId = (opts && opts.modelId) || '';
     if (document.body.dataset.drawer === 'open' && typeof closeSettings === 'function') closeSettings();
+    const prevFocus = document.activeElement;
+    if (prevFocus && prevFocus !== document.body && !els.runParamsDrawer.contains(prevFocus)) {
+      runParamsLastFocus = prevFocus;
+    }
     const mi = getRpModelInfo();
     if (els.rpModelHint) {
       const rawName = String(mi.name || '').trim();
@@ -14694,6 +14786,21 @@
     }
     runParamsDraft = null;
     runParamsContextModelId = '';
+    // 关闭后把焦点还给触发元素；触发元素不可用（被隐藏/禁用）时退回「运行参数」按钮
+    const active = document.activeElement;
+    const needRestore = !active || active === document.body || active === els.runParamsScrim || els.runParamsDrawer.contains(active);
+    const back = runParamsLastFocus;
+    runParamsLastFocus = null;
+    if (!needRestore) return;
+    const fallback = els.btnRunParams && !els.btnRunParams.hidden && !els.btnRunParams.closest('[hidden]') ? els.btnRunParams : null;
+    const target = back && document.contains(back) && !back.closest('[hidden]') && !back.disabled ? back : fallback;
+    if (target && typeof target.focus === 'function') {
+      try {
+        target.focus();
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   async function saveRunParams() {

@@ -295,8 +295,8 @@ async function switchView(h, view) {
   try {
     await h.launchSession('ui-audit');
     await h.cdp.eval(PAGE_HELPERS.replace('PROPS_PLACEHOLDER', JSON.stringify(SNAP_PROPS)));
-    const views = ['chat', 'agents', 'models', 'settings:service', 'settings:inference', 'settings:network', 'settings:media', 'settings:engine', 'settings:about'];
-    const shotViews = ['chat', 'agents', 'models', 'settings:service', 'settings:network', 'settings:about'];
+    const views = ['chat', 'agents', 'models', 'settings:service', 'settings:inference', 'settings:general', 'settings:network', 'settings:media', 'settings:logs', 'settings:engine', 'settings:about'];
+    const shotViews = views.slice();
     for (const v of views) {
       await switchView(h, v);
       const label = v.replace(':', '-');

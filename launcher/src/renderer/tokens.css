@@ -43,6 +43,8 @@
   /* ---------- Interaction states（状态层，克制润色 2026-12-31） ---------- */
   --pd-hover-bg: #e6efeb;              /* 中性控件悬停底：对纸面 ΔRGB≈29，对弱底≈21 */
   --pd-press-bg: #d5e3de;              /* 按压底：比悬停再深一档（对纸面 ΔRGB≈54） */
+  --pd-switch-off: #7b938b;            /* 开关关闭态轨道：对纸面 3.1:1（WCAG 1.4.11 控件边界） */
+  --pd-switch-off-hover: #68837a;      /* 开关关闭态悬停轨道 */
   --pd-focus-ring: #176b5f;            /* 焦点环颜色：与相邻底色对比 ≥5:1 */
   --pd-state-dur: 150ms;
   --pd-state-ease: ease;

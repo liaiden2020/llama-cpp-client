@@ -2996,3 +2996,56 @@ body.shell-b[data-sidebar="collapsed"] .b-sidebar-resizer { display: none; }
 .shell-b .agent-list-item.is-active .ali-tag, .shell-b .agent-list-item:hover .ali-tag { color: inherit !important; }
 .shell-b .eng-backup-empty { color: var(--dim); }
 .shell-b .b-crow .ctx-meter.is-empty .ctx-meter-text { color: var(--dim); }
+
+/* ==================================================================== */
+/* 第二轮修订 · 设置页视觉收尾 + 键盘可达性 · 2026-12-31
+   依据：launcher/docs/v4.7.0-UI配色与交互状态优化-第二轮-设置页与键盘可达性.md
+   只改设置页字段行排版、引擎/媒体/日志/开关局部样式；
+   所有覆盖放在最后，回退只需删除本节。 */
+/* ==================================================================== */
+
+/* ---------- 12. 设置页字段行：行内输入不再撑满整行，按钮 / chip / 下拉同行对齐 ---------- */
+.shell-b .b-setbody .field-row > .input { flex: 1 1 0; width: auto; min-width: 0; }
+.shell-b .b-setbody .field-row > .input[type="number"]:not(.input-gpu-custom) { flex: 0 0 200px; width: 200px; }
+.shell-b .b-setbody .field-row > .select { flex: 1 1 0; width: auto; min-width: 0; }
+.shell-b .b-setbody .field-row > .btn, .shell-b .b-setbody .field-row > .chip { flex: none; }
+.shell-b .b-setbody .field-row > .input-gpu-custom { flex: 0 0 240px; width: 240px; }
+
+/* ---------- 13. 设置页：标题与首字段之间留出呼吸感 ---------- */
+.shell-b .b-setbody .set-section > .set-title { margin-bottom: 10px; }
+.shell-b .b-setbody .set-section > .net-intro { margin-top: -4px; }
+
+/* ---------- 14. 引擎更新页：没有更新卡时「当前内置引擎」占满整行 ---------- */
+.shell-b .set-engine > .eng-current { grid-column: 1 / -1; }
+.shell-b .set-engine:has(> .eng-update:not([hidden])) > .eng-current,
+.shell-b .set-engine:has(> .eng-uptodate:not([hidden])) > .eng-current { grid-column: 1; }
+
+/* ---------- 15. 媒体页：页面级「保存媒体设置」动作行 ---------- */
+.shell-b .b-setbody .set-section-actions { margin-top: 14px; }
+.shell-b .b-setbody .set-section-actions .btn { min-width: 148px; }
+
+/* ---------- 16. 开关：关闭态轨道加深到 ≥3:1，补 hover / 按压 / 可见焦点环 ---------- */
+/* 注意：style.css 旧版 .switch-track::after 带 top:50% + transform:translateY(-50%)，选中态 transform:translate(18px,-50%)。
+   白瓷层重置了 top/left/尺寸却没清 transform，滑块会被上提 8px 冒出轨道——这里显式清掉并重排圆点位置（含 1px 边框的内盒 36×20 内居中：2px 边距）。 */
+.shell-b .switch-track { background: var(--pd-switch-off); transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .switch-track::after { top: 2px; left: 2px; width: 16px; height: 16px; transform: none; transition: left var(--state-dur) var(--state-ease); }
+.shell-b .switch input:checked + .switch-track::after { left: 18px; transform: none; background: #fff; }
+.shell-b .switch:hover .switch-track, .shell-b .switch input:hover + .switch-track { background: var(--pd-switch-off-hover); }
+.shell-b .switch input:checked + .switch-track { background: var(--jade); }
+.shell-b .switch:hover input:checked + .switch-track, .shell-b .switch input:checked:hover + .switch-track { background: var(--jade-hover); }
+.shell-b .switch input:active + .switch-track { box-shadow: 0 0 0 3px rgba(23, 107, 95, .16); }
+/* 输入本体是 opacity:0 的覆盖层：全局 :focus-visible 外圈对它不可见，真正可见的焦点环画在 .switch-track 上 */
+.shell-b .switch input:focus-visible + .switch-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ---------- 17. 运行日志：级别语义色 token 化（旧深色粉彩在浅底只有 2.0:1） ---------- */
+.shell-b #logView .log-line .log-text { color: var(--ink2); }
+.shell-b #logView .log-line.level-ok .log-text { color: var(--jade-deep); }
+.shell-b #logView .log-line.level-warn .log-text { color: var(--warn); }
+.shell-b #logView .log-line.level-error .log-text { color: var(--bad); }
+.shell-b #logView .log-line.level-sys .log-text { color: var(--muted); }
+.shell-b #logView .log-line.level-cmd .log-text { color: var(--gold); }
+
+/* ---------- 18. 引擎更新页：卡片内两枚链接按钮不再粘在一起（第一个保留 -6px 光学左对齐，其余归零） ---------- */
+.shell-b .set-engine .eng-inline-actions { gap: 16px; }
+.shell-b .set-engine .eng-inline-actions .link-btn { margin-left: 0; }
+.shell-b .set-engine .eng-inline-actions .link-btn:first-child { margin-left: -6px; }
