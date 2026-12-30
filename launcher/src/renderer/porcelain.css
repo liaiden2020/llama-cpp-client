@@ -1,9 +1,13 @@
 /* 白瓷书桌 Porcelain Desk —— 基础样式提取自定稿参考实现 B */
 .shell-b{
-  --bg:#eef2f0;--surface:#fbfcfb;--surface2:#f5f8f6;--ink:#17201e;--ink2:#3d4a46;--muted:#5d6c67;--dim:#74827d;
-  --line:#d6dfdb;--line2:#bdcbc6;--jade:#176b5f;--jade-deep:#0e5349;--jade-soft:#dfeee9;--jade-line:#9bc8bc;
-  --clay:#a85632;--warn:#795110;--warn-bg:#f6e9cf;--warn-line:#e3cc9d;--bad:#9e3b2e;--bad-bg:#f6ddd7;--bad-line:#e7b8af;
-  --paper-shadow:0 1px 0 rgba(23,32,30,.03),0 10px 30px rgba(23,32,30,.045);
+  /* 色板唯一来源：tokens.css（--pd-*），此处只做语义别名，不再写死色值 */
+  --bg:var(--pd-bg);--surface:var(--pd-surface);--surface2:var(--pd-surface-2);--ink:var(--pd-ink);--ink2:var(--pd-ink-2);--muted:var(--pd-muted);--dim:var(--pd-dim);
+  --line:var(--pd-line);--line2:var(--pd-line-2);--line-field:var(--pd-line-field);--jade:var(--pd-jade);--jade-deep:var(--pd-jade-deep);--jade-soft:var(--pd-jade-soft);--jade-line:var(--pd-jade-line);
+  --jade-hover:var(--pd-jade-hover);--jade-press:var(--pd-jade-press);--jade-soft-hover:var(--pd-jade-soft-hover);--jade-soft-press:var(--pd-jade-soft-press);
+  --hover-bg:var(--pd-hover-bg);--press-bg:var(--pd-press-bg);--focus-ring:var(--pd-focus-ring);--state-dur:var(--pd-state-dur);--state-ease:var(--pd-state-ease);
+  --ink-3:var(--pd-dim);
+  --clay:var(--pd-clay);--warn:var(--pd-warn);--warn-bg:var(--pd-warn-bg);--warn-line:var(--pd-warn-line);--bad:var(--pd-bad);--bad-bg:var(--pd-bad-bg);--bad-line:var(--pd-bad-line);
+  --paper-shadow:var(--pd-shadow-paper);
   background:var(--bg);color:var(--ink);
   font-family:"Noto Sans SC","Noto Sans CJK SC","Segoe UI","Microsoft YaHei UI",sans-serif;
   font-size:13.5px;line-height:1.65;
@@ -452,8 +456,8 @@ body[data-sidebar="collapsed"] .b-sidebar-expand .ic-expand{display:block}
   --ink-700: #ffffff;
   --mist-100: #17201e;
   --mist-200: #2b3834;
-  --mist-300: #5d6c67;
-  --mist-500: #74827d;
+  --mist-300: #4f5d58;
+  --mist-500: #5c6a65;
   --mist-700: #bdcbc6;
   --cinnabar: #176b5f;
   --cinnabar-hi: #0e5349;
@@ -482,7 +486,7 @@ body.shell-b {
 body.shell-b::before,
 body.shell-b::after { display: none !important; }
 .shell-b ::selection { background: rgba(23, 107, 95, 0.18); }
-.shell-b :focus-visible { outline: 2px solid var(--jade-line); outline-offset: 2px; }
+.shell-b :focus-visible { outline: 2px solid var(--focus-ring, var(--jade)); outline-offset: 2px; }
 .shell-b .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .shell-b .ic { width: 18px; height: 18px; flex: none; display: inline-block; vertical-align: middle; }
 .shell-b .ic.sm { width: 15px; height: 15px; }
@@ -2790,3 +2794,205 @@ body.shell-b[data-sidebar="collapsed"] .b-sidebar-resizer { display: none; }
 .shell-b .rv-empty.is-error { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad); }
 .shell-b .rv-empty.is-error b { color: var(--bad); }
 .shell-b .rv-foot-note { font-size: 11px; color: var(--dim); }
+
+/* ==================================================================== */
+/* UI 配色与交互状态修订 · 2026-12-31
+   依据：docs/v4.7.0-UI配色与交互状态优化-问题清单与任务清单.md
+   只调状态层（hover / focus-visible / active / disabled）与薄弱色值，
+   不动布局、字号与 DOM；所有覆盖放在最后，回退只需删除本节。 */
+/* ==================================================================== */
+
+/* ---------- 1. 表单控件：边界 ≥3:1 + hover + focus-visible ---------- */
+.shell-b .input, .shell-b .select, .shell-b .textarea { border-color: var(--line-field); transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .input:hover:not(:disabled), .shell-b .select:hover:not(:disabled), .shell-b .textarea:hover:not(:disabled) { border-color: var(--jade); background: var(--surface); }
+.shell-b .input:focus-visible, .shell-b .select:focus-visible, .shell-b .textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--jade); background: var(--surface); box-shadow: 0 0 0 3px rgba(23, 107, 95, .14); }
+.shell-b .input::placeholder, .shell-b .textarea::placeholder, .shell-b .b-agsearch input::placeholder, .shell-b .b-mfind input::placeholder, .shell-b .b-libsearch input::placeholder { color: var(--dim); opacity: 1; }
+.shell-b .b-cinput textarea::placeholder { opacity: 1; }
+
+/* ---------- 2. 输入区容器：可见焦点（composer / 智能体搜索 / 模型筛选 / 会话搜索） ---------- */
+.shell-b .b-composer { transition: border-color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-composer:hover { border-color: var(--line-field); }
+.shell-b .b-composer:focus-within { border-color: var(--jade); box-shadow: 0 0 0 2px var(--focus-ring), 0 16px 36px rgba(23, 32, 30, .08); }
+.shell-b .b-agsearch, .shell-b .b-mfind, .shell-b .b-libsearch { border-color: var(--line-field); transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-agsearch:hover, .shell-b .b-mfind:hover, .shell-b .b-libsearch:hover { border-color: var(--jade); background: var(--surface); }
+.shell-b .b-agsearch:focus-within, .shell-b .b-mfind:focus-within, .shell-b .b-libsearch:focus-within { border-color: var(--jade); background: var(--surface); box-shadow: 0 0 0 2px var(--focus-ring); }
+
+/* ---------- 3. 低对比状态文字与标签 ---------- */
+.shell-b .mc-health-btn { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease); }
+.shell-b .mc-health-btn.is-ok { background: rgba(23, 107, 95, .07); border-color: var(--jade-line); color: var(--jade-deep); }
+.shell-b .mc-health-btn.is-ok:hover { background: rgba(23, 107, 95, .13); border-color: var(--jade); }
+.shell-b .mc-health-btn.is-ok:active { background: rgba(23, 107, 95, .18); }
+.shell-b .mc-health-btn.is-warn:hover { background: #f0dfba; border-color: #d8bd86; }
+.shell-b .mc-health-btn.is-error:hover { background: #f1cfc7; border-color: var(--bad); }
+.shell-b .eng-net-summary, .shell-b #engineNetSummary { color: var(--muted); }
+.shell-b .b-catlist .ali-tag { opacity: 1; color: var(--muted); }
+.shell-b .b-catlist .agent-list-item:hover .ali-tag, .shell-b .b-catlist .agent-list-item.is-active .ali-tag { color: inherit; }
+.shell-b .b-mstat.hero .v em { opacity: 1; color: var(--jade-deep); }
+.shell-b .b-mstat .v-sep { color: var(--dim); }
+
+/* ---------- 4. 禁用态：token 化，不再用半透明糊字 ---------- */
+.shell-b .btn:disabled, .shell-b .mc-actions .btn:disabled { opacity: 1; cursor: not-allowed; background: var(--surface2); border-color: var(--line); color: var(--dim); }
+.shell-b .btn.is-primary:disabled, .shell-b .mc-actions .btn.is-primary:disabled, .shell-b .ac-actions .btn.is-primary:disabled { background: var(--jade-soft); border-color: var(--jade-line); color: var(--jade-deep); }
+.shell-b .mc-actions .btn.is-current:disabled { background: var(--jade-soft); border-color: var(--jade-line); color: var(--jade-deep); }
+.shell-b .ac-actions .btn:disabled { opacity: 1; cursor: not-allowed; background: var(--surface2); border-color: var(--line); color: var(--dim); }
+.shell-b .b-btn:disabled { opacity: 1; cursor: not-allowed; background: var(--surface2); border-color: var(--line); color: var(--dim); }
+.shell-b .b-btn.primary:disabled { background: var(--jade-soft); border-color: var(--jade-line); color: var(--jade-deep); }
+.shell-b .rv-actions .b-btn:disabled { opacity: 1; }
+.shell-b .b-crow .send-btn:disabled { opacity: 1; background: var(--jade-soft); color: var(--jade-deep); }
+.shell-b .b-empty .suggest-card:disabled { opacity: 1 !important; background: var(--surface2) !important; border-color: var(--line) !important; }
+
+/* ---------- 5. 次级按钮 / 主按钮 / 表格操作：hover 浅青雾 + 青瓷边，按压再深一档 ---------- */
+.shell-b .b-btn, .shell-b .btn, .shell-b .b-mact { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-btn:hover:not(:disabled) { border-color: var(--jade); background: var(--hover-bg); }
+.shell-b .b-btn:active:not(:disabled) { border-color: var(--jade-deep); background: var(--press-bg); }
+.shell-b .b-btn.primary:hover:not(:disabled) { background: var(--jade-hover); border-color: var(--jade-hover); }
+.shell-b .b-btn.primary:active:not(:disabled) { background: var(--jade-press); border-color: var(--jade-press); }
+.shell-b .b-btn.ghost { border-color: transparent; }
+.shell-b .b-btn.ghost:hover:not(:disabled) { background: var(--hover-bg); color: var(--ink); border-color: transparent; }
+.shell-b .b-btn.ghost:active:not(:disabled) { background: var(--press-bg); color: var(--ink); border-color: transparent; }
+.shell-b .btn:hover:not(:disabled) { border-color: var(--jade); background: var(--hover-bg); color: var(--ink); }
+.shell-b .btn:active:not(:disabled) { border-color: var(--jade-deep); background: var(--press-bg); color: var(--ink); }
+.shell-b .btn.is-primary:hover:not(:disabled) { background: var(--jade-hover); border-color: var(--jade-hover); color: #f7fbfa; }
+.shell-b .btn.is-primary:active:not(:disabled) { background: var(--jade-press); border-color: var(--jade-press); color: #f7fbfa; }
+.shell-b .btn.is-danger:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+.shell-b .btn.is-danger:active:not(:disabled) { border-color: var(--bad); background: #efc9c1; color: var(--bad); }
+.shell-b .mc-actions .btn, .shell-b .ac-actions .btn { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .mc-actions .btn:hover:not(:disabled), .shell-b .ac-actions .btn:hover:not(:disabled) { border-color: var(--jade); color: var(--ink); background: var(--hover-bg); }
+.shell-b .mc-actions .btn:active:not(:disabled), .shell-b .ac-actions .btn:active:not(:disabled) { border-color: var(--jade-deep); background: var(--press-bg); }
+.shell-b .mc-actions .btn.is-primary:hover:not(:disabled), .shell-b .ac-actions .btn.is-primary:hover:not(:disabled) { background: var(--jade-hover); border-color: var(--jade-hover); color: #f7fbfa; }
+.shell-b .mc-actions .btn.is-primary:active:not(:disabled), .shell-b .ac-actions .btn.is-primary:active:not(:disabled) { background: var(--jade-press); border-color: var(--jade-press); color: #f7fbfa; }
+.shell-b .mc-actions .btn.is-current:hover:not(:disabled) { background: var(--jade-soft-hover); border-color: var(--jade); color: var(--jade-deep); }
+.shell-b .b-mact:hover:not(:disabled) { border-color: var(--jade); background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-mact:active:not(:disabled) { border-color: var(--jade-deep); background: var(--press-bg); color: var(--ink); }
+.shell-b .b-mact.jade:hover:not(:disabled) { background: var(--jade-hover); border-color: var(--jade-hover); color: #f7fbfa; }
+.shell-b .b-mact.jade:active:not(:disabled) { background: var(--jade-press); border-color: var(--jade-press); color: #f7fbfa; }
+
+/* ---------- 6. 图标按钮 / 幽灵图标 / 链接按钮 ---------- */
+.shell-b .icon-btn, .shell-b .b-iconbtn { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .icon-btn:hover { background: var(--jade-soft); color: var(--jade-deep); }
+.shell-b .icon-btn:active { background: var(--jade-soft-press); color: var(--jade-deep); }
+.shell-b .b-iconbtn:active { background: var(--jade-soft-press) !important; color: var(--jade-deep) !important; }
+.shell-b .link-btn { transition: color var(--state-dur) var(--state-ease); }
+.shell-b .link-btn:active { color: var(--jade-press); }
+.shell-b .b-linkbtn:active { color: var(--jade-press) !important; }
+
+/* ---------- 7. 顶部导航 / 设置导航 / 标签页 / 筛选芯片 ---------- */
+.shell-b .b-nav { background: transparent; cursor: pointer; transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-nav:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-nav:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-nav.is-on:hover, .shell-b .b-nav.is-active:hover { background: var(--jade-soft-hover); color: var(--jade-deep); }
+.shell-b .b-nav.is-on:active, .shell-b .b-nav.is-active:active { background: var(--jade-soft-press); color: var(--jade-deep); }
+.shell-b .b-setwrap .b-setnav .set-nav-item { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-setwrap .b-setnav .set-nav-item:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-setwrap .b-setnav .set-nav-item:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-setwrap .b-setnav .set-nav-item.is-active:hover { background: var(--jade-soft-hover); color: var(--jade-deep); box-shadow: inset 0 0 0 1px var(--jade-line); }
+.shell-b .b-setwrap .b-setnav .set-nav-item.is-active:active { background: var(--jade-soft-press); color: var(--jade-deep); }
+.shell-b .b-mtab { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-mtab:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-mtab:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-mtab.is-on:hover, .shell-b .b-mtab.is-active:hover { background: var(--jade-soft-hover) !important; color: var(--jade-deep) !important; }
+.shell-b .b-mtab.is-on:active, .shell-b .b-mtab.is-active:active { background: var(--jade-soft-press) !important; color: var(--jade-deep) !important; }
+.shell-b .b-fchip { cursor: pointer; transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-fchip:hover { border-color: var(--jade); background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-fchip:active { border-color: var(--jade-deep); background: var(--press-bg); color: var(--ink); }
+.shell-b .b-fchip.is-on:hover { background: var(--jade-soft); border-color: var(--ink); color: var(--ink); }
+.shell-b .b-fchip.is-on:active { background: var(--jade-soft-press); border-color: var(--ink); }
+.shell-b .b-libseg button { cursor: pointer; transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-libseg button:hover { background: rgba(251, 252, 251, .55); color: var(--ink); }
+.shell-b .b-libseg button:active { background: rgba(251, 252, 251, .8); color: var(--ink); }
+.shell-b .b-libseg button.is-on:hover { background: var(--surface); color: var(--ink); }
+.shell-b .b-libseg button.is-on:active { background: var(--jade-soft); color: var(--jade-deep); }
+.shell-b .b-agsort .filter-chip { cursor: pointer; transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-agsort .filter-chip:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-agsort .filter-chip:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-agsort .filter-chip.is-active:hover, .shell-b .b-agsort .filter-chip.is-on:hover { background: var(--jade-soft-hover); color: var(--jade-deep); }
+.shell-b .b-agsort .filter-chip.is-active:active, .shell-b .b-agsort .filter-chip.is-on:active { background: var(--jade-soft-press); color: var(--jade-deep); }
+.shell-b .b-catlist .agent-list-item { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-catlist .agent-list-item:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-catlist .agent-list-item:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-catlist .agent-list-item.is-active:hover { background: #0d1513; color: #f6faf8; }
+.shell-b .b-catlist .agent-list-item.is-active:active { background: #090f0e; color: #f6faf8; }
+
+/* ---------- 8. 顶栏控件 / 新建对话 / 窗口按钮 ---------- */
+.shell-b .b-cmd { transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-cmd:hover { border-color: var(--jade); background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-cmd:active { border-color: var(--jade-deep); background: var(--press-bg); color: var(--ink); }
+.shell-b .b-sidebar-expand, .shell-b .b-rdock-collapse { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-sidebar-expand:hover, .shell-b .b-rdock-collapse:hover { color: var(--ink); border-color: var(--jade); background: var(--hover-bg); }
+.shell-b .b-sidebar-expand:active, .shell-b .b-rdock-collapse:active { color: var(--ink); border-color: var(--jade-deep); background: var(--press-bg); }
+.shell-b .b-new { transition: background-color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease); }
+.shell-b .b-new:hover { background: #101917; }
+.shell-b .b-new:active { background: #0a1211; box-shadow: 0 4px 12px rgba(23, 32, 30, .18); }
+.shell-b .win-controls button { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .win-controls button:active { background: rgba(23, 32, 30, .12) !important; color: var(--ink) !important; }
+.shell-b .win-controls #winClose:active { background: #a8362a !important; color: #fff !important; }
+
+/* ---------- 9. 会话列表 / 菜单 / 表格行 ---------- */
+.shell-b .b-conv { cursor: pointer; transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease); }
+.shell-b .b-conv:hover { background: var(--hover-bg); }
+.shell-b .b-conv:active { background: var(--press-bg); }
+.shell-b .b-conv.is-on:hover { background: var(--surface); border-color: var(--jade-line); }
+.shell-b .b-conv.is-on:active { background: var(--jade-soft); border-color: var(--jade-line); }
+.shell-b .conv-item { transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .conv-item:hover { background: var(--hover-bg); }
+.shell-b .conv-item:active { background: var(--press-bg); }
+.shell-b .conv-item.is-active:hover { background: var(--jade-soft-hover); }
+.shell-b .conv-actions button:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .conv-actions button:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .conv-actions .conv-del:active { background: var(--bad-bg); color: var(--bad); }
+.shell-b .b-mtable tr { transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .b-mtable tr:hover td { background: var(--hover-bg); }
+.shell-b .models-grid .model-card { transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .models-grid .model-card:hover { background: var(--hover-bg); }
+.shell-b .model-menu-list .m-item, .shell-b .agent-menu .a-item, .shell-b .agent-menu .am-group-toggle, .shell-b .msg-video-tab, .shell-b .msg-video-head { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .model-menu-list .m-item:hover, .shell-b .agent-menu .a-item:hover, .shell-b .agent-menu .am-group-toggle:hover { background: var(--hover-bg); }
+.shell-b .model-menu-list .m-item:active, .shell-b .agent-menu .a-item:active, .shell-b .agent-menu .am-group-toggle:active { background: var(--press-bg); }
+.shell-b .msg-video-head:hover, .shell-b .msg-video-tab:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .msg-video-head:active, .shell-b .msg-video-tab:active { background: var(--press-bg); }
+.shell-b .msg-user .msg-action, .shell-b .msg-assistant .msg-action, .shell-b .b-actions button { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .msg-user .msg-action:hover, .shell-b .msg-assistant .msg-action:hover, .shell-b .b-actions button:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .msg-user .msg-action:active, .shell-b .msg-assistant .msg-action:active, .shell-b .b-actions button:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-libsearch > button { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-libsearch > button:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-libsearch > button:active { background: var(--press-bg); color: var(--ink); }
+.shell-b .b-cbtn:hover, .shell-b .b-cat:hover, .shell-b .b-cbtn:active, .shell-b .b-cat:active { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-cbtn:active, .shell-b .b-cat:active { background: var(--press-bg); }
+.shell-b .thinking-more { transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .thinking-more:active { background: var(--jade-soft-press) !important; }
+.shell-b .attach-chip .attach-act, .shell-b .attach-chip .attach-x { transition: background-color var(--state-dur) var(--state-ease); }
+.shell-b .attach-chip .attach-act:active, .shell-b .attach-chip .attach-x:active { background: var(--jade-soft-press); }
+
+/* ---------- 10. 卡片 / 磁贴 / 建议卡：hover 青瓷边 + 浅青雾，按压落回 ---------- */
+.shell-b .b-aggrid .agent-card { transition: border-color var(--state-dur) var(--state-ease), box-shadow var(--state-dur) var(--state-ease), transform var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease); }
+.shell-b .b-aggrid .agent-card:hover { border-color: var(--jade); background: var(--surface); transform: translateY(-1px); box-shadow: 0 2px 0 rgba(23, 32, 30, .03), 0 14px 30px rgba(23, 32, 30, .08); }
+.shell-b .b-aggrid .agent-card:active { transform: translateY(0); background: var(--press-bg); border-color: var(--jade-deep); }
+.shell-b .b-starter { transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), transform var(--state-dur) var(--state-ease); }
+.shell-b .b-starter:hover { border-color: var(--jade); background: var(--hover-bg); }
+.shell-b .b-starter:active { background: var(--press-bg); border-color: var(--jade-deep); }
+.shell-b .b-empty .suggest-card:not(:disabled):hover { background: var(--hover-bg) !important; border-color: var(--jade) !important; }
+.shell-b .b-empty .suggest-card:not(:disabled):active { background: var(--press-bg) !important; border-color: var(--jade-deep) !important; transform: translateY(0); }
+.shell-b .hf-results .hf-card { transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease); }
+.shell-b .hf-results .hf-card:hover { border-color: var(--jade); background: var(--hover-bg); }
+.shell-b .hf-results .hf-card:active { background: var(--press-bg); border-color: var(--jade-deep); }
+.shell-b .b-modelspage .hf-quick-chip:active { background: var(--jade-soft-press) !important; }
+.shell-b .b-crow .dock-pill { transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-crow .dock-pill:hover { border-color: var(--jade); background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-crow .dock-pill:active { background: var(--press-bg); border-color: var(--jade-deep); color: var(--ink); }
+.shell-b .b-crow .b-optdraft { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease); }
+.shell-b .b-crow .b-optdraft:hover { background: var(--jade-soft-hover); border-color: var(--jade-line); }
+.shell-b .b-crow .b-optdraft:active { background: var(--jade-soft-press); border-color: var(--jade); }
+.shell-b .b-crow .send-btn { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-crow .send-btn:hover:not(:disabled) { background: var(--jade-hover); }
+.shell-b .b-crow .send-btn:active:not(:disabled) { background: var(--jade-press); }
+.shell-b .b-crow .send-btn.is-streaming:active { background: var(--bad); }
+.shell-b .b-scrollbottom { transition: border-color var(--state-dur) var(--state-ease), background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-scrollbottom:active { background: var(--jade-soft); border-color: var(--jade-deep); color: var(--jade-deep); }
+.shell-b .rv-entry { transition: background-color var(--state-dur) var(--state-ease), border-color var(--state-dur) var(--state-ease); }
+.shell-b .rv-entry:active { filter: brightness(.98); }
+.shell-b #btnRpClose:active { background: var(--press-bg) !important; }
+
+/* ---------- 11. 旧别名兜底（style.css 硬编码 !important 的遗留项） ---------- */
+.shell-b .ali-tag { opacity: 1; color: var(--muted) !important; }
+.shell-b .agent-list-item.is-active .ali-tag, .shell-b .agent-list-item:hover .ali-tag { color: inherit !important; }
+.shell-b .eng-backup-empty { color: var(--dim); }
+.shell-b .b-crow .ctx-meter.is-empty .ctx-meter-text { color: var(--dim); }

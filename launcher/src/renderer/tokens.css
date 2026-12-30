@@ -22,18 +22,30 @@
   /* ---------- Text ---------- */
   --pd-ink: #17201e;                   /* 主文字 / 主按钮底 */
   --pd-ink-2: #3d4a46;                 /* 正文 */
-  --pd-muted: #5d6c67;                 /* 次文字 */
-  --pd-dim: #74827d;                   /* 辅助 / 元信息 */
+  --pd-muted: #4f5d58;                 /* 次文字：对底 6.1:1 / 对纸面 6.7:1 */
+  --pd-dim: #5c6a65;                   /* 辅助 / 元信息：对底 5.0:1 / 对纸面 5.5:1 */
 
   /* ---------- Line ---------- */
-  --pd-line: #d6dfdb;
-  --pd-line-2: #bdcbc6;
+  --pd-line: #d6dfdb;                  /* 装饰分隔线 / 卡片边 */
+  --pd-line-2: #bdcbc6;                /* 次级描边（按钮默认边） */
+  --pd-line-field: #7e9089;            /* 表单与搜索框边界：对浅底 ≈3:1（WCAG 1.4.11） */
 
   /* ---------- Accent：青瓷 ---------- */
-  --pd-jade: #176b5f;
-  --pd-jade-deep: #0e5349;
-  --pd-jade-soft: #dfeee9;
-  --pd-jade-line: #9bc8bc;
+  --pd-jade: #176b5f;                  /* 对浅底 5.6–6.2:1；同时承担焦点环 */
+  --pd-jade-deep: #0e5349;             /* 选中态文字 / 悬停主色 */
+  --pd-jade-soft: #dfeee9;             /* 选中态底 */
+  --pd-jade-line: #9bc8bc;             /* 只做装饰 / 选中描边，不再做焦点环 */
+  --pd-jade-hover: #0e5349;            /* 主按钮悬停 */
+  --pd-jade-press: #0a453d;            /* 主按钮按压（比悬停再深一档） */
+  --pd-jade-soft-hover: #d2e6df;       /* 选中项悬停 */
+  --pd-jade-soft-press: #c0d9d1;       /* 选中项按压 */
+
+  /* ---------- Interaction states（状态层，克制润色 2026-12-31） ---------- */
+  --pd-hover-bg: #e6efeb;              /* 中性控件悬停底：对纸面 ΔRGB≈29，对弱底≈21 */
+  --pd-press-bg: #d5e3de;              /* 按压底：比悬停再深一档（对纸面 ΔRGB≈54） */
+  --pd-focus-ring: #176b5f;            /* 焦点环颜色：与相邻底色对比 ≥5:1 */
+  --pd-state-dur: 150ms;
+  --pd-state-ease: ease;
 
   /* ---------- Semantic ---------- */
   --pd-clay: #a85632;                  /* 暖色提示 */
@@ -107,7 +119,7 @@
   --pd-shadow-sheet: -22px 0 60px rgba(23, 32, 30, .14);
   --pd-shadow-modal: 0 30px 70px rgba(23, 32, 30, .22);
   --pd-shadow-pop: 0 20px 50px rgba(23, 32, 30, .16);
-  --pd-focus-ring: 0 0 0 2px rgba(23, 107, 95, .11);
+  --pd-focus-glow: 0 0 0 3px rgba(23, 107, 95, .14);   /* 输入类控件的柔光圈 */
 
   /* ---------- Layout ---------- */
   --pd-topbar-h: 60px;

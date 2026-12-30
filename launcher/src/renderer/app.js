@@ -2092,6 +2092,7 @@
     for (const chip of els.agentFilter.querySelectorAll('.filter-chip')) {
       const on = chip.dataset.filter === agentFilter;
       chip.classList.toggle('is-active', on);
+      chip.classList.toggle('is-on', on);
       chip.setAttribute('aria-selected', on ? 'true' : 'false');
     }
 
@@ -13881,7 +13882,7 @@
     }
     if (els.agentFilter) {
       els.agentFilter.addEventListener('click', (e) => {
-        const chip = e.target.closest('.filter-chip');
+        const chip = e.target.closest('.filter-chip, #agentFilter button[data-filter]');
         if (!chip || !chip.dataset.filter) return;
         agentFilter = chip.dataset.filter;
         renderAgentsView();
