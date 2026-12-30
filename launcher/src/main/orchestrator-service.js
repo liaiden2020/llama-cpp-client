@@ -38,9 +38,13 @@ const {
 } = require('../shared/agent-orchestrator');
 const PromptStudio = require('../renderer/prompt-studio.js');
 const Doc = require('../shared/model-doctor');
+const { buildBrowserToolDefs } = require('./browser-tools');
 
 const READ_TOOL_NAMES = Object.freeze(['model-doctor', 'hf-search', 'prompt-studio']);
 const WRITE_TOOL_NAMES = Object.freeze(['hf-download']);
+// v4.7.0 P1-B：仅在 deps.getBrowserService 存在时注册（既有不注入浏览器依赖的测试/工具清单保持不变）
+const BROWSER_READ_TOOL_NAMES = Object.freeze(['browser-open', 'browser-observe']);
+const BROWSER_WRITE_TOOL_NAMES = Object.freeze(['browser-submit']);
 const HF_REPO_ID_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HF_SORTS = Object.freeze(['downloads', 'likes', 'lastModified']);
 const DEFAULT_APPROVAL_TTL_MS = 10 * 60 * 1000;
@@ -55,7 +59,10 @@ const TOOL_FALLBACK_LABELS = Object.freeze({
   'model-doctor': '模型体检',
   'hf-search': '模型检索',
   'prompt-studio': '提示词工坊',
-  'hf-download': '模型下载'
+  'hf-download': '模型下载',
+  'browser-open': '网页浏览',
+  'browser-observe': '网页观察',
+  'browser-submit': '网页提交'
 });
 
 function clone(value) {
@@ -516,7 +523,10 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
   const clock = typeof now === 'function' ? now : () => Date.now();
   const readDefs = buildReadToolDefs(deps);
   const writeDefs = buildWriteToolDefs(deps);
-  const allDefs = readDefs.concat(writeDefs, Array.isArray(extraTools) ? extraTools : []);
+  const browserDefs = typeof deps.getBrowserService === 'function' ? buildBrowserToolDefs(deps) : { read: [], write: [] };
+  const allReadDefs = readDefs.concat(browserDefs.read || []);
+  const allWriteDefs = writeDefs.concat(browserDefs.write || []);
+  const allDefs = allReadDefs.concat(allWriteDefs, Array.isArray(extraTools) ? extraTools : []);
   const defsByName = new Map(allDefs.map((d) => [d.name, d]));
   const orch = new Orchestrator({ ledgerPath, tools: allDefs, now: clock, eventSink });
   let lastRecover = null;
@@ -993,6 +1003,42 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
   }
 
   /**
+   * 结果摘要（卡片/恢复面板安全投影）：hf-download 保持既有形状 { taskId, repoId, status, fileCount }；
+   * browser-submit 单独分支（不含页面文本 / 字段值，只含命中方式与耗时）。
+   */
+  function summarizeResult(rec) {
+    const result = rec && rec.result;
+    if (!result || typeof result !== 'object') return null;
+    if (result.taskId) {
+      return {
+        taskId: result.taskId,
+        repoId: result.repoId || '',
+        status: result.status || '',
+        fileCount: Array.isArray(result.files) ? result.files.length : 0
+      };
+    }
+    if (rec.tool === 'browser-submit' && typeof result.matched === 'boolean') {
+      return {
+        kind: 'browser-submit',
+        url: String((rec.args && rec.args.url) || ''),
+        finalUrl: String(result.finalUrl || ''),
+        title: String(result.title || ''),
+        matched: result.matched,
+        matchedBy: result.matchedBy || null,
+        matchedText: String(result.matchedText || ''),
+        waitedMs: Number(result.waitedMs) || 0,
+        expect: {
+          text: String((result.expect && result.expect.text) || (rec.args && rec.args.expect && rec.args.expect.text) || ''),
+          urlIncludes: String(
+            (result.expect && result.expect.urlIncludes) || (rec.args && rec.args.expect && rec.args.expect.urlIncludes) || ''
+          )
+        }
+      };
+    }
+    return null;
+  }
+
+  /**
    * 卡片对账用的安全投影：不含完整 args / 原始结果，只含状态与摘要。
    */
   function getOperationState(operationId) {
@@ -1022,14 +1068,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
       error: null,
       reason: null
     };
-    if (rec.result && typeof rec.result === 'object' && rec.result.taskId) {
-      out.resultSummary = {
-        taskId: rec.result.taskId,
-        repoId: rec.result.repoId || '',
-        status: rec.result.status || '',
-        fileCount: Array.isArray(rec.result.files) ? rec.result.files.length : 0
-      };
-    }
+    out.resultSummary = summarizeResult(rec);
     if (rec.lastError) {
       out.error = { code: rec.lastError.code || 'ERROR', message: rec.lastError.message || '' };
     }
@@ -1111,14 +1150,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
       resultSummary: null,
       preview
     };
-    if (rec.result && typeof rec.result === 'object' && rec.result.taskId) {
-      item.resultSummary = {
-        taskId: rec.result.taskId,
-        repoId: rec.result.repoId || '',
-        status: rec.result.status || '',
-        fileCount: Array.isArray(rec.result.files) ? rec.result.files.length : 0
-      };
-    }
+    item.resultSummary = summarizeResult(rec);
     if (rec.lastError) item.error = { code: rec.lastError.code || 'ERROR', message: rec.lastError.message || '' };
     if (kind === 'handoff') {
       const le = rec.lastError || {};
@@ -1280,15 +1312,15 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     return {
       ok: true,
       ledgerPath,
-      tools: toolMetas(readDefs),
-      writeTools: toolMetas(writeDefs),
+      tools: toolMetas(allReadDefs),
+      writeTools: toolMetas(allWriteDefs),
       operations: { total: ops.length, byStatus },
       lastRecover
     };
   }
 
   function listWriteTools() {
-    return toolMetas(writeDefs);
+    return toolMetas(allWriteDefs);
   }
 
   function dispose() {
@@ -1323,6 +1355,8 @@ module.exports = {
   validateHfDownloadArgs,
   READ_TOOL_NAMES,
   WRITE_TOOL_NAMES,
+  BROWSER_READ_TOOL_NAMES,
+  BROWSER_WRITE_TOOL_NAMES,
   HF_REPO_ID_RE,
   DEFAULT_APPROVAL_TTL_MS
 };

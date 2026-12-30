@@ -9253,3 +9253,24 @@ body.modal-resizing * {
 .ap-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11px; color: #5f6975; letter-spacing: 0.02em; }
 .ap-foot .mono { font-family: "JetBrains Mono", "Cascadia Mono", Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 10.5px; }
 
+
+/* ==================================================================== */
+/* v4.7.0 P1-B：网页助手快照卡（.bw-*）                                 */
+/* 中性石墨底 + 冷雾白文字；青瓷仅作标签/测试号点缀；无渐变/环境光      */
+/* ==================================================================== */
+.bw-card { display: flex; flex-direction: column; gap: 8px; }
+.bw-head { display: flex; align-items: center; gap: 8px; }
+.bw-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; color: var(--v312-celadon-text); background: var(--v312-celadon-bg); border: 1px solid rgba(143, 179, 168, 0.24); }
+.bw-count { font-size: 12px; color: var(--v312-text-3); }
+.bw-url { font-size: 12.5px; color: var(--v312-text-2); word-break: break-all; }
+.bw-title { font-size: 14px; font-weight: 600; color: var(--v312-text); line-height: 1.45; }
+.bw-nodes { display: flex; flex-direction: column; border: 1px solid var(--v312-line); border-radius: 10px; background: rgba(235, 238, 242, 0.02); max-height: 320px; overflow: auto; }
+.bw-node { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; padding: 7px 10px; border-bottom: 1px solid var(--v312-line); font-size: 12.5px; line-height: 1.5; }
+.bw-node:last-child { border-bottom: none; }
+.bw-role { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 6px; color: var(--v312-text-2); background: rgba(235, 238, 242, 0.06); border: 1px solid var(--v312-line); }
+.bw-name { color: var(--v312-text); font-weight: 600; word-break: break-word; }
+.bw-testid { font-size: 11.5px; color: var(--v312-celadon-text); }
+.bw-ctx { flex-basis: 100%; font-size: 11.5px; color: var(--v312-text-3); line-height: 1.45; word-break: break-word; }
+.bw-empty { font-size: 12.5px; color: var(--v312-text-2); padding: 10px 12px; border: 1px dashed var(--v312-line-strong); border-radius: 10px; }
+.bw-trunc { font-size: 11.5px; color: var(--v312-text-3); }
+.bw-sec { font-size: 11.5px; line-height: 1.55; color: var(--v312-text-3); padding-top: 2px; }

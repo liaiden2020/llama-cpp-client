@@ -48,7 +48,7 @@
   ];
 
   const CUSTOM_CATEGORY_KEYS = AGENT_CATEGORIES.filter((c) => c.key !== 'all').map((c) => c.key);
-  const TOOL_IDS = ['model-doctor', 'hf-search'];
+  const TOOL_IDS = ['model-doctor', 'hf-search', 'browser'];
 
   // 思考强度四档 + 跟随（v3.2 T1-1）：全局默认与智能体偏好共用同一套取值
   const THINKING_LEVELS = ['auto', 'off', 'low', 'medium', 'high'];
@@ -114,6 +114,19 @@
         '帮我找代码能力强的 14B GGUF 模型',
         '最新发布的热门 GGUF 模型有哪些'
       ]
+    },
+    {
+      id: 'browser-pilot',
+      name: '网页助手',
+      icon: 'grid',
+      desc: '用本机无头浏览器打开网页、列出可见元素；提交表单须先审批，点击后不自动重试。',
+      category: 'ops',
+      tools: ['browser'],
+      prompt:
+        '你是「网页助手」。系统用本机无头浏览器读取页面可见元素，或在审批后提交一次表单；所有动作记录在编排账本，不会自动重试。请用简洁中文说明当前页面快照或审批状态，不要编造页面之外的信息。',
+      temperature: 0.2,
+      welcome: '想打开哪个网页？或者把要提交的表单发给我。',
+      suggestions: ['打开 https://example.com', '重新观察当前页面', '发送「提交表单」查看模板']
     },
     {
       id: 'coder',

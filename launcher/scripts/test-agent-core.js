@@ -38,10 +38,10 @@ test('iconSvg 输出带尺寸的 svg，未知 key 回退到 spark', () => {
   assert.ok(fallback.includes(AgentCore.AGENT_ICONS.spark));
 });
 
-test('内置智能体：12 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
+test('内置智能体：13 个、覆盖 4 个领域类目、工具型智能体声明正确', () => {
   const list = AgentCore.BUILTIN_AGENTS;
-  assert.equal(list.length, 12);
-  assert.equal(new Set(list.map((a) => a.id)).size, 12);
+  assert.equal(list.length, 13);
+  assert.equal(new Set(list.map((a) => a.id)).size, 13);
   assert.deepEqual(AgentCore.CUSTOM_CATEGORY_KEYS, ['ops', 'office', 'dev', 'study']);
   for (const key of AgentCore.CUSTOM_CATEGORY_KEYS) {
     const inCat = list.filter((a) => a.category === key);
@@ -58,6 +58,8 @@ test('内置智能体：12 个、覆盖 4 个领域类目、工具型智能体�
   }
   assert.deepEqual(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'model-doctor').tools, ['model-doctor']);
   assert.deepEqual(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'model-scout').tools, ['hf-search']);
+  assert.deepEqual(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'browser-pilot').tools, ['browser']);
+  assert.equal(AgentCore.BUILTIN_AGENTS.find((a) => a.id === 'browser-pilot').category, 'ops');
 });
 
 test('category 与 tools 白名单归一化：自定义智能体保留合法类目，非法值回退 study 且剥离未知工具', () => {
@@ -277,7 +279,7 @@ test('内置智能体：通用助手居首，旧「提示词工坊」不再作�
   assert.equal(AgentCore.BUILTIN_AGENTS[0].id, 'general');
   assert.equal(AgentCore.BUILTIN_AGENTS.find((x) => x.id === 'prompt-studio'), undefined);
   assert.ok(!AgentCore.TOOL_IDS.includes('prompt-studio'));
-  assert.deepEqual(AgentCore.TOOL_IDS, ['model-doctor', 'hf-search']);
+  assert.deepEqual(AgentCore.TOOL_IDS, ['model-doctor', 'hf-search', 'browser']);
 });
 
 test('resolveChatConfig 采样合并优先级：智能体非空覆盖全局，全局覆盖默认', () => {
@@ -296,7 +298,7 @@ test('内置智能体覆盖层：applyAgentOverrides 锁定 id/tools/category/bu
   const customs = [{ id: 'u_abc123', name: '我的自定义', builtin: false, category: 'dev', tools: [] }];
   const ov = { 'model-doctor': { prompt: '我的定制体检提示词', temperature: 0.5, category: 'dev', tools: ['evil'], id: 'hacked' } };
   const merged = AgentCore.applyAgentOverrides(AgentCore.BUILTIN_AGENTS, customs, ov);
-  assert.equal(merged.length, 13);
+  assert.equal(merged.length, 14);
   const doc = merged.find((a) => a.id === 'model-doctor');
   assert.equal(doc.prompt, '我的定制体检提示词'); assert.equal(doc.temperature, 0.5);
   assert.equal(doc.category, 'ops'); assert.deepEqual(doc.tools, ['model-doctor']); assert.equal(doc.builtin, true);

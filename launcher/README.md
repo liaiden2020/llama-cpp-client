@@ -23,9 +23,12 @@ launcher/
 │  │  ├─ media-gc.js         v4.4 聊天媒体引用分析与孤儿清理计划
 │  │  ├─ media-tools.js      v4.5 ffmpeg 探测 / 视频探测 / 抽帧 / 音轨提取（16k 单声道 WAV）
 │  │  ├─ whisper-runner.js   v4.6 whisper.cpp 模型清单 / JSON 解析 / 切片合并 / whisper-cli 调用
+│  │  ├─ browser-service.js  v4.7.0 P1-B 浏览器自动化托管：Chrome/Edge 无头启动、串行队列、空闲回收、代理、提交/对账状态机
+│  │  ├─ browser-tools.js    v4.7.0 P1-B 浏览器工具契约：browser-open / browser-observe（读）与 browser-submit（写，需审批）
 │  │  └─ skill-store.js      聊天技能存储：读取 catalog、从 URL/文本导入 SKILL.md、去重与移除（不执行脚本）
 │  ├─ shared/
 │  │  ├─ model-doctor.js     GGUF 头解析、架构白名单、分片合并、PLE/mmproj 诊断
+│  │  ├─ browser-automation.js v4.7.0 P1-B 浏览器 CDP 能力层（安全快照、唯一性定位、点击/填写、页面状态与聚焦）
 │  │  └─ skill-pack.js       SKILL.md frontmatter 解析、字段归一化、GitHub raw URL 解析与限制
 │  ├─ skills/
 │  │  └─ catalog.js          30 个内置精选技能（中文蒸馏聊天指令、来源/许可/建议/图标）与 6 个技能分类
@@ -37,7 +40,8 @@ launcher/
 │  │  ├─ style.css           历史主题兼容层与弹窗 / 抽屉 / 设置组件样式（白瓷变量覆盖）
 │  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型书架、运行参数、设置、引擎更新中心、全局搜索与关于
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
-│  │  ├─ agent-core.js       纯函数：12 个内置智能体（4 分类）、覆盖合并、附件上下文、导出
+│  │  ├─ agent-core.js       纯函数：13 个内置智能体（4 分类，含网页助手 browser-pilot）、覆盖合并、附件上下文、导出
+│  │  ├─ browser-command.js  v4.7.0 P1-B 网页助手指令解析（打开网址 / 重新观察 / 提交表单模板）与安全提示文案
 │  │  └─ prompt-studio.js    已停用保留兼容：旧提示词工坊纯函数，界面不加载入口
 │  └─ assets/                应用图标各尺寸 PNG / ICO
 ├─ scripts/
@@ -131,6 +135,7 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
+- **v4.7.0 网页助手与浏览器自动化（P1-B）**：内置智能体「网页助手」（`browser-pilot`，ops，工具 `browser`）用本机无头 Chrome/Edge 执行三类动作：发送含 http(s) 网址的消息 → `browser-open` 快照卡；发送「重新观察」→ `browser-observe`；发送以「提交表单」开头的块（页面 / 字段 / 下拉 / 按钮 / 成功标记 / 等待毫秒 / 对账页 / 对账标记）→ `browser-submit` 必须先在危险徽标审批卡点「批准并提交」才执行一次，点击后不自动重试，结果未知转「待核对」只读对账 / 交人工，未看到成功标记转「已转人工」。安全说明：快照仅读取当前页面可见元素与可见文本并在本机处理，不读取密码框、Cookie 或本地存储，页面内容不会上传；不读取隐藏域与预填值，密码框拒绝填写；仅支持 http/https（含 localhost），带账号密码或非法代理拒绝启动（`BROWSER_PROXY_UNSUPPORTED`），缺失浏览器 fail-closed（`BROWSER_UNAVAILABLE`）。
 - **AI 优化提示词**：离线五段式（角色与定位 / 核心任务 / 工作流程 / 约束与边界 / 输出格式）与在线润色共用预览态；「采用此版本」只回填不自动保存；每次异步请求递增 `seq`，并结合弹窗生命周期丢弃迟到响应。
 - **v4.1.0 输入体验与技能**：`app.js` 新增 `bindInputExperience()`（capture 阶段处理聊天页文件拖拽、`paste` 图片、`#inputCtxMenu` 右键中文菜单 `剪切 / 复制 / 粘贴 / 粘贴图片 / 全选`；`#chatDropOverlay` 为投放遮罩）；`preload.js` 引入 `webUtils` 并暴露 `readFiles` / `clipboardInfo` / `readClipboardText` / `readClipboardImage` / `importImageData` / `getPathForFile`；`main.js` 新增 IPC `app:readFiles`、`app:clipboardInfo`、`app:readClipboardText`、`app:readClipboardImage`、`app:importImageData`，`app:copyText` 改为 async，粘贴图片落入 `userData/chat-images`（附件名 `粘贴图片-<时间戳>.png`）。注意 Electron 45 的 `clipboard` 是异步 Web 风格 API（`read()` → `ClipboardItem.getType()` → `Blob.arrayBuffer()`），没有旧 `readImage/writeImage`。技能导入正文上限 `MAX_PROMPT_CHARS=8000`（`shared/skill-pack.js` 与 `renderer/agent-core.js` 同步），真实技能库已安装 `image-prompt` 与 `seedance-prompt-zh`（共 32 个 = 内置 30 + 导入 2），安装脚本 `scripts/install-v41-skills.js`。
 - **v4.0.0 白瓷书桌**：`porcelain.css` + `tokens.css` 落地全站浅色视觉；顶栏四入口（对话 / 智能体 / 模型 / 设置），独立「引擎」页并入「设置 → 引擎更新」，去掉右上角风格切换器、生图 / 剧本 / 分镜 / 提示词工坊与项目记忆；`Ctrl K` 全局搜索覆盖会话 / 智能体 / 模型；设置 7 节（服务与目录 / 推理参数 / 通用 / 下载与网络 / 运行日志 / 引擎更新 / 关于）；1440×900 / 1280×800 / 1180×720 三档响应式。
@@ -182,6 +187,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-e2e-orchestrator-approval.js` | Mock E2E | v4.7.0 P0-② Electron 端到端（8 项：A1 下载意图出审批卡且零副作用、A2 点击批准→落盘/下载面板/账本 verified、A3 重放决定 already-settled、A4 拒绝→rejected 且文件请求 0、A5 短 TTL（`LLAMA_APPROVAL_TTL_MS`）自动超时、A6 强杀重启待确认仍可批准且只执行一次、A7 重启已过期转 handoff、A8 非法 decision 与账本损坏后编排层不可用且不直连；隔离 userData + Mock HF（新增 8KB 迷你 GGUF 与 `/resolve/main` Range 字节响应），6 张截图；支持 `--out` / `--shots`） |
 | `test-orchestrator-recovery.js` | 单测 | v4.7.0 P1-A 恢复入口：账本权威找回（`listRecoveryItems` 三区投影 + 白名单预览脱敏 + 过期 pending 自愈 + `describe` 抛错降级）、手动对账三分支（unknown / committed→verified / not_committed 用尽→failed）、交人工幂等与只读、fail-closed（awaiting 对账/交人工被拒且账本不变、planned 被拒且零执行、对账转 planned 立即转手人工）、审批超时定时器瞬时异常退避重试收敛 handoff，14 项；支持 `--out` |
 | `test-e2e-orchestrator-recovery.js` | Mock E2E | v4.7.0 P1-A Electron 端到端（6 项：P1 重启落新对话 DOM 0 卡由侧栏「待处理操作」入口从账本找回并批准→verified + 8192B + 会话卡回填；P2 账本待确认直调对账/交人工被拒→面板拒绝 rejected 且 0 请求；P3 ambiguous 重启不重发、面板与卡片「对账/交人工」→对账 unknown 仍 ambiguous；P4 交人工 handoff 只读原因、卡片同步、重启仍只读且幂等；P5 对账 not_committed 用尽→failed 并从入口/面板移除；P6 账本损坏→入口错误态+面板仅重试无执行入口且字节不变；隔离 userData + 临时 modelsDir + 随机 Mock HF，6 张截图；支持 `--out` / `--shots`） |
+| `test-orchestrator-browser.js` | 单测 + 真实 Chrome | v4.7.0 P1-B 浏览器自动化工具接入（26 项：URL/参数/describe 契约、缺浏览器 fail-closed、代理参数与不启动拒绝、懒启动/空闲回收/dispose/自愈/串行队列、快照排除 password/hidden 与预填值、字段与按钮唯一性预检拒绝、正常提交 1 POST、慢页面轮询、无标记 matched:false、只读对账 probe、真实本地代理通道、读工具落账、审批门禁与跨实例恢复、对账命中 committed、无对账规格 unknown 保持 ambiguous→交人工、无标记 handoff(VERIFY_FAILED) 不重试、预检失败 sent:false、点击异常 sent:true→ambiguous 不重试）；需本机 Chrome/Edge，或设 `CHROME_PATH`；支持 `--out` |
+| `test-e2e-orchestrator-browser.js` | 真实 E2E | v4.7.0 P1-B Electron 端到端（10 项：E2E-1 打开网页快照卡且不含密码/隐藏/预填值、E2E-2 重新观察、E2E-3 提交表单审批 awaiting→批准 verified 恰 1 POST 字段正确、E2E-4 拒绝 0 POST、E2E-5 无成功标记 handoff(VERIFY_FAILED) 不重试、E2E-6 awaiting 关窗重启落新对话从面板批准只执行一次、E2E-7 伪造 ambiguous 对账命中 committed→verified 0 新 POST、E2E-8 无对账规格 unknown→交人工只读、E2E-9 账本损坏 fail-closed 不访问页面、E2E-10 缺按钮指令纯文本错误+模板不写账本；隔离 userData + 随机 Mock HF + 本地 fixture + 真实 Chrome，11 张截图；支持 `--out` / `--shots` / `--only=`；可用 `LLAMA_E2E_EXE` 指向打包版 exe 复跑） |
 | `test-unit-v37-engine-updater.js` | 单测 | v3.7 引擎更新器单元/集成（20 项：版本/检查更新分页与 gzip、说明清洗、下载取消 Range 续传、SHA256 拒绝、暂存解压、停服失败中止、自动回滚、手动导入与空 asset 保护、备份上限、客户端更新持久化、U19/U20 网络健壮性与 20s 总时限） |
 | `test-unit-v39-sources.js` | 单测 | v3.9 多自定义加速源与测速单元/集成（10 项：S1–S10 规范化/多源顺序/404/500 回退/摘要不符切源/全失败汇总/旧单源兼容/测速排序与推荐/测速全失败安全/测速走统一代理） |
 | `test-e2e-v39-sources.js` | Mock E2E | v3.9 设置与测速界面专项（7 项：W1 旧单源迁移/W2 三源保存与摘要 ×3/W3 拒绝 4 源与非法源/W4 测速自动重排/W5 全失败不阻塞保存/W6 首源 404 切次源升级/W7 无异常；6 张截图） |
@@ -218,12 +225,14 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
-- [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① 接入只读工具，`browser-automation` 未接入主流程；预研阶段 36 项实跑通过，含发布门禁与风险登记）
+- [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① / P0-② / P1-A 接入只读、写审批与恢复入口，`browser-automation` 已按 P1-B 接入主流程（BrowserService + browser-open/browser-observe/browser-submit + 网页助手）；预研阶段 36 项实跑通过，含发布门禁与风险登记）
 - [v4.7.0 P0-① · 只读工具接账本接线记录](docs/v4.7.0-P0-①-只读工具接账本-接线记录.md)（`model-doctor` / `hf-search` / `prompt-studio` 经主进程编排账本执行；接线单测 32/32、Electron E2E 8/8、回归 36/36 + 19/19；未改版本号、未接写工具审批卡）
 - [v4.7.0 P0-② · 写工具审批门禁任务清单与审批卡交互稿](docs/v4.7.0-P0-②-写工具审批门禁-任务清单与审批卡交互稿.md)（设计稿：试点写工具 `hf-download` 契约、`planWrite / decideApproval / operationState` IPC、审批卡 8 态与视觉规范、意图路由、威胁模型、WBS 与测试矩阵；D1–D4 已确认，已按 W1–W5 实施）
 - [v4.7.0 P0-② · 写工具审批门禁接线记录](docs/v4.7.0-P0-②-写工具审批门禁-接线记录.md)（`hf-download` 经 `planWrite → awaiting-approval → decideApproval → execute` 门禁；模型猎手下载意图改出审批卡；写门禁单测 45/45、Electron E2E 8/8、回归 wiring 32/32 + readtools E2E 8/8 + agent-orchestrator 36/36 + agent-core 19/19、3 项变异抽检全部捕获；未改版本号、未推送远端）
 - [v4.7.0 P1-A · 恢复入口与 UI 任务清单与设计稿](docs/v4.7.0-P1-A-恢复入口与UI-任务清单与设计稿.md)（设计稿：D1 侧栏「待处理操作」常驻入口、D2 三分区面板、D3 对账 / 交人工 fail-closed 网关、D4 会话审批卡统一入口、D5 事件驱动刷新；WBS R1–R5）
 - [v4.7.0 P1-A · 恢复入口与 UI 接线记录](docs/v4.7.0-P1-A-恢复入口与UI-接线记录.md)（账本权威找回待确认 / 待核对 / 已转人工；对账只对 `ambiguous` 且只读 reconcile，绝不重放，对账转 `planned` 立即转人工；恢复单测 14/14、Electron E2E 6/6、回归 写门禁 45/45 + 审批 E2E 8/8 + 只读 E2E 8/8 + wiring 32/32 + agent-orchestrator 36/36 + agent-core 19/19、5 项变异抽检全部捕获；未改版本号、未推送远端）
+- [v4.7.0 P1-B · 浏览器自动化接入任务清单与设计稿](docs/v4.7.0-P1-B-浏览器自动化接入-任务清单与设计稿.md)（设计稿：读 2 写 1 工具收敛（browser-open / browser-observe / browser-submit）、内置网页助手 browser-pilot、审批卡危险徽标与浏览器文案、系统 Chrome/Edge headless 与代理边界、打包态复跑分级；7 项推荐已确认）
+- [v4.7.0 P1-B · 浏览器自动化接入接线记录](docs/v4.7.0-P1-B-浏览器自动化接入-接线记录.md)（BrowserService + 3 工具 + 网页助手 + 快照卡/审批/恢复面板文案；浏览器单测 26/26、Electron E2E 10/10、回归 8 套全过、8 项变异全部捕获；打包 --dir 成功但打包态 E2E 因授权超时未执行；未改版本号、未推送远端）
 - [v4.6.1 验收记录](docs/v4.6.1-验收记录.md)（系统代理自动跟随 + 引擎 b13800；单测 10/10、代理 UI E2E 4/4、全量回归与打包冒烟通过；暂不推送 GitHub）
 - [v4.6.0 验收记录](docs/v4.6.0-验收记录.md)（视频增强与缓存治理专项 E2E 7/7 + 全量回归 + 打包冒烟；暂不推送 GitHub）
 - [v4.3.0 需求整理与专业方案](docs/v4.3.0-需求整理与专业方案.md)

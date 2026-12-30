@@ -288,6 +288,8 @@ async function launchChrome({ chromePath, headless = true, windowSize = '1200,80
 }
 
 // 页面内采集脚本：只读取可见的可交互/地标元素，连同最近的业务容器文本一起返回
+// 安全约束（v4.7.0 P1-B）：排除 password / hidden 输入（密码框永远不进入观测结果与账本）；
+// 字段名称不再无条件用 el.value 作为回退（预填值可能是隐私数据），仅 submit/button/reset 允许用 value 当标签。
 const COLLECT_EXPR = `(() => {
   const sel = 'button, [role="button"], a[href], input, textarea, select, [data-testid], h1, h2, [role="tab"]';
   const visible = (el) => {
@@ -295,12 +297,14 @@ const COLLECT_EXPR = `(() => {
     const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
   };
+  const sensitive = (el) => el.tagName === 'INPUT' && (el.type === 'password' || el.type === 'hidden');
   const roleOf = (el) => el.getAttribute('role') || ({ BUTTON: 'button', A: 'link', INPUT: 'textbox', TEXTAREA: 'textbox', SELECT: 'combobox', H1: 'heading', H2: 'heading' }[el.tagName] || el.tagName.toLowerCase());
   const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
-  const els = Array.from(document.querySelectorAll(sel)).filter(visible);
+  const labelValue = (el) => (el.tagName === 'INPUT' && (el.type === 'submit' || el.type === 'button' || el.type === 'reset')) ? el.value : '';
+  const els = Array.from(document.querySelectorAll(sel)).filter((el) => visible(el) && !sensitive(el));
   const nodes = els.map((el) => {
     const box = el.closest('form, section, article, li, [role="form"], [data-business-container]') || el.parentElement;
-    const name = norm(el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || el.value || el.getAttribute('name') || '').slice(0, 80);
+    const name = norm(el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || labelValue(el) || el.getAttribute('name') || '').slice(0, 80);
     return {
       role: roleOf(el),
       name,
@@ -452,6 +456,43 @@ class BrowserAutomation {
     }
   }
 
+  /**
+   * 读取当前页的可见文本（document.body.innerText，截断 4000 字符）与地址。
+   * 仅用于成功标记 / 对账标记匹配；内容不写入账本全文。
+   */
+  async pageState() {
+    if (!this.active) return { ok: false, error: 'no-active-target', url: '', text: '' };
+    if (this.active.detached) return { ok: false, error: 'target-detached', url: '', text: '' };
+    try {
+      const r = await this.conn.send(
+        'Runtime.evaluate',
+        {
+          expression:
+            'JSON.stringify({ url: location.href, text: (document.body && document.body.innerText ? String(document.body.innerText) : "").slice(0, 4000) })',
+          returnByValue: true
+        },
+        this.active.sessionId
+      );
+      if (r.exceptionDetails || !r.result || typeof r.result.value !== 'string') {
+        return { ok: false, error: 'page-state-failed', url: '', text: '' };
+      }
+      const parsed = JSON.parse(r.result.value);
+      return { ok: true, url: String(parsed.url || ''), text: String(parsed.text || '') };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err), url: '', text: '' };
+    }
+  }
+
+  async visibleText() {
+    const s = await this.pageState();
+    return s.ok ? { ok: true, text: s.text } : { ok: false, error: s.error, text: '' };
+  }
+
+  async currentUrl() {
+    const s = await this.pageState();
+    return s.ok ? { ok: true, url: s.url } : { ok: false, error: s.error, url: '' };
+  }
+
   async _captureSnapshot(sess) {
     const previousGroup = this._group;
     const gen = ++this.snapshotGeneration;
@@ -586,18 +627,37 @@ class BrowserAutomation {
       return { action: { ok: false, type: action.type, executed: false, error: 'missing-handle' }, observation: null };
     }
 
+    let dispatched = false;
     let outcome;
     try {
-      if (action.type === 'click') outcome = await this._callClick(handle.objectId, this.active.sessionId);
-      else if (action.type === 'fill') outcome = await this._callFill(handle.objectId, action.value, this.active.sessionId);
-      else outcome = { ok: false, error: `unsupported-action: ${action.type}` };
+      if (action.type === 'click') {
+        dispatched = true;
+        outcome = await this._callClick(handle.objectId, this.active.sessionId);
+      } else if (action.type === 'fill') {
+        dispatched = true;
+        outcome = await this._callFill(handle.objectId, action.value, this.active.sessionId);
+      } else {
+        outcome = { ok: false, error: `unsupported-action: ${action.type}` };
+      }
     } catch (err) {
       outcome = { ok: false, error: (err && err.message) || String(err) };
     }
 
     const observation = opts.observeAfter === false ? null : await this.observe();
+    const ok = outcome.ok === true;
     return {
-      action: { ok: outcome.ok === true, type: action.type, executed: outcome.ok === true, error: outcome.error || null, relocated, value: outcome.value },
+      // dispatched：是否已真正尝试把动作发给页面（stale/重定位/无句柄等前置失败为 false）；
+      // uncertain：已发给页面但没有确认成功 —— 对不可逆动作（click）必须按「结果未知」处理（sent:true）
+      action: {
+        ok,
+        type: action.type,
+        executed: ok,
+        dispatched,
+        uncertain: dispatched && !ok,
+        error: outcome.error || null,
+        relocated,
+        value: outcome.value
+      },
       observation
     };
   }
@@ -648,7 +708,7 @@ class BrowserAutomation {
       'Runtime.callFunctionOn',
       {
         objectId,
-        functionDeclaration: 'function(v){ if (this.isConnected !== true) return { ok:false, error:"detached" }; this.focus(); this.value = v; this.dispatchEvent(new Event("input", { bubbles:true })); this.dispatchEvent(new Event("change", { bubbles:true })); return { ok:true, value: this.value }; }',
+        functionDeclaration: 'function(v){ if (this.isConnected !== true) return { ok:false, error:"detached" }; if (this.tagName === "INPUT" && this.type === "password") return { ok:false, error:"SENSITIVE_FIELD_BLOCKED" }; this.focus(); this.value = v; this.dispatchEvent(new Event("input", { bubbles:true })); this.dispatchEvent(new Event("change", { bubbles:true })); return { ok:true, value: this.value }; }',
         arguments: [{ value: value === undefined || value === null ? '' : String(value) }],
         returnByValue: true
       },
@@ -809,6 +869,33 @@ class BrowserAutomation {
     if (!sess) throw new Error(`未知 target：${targetId}`);
     await this.conn.send('Page.bringToFront', {}, sess.sessionId);
     return this._readFocus(sess.sessionId);
+  }
+
+  /**
+   * 显式切换 active 到指定 target：attach → bringToFront → 重读真实焦点，只有 focused && visible 才切换。
+   * 用于从提交临时页签切回常驻页面（P1-B BrowserService）。
+   */
+  async focusTarget(targetId) {
+    const targets = await this.listTargets();
+    if (!targets.some((t) => t.targetId === targetId)) return { ok: false, reason: 'target-not-found', targetId };
+    let sess;
+    try {
+      sess = await this._attach(targetId);
+    } catch (err) {
+      return { ok: false, reason: 'attach-failed', targetId, error: (err && err.message) || String(err) };
+    }
+    try {
+      await this.conn.send('Page.bringToFront', {}, sess.sessionId);
+    } catch (err) {
+      return { ok: false, reason: 'bring-failed', targetId, error: (err && err.message) || String(err) };
+    }
+    const focus = await this._readFocus(sess.sessionId).catch((e) => ({ focused: false, visible: false, error: e.message }));
+    if (focus && focus.focused === true && focus.visible === true) {
+      if (!this.active || this.active.targetId !== targetId) this._switchActive(sess, focus);
+      else this.lastFocus = focus;
+      return { ok: true, focus, targetId };
+    }
+    return { ok: false, reason: 'focus-not-acquired', focus, targetId };
   }
 
   // ---------- 内部 ----------

@@ -4439,6 +4439,7 @@
       if (toolRunning) els.input.placeholder = '工具正在执行或整理结果…';
       else if (agent.id === 'model-scout') els.input.placeholder = '描述你想要的模型（如「16G 显卡最新开源模型」）或直接输入 作者/仓库名…';
       else if (agent.id === 'model-doctor') els.input.placeholder = '例如：帮我体检整个模型目录 / 为什么模型加载报错（无需启动对话模型）';
+      else if (agent.id === 'browser-pilot') els.input.placeholder = '输入网址打开网页（如「打开 https://example.com」）、「重新观察」，或发送「提交表单」查看模板…';
       else els.input.placeholder = `告诉「${agent.name}」要执行什么任务…`;
     } else if (!ready) els.input.placeholder = '服务未启动 — 点击左侧「启动服务」';
     else if (!selectedModel) els.input.placeholder = '未发现模型 — 请先到「模型」工作区添加 .gguf 模型';
@@ -10076,6 +10077,81 @@
             const picked = q.options.find((o) => o.value === selections[q.key]) || q.options[0];
             return `${i + 1}. **${q.title}** → ${picked.label}`;
           }).join('\n');
+      } else if (toolKey === 'browser') {
+        // v4.7.0 P1-B：网页助手（确定性指令：打开 / 重新观察 走只读工具；提交表单 先出审批卡）
+        const BCmd = window.BrowserCommand;
+        const parsed = BCmd.parseBrowserCommand(userText);
+        if (parsed.kind === 'open' || parsed.kind === 'observe') {
+          const isOpen = parsed.kind === 'open';
+          const res = isOpen
+            ? await runOrchestratedRead('browser-open', { url: parsed.url }, null)
+            : await runOrchestratedRead('browser-observe', {}, null);
+          if (!res.ok) throw new Error((res.error && res.error.message) || (isOpen ? '打开网页失败' : '重新观察失败'));
+          const r = res.result || {};
+          const nodes = Array.isArray(r.nodes) ? r.nodes : [];
+          data = {
+            kind: 'browser-page',
+            mode: parsed.kind,
+            operationId: res.operationId || '',
+            requestedUrl: isOpen ? parsed.url : '',
+            url: r.finalUrl || r.url || (isOpen ? parsed.url : ''),
+            title: r.title || '',
+            nodes,
+            nodeCount: Number.isFinite(Number(r.nodeCount)) ? Number(r.nodeCount) : nodes.length,
+            totalNodes: Number.isFinite(Number(r.totalNodes)) ? Number(r.totalNodes) : nodes.length,
+            truncated: !!r.truncated
+          };
+          summary = `已${isOpen ? '打开网页' : '重新观察当前页面'}「${data.title || data.url}」，读取到 ${data.totalNodes} 个可见元素${data.truncated ? `（仅展示前 ${nodes.length} 个）` : ''}。可继续发送「重新观察」，或发送「提交表单」发起需审批的提交。`;
+          content = browserPageToMarkdown(data);
+        } else if (parsed.kind === 'submit') {
+          const orchReady = await orchestratorAvailable();
+          if (!orchReady) {
+            data = { kind: 'tool-error', message: '编排层不可用，浏览器提交已停用：本次没有打开提交页面，也没有点击任何按钮。请检查本机数据目录后重启启动台再试。' };
+            summary = '编排层不可用，浏览器提交已停用';
+            content = `**编排层不可用**\n\n审批账本不可用，浏览器提交已停用；本次没有打开任何页面，也没有点击提交。\n\n排查建议：\n1. 关闭启动台后检查用户数据目录下的 \`orchestrator-ledger.json\` 是否损坏或被占用；\n2. 如已损坏，可先备份该文件再移除，然后重启启动台重新发起。`;
+          } else {
+            const plan = await planOrchestratedWrite({ tool: 'browser-submit', args: parsed.args, meta: { source: 'executeToolTurn', agent: 'browser-pilot' } });
+            if (plan && plan.ok === true && plan.status === 'awaiting-approval') {
+              const pv = plan.preview || {};
+              data = {
+                kind: 'approval',
+                tool: plan.tool || 'browser-submit',
+                toolLabel: pv.toolLabel || '浏览器 · 提交表单',
+                operationId: plan.operationId,
+                approvalId: plan.approvalId,
+                risk: plan.risk || 'write',
+                danger: !!plan.danger,
+                title: plan.title || pv.title || '向网页提交表单',
+                preview: pv,
+                expiresAt: plan.expiresAt,
+                ttlMs: plan.ttlMs,
+                phase: 'awaiting',
+                decision: '',
+                statusNote: '',
+                reason: '',
+                webResult: null
+              };
+              summary = '';
+              content =
+                `## 等待你确认：向网页提交表单\n\n` +
+                `- 页面：${parsed.args.url}\n` +
+                `- 操作编号：\`${plan.operationId}\`\n` +
+                `- 审批编号：\`${plan.approvalId}\`\n\n` +
+                `请在上方卡片点击「${pv.approveLabel || '批准并提交'}」或「拒绝」；**批准前不会打开提交页面、不会填写字段、也不会点击提交**。审批有效期约 ${Math.max(1, Math.round((Number(plan.ttlMs) || 600000) / 60000))} 分钟。`;
+            } else {
+              const why = (plan && plan.error && plan.error.message) || (plan && plan.code) || '审批门禁不可用';
+              // fail-closed：写工具没有直连兜底，审批没建成就不提交
+              data = { kind: 'tool-error', message: `未能发起提交审批：${why}` };
+              summary = data.message;
+              content = `**未能发起提交审批**\n\n${why}\n\n写工具必须经过审批门禁，本次没有打开任何提交页面，也没有点击提交。请稍后重新发起。`;
+            }
+          }
+        } else {
+          // help / submit-invalid：纯文字提示 + 模板，不出审批卡，不写账本
+          data = null;
+          summary = '';
+          content = BCmd.formatSubmitHelp(parsed.kind === 'submit-invalid' ? parsed.error : '');
+        }
       } else {
         // 模型猎手（HF 检索 / 推荐 / 详情 / 下载）
         const repoMatch = /(?<![\w./])([A-Za-z0-9](?:[A-Za-z0-9_.-]{0,95}[A-Za-z0-9])?)\/([A-Za-z0-9](?:[A-Za-z0-9_.-]{1,95}[A-Za-z0-9])?)(?![\w/])/i.exec(userText);
@@ -10210,7 +10286,14 @@
     msg.content = content;
     msg.ts = Date.now();
     if (!conv.title || conv.title === '新对话') {
-      const toolTitleTag = toolKey === 'model-doctor' ? '模型体检' : toolKey === 'prompt-studio' ? '提示词工坊' : '模型检索';
+      const toolTitleTag =
+        toolKey === 'model-doctor'
+          ? '模型体检'
+          : toolKey === 'prompt-studio'
+            ? '提示词工坊'
+            : toolKey === 'browser'
+              ? (data && data.kind === 'approval' ? '网页提交' : '网页浏览')
+              : '模型检索';
       conv.title = `${toolTitleTag} · ${core.makeTitle(userText)}`;
     }
     conv.updatedAt = Date.now();
@@ -10311,6 +10394,7 @@
       if (Number(st.ttlMs) > 0) data.ttlMs = Number(st.ttlMs);
     }
     if (st.resultSummary && st.resultSummary.taskId) data.taskId = st.resultSummary.taskId;
+    if (st.resultSummary && st.resultSummary.kind === 'browser-submit') data.webResult = st.resultSummary;
     if (st.error && st.error.message) data.statusNote = st.error.message;
     if (phase === 'verified') registerApprovedDownload(data);
     return true;
@@ -10329,7 +10413,7 @@
       if (!target) return;
       const data = target.msg.toolData;
       if (!data || data.kind !== 'approval') return;
-      const snap = () => JSON.stringify([data.phase, !!data.deciding, data.expiresAt || 0, data.taskId || '', data.statusNote || '', data.reason || '', data.approvalStatus || '']);
+      const snap = () => JSON.stringify([data.phase, !!data.deciding, data.expiresAt || 0, data.taskId || '', data.statusNote || '', data.reason || '', data.approvalStatus || '', data.webResult ? [data.webResult.matched, data.webResult.matchedBy || '', data.webResult.waitedMs || 0] : '']);
       const before = snap();
       const applied = applyApprovalState(data, st);
       if (applied && snap() !== before) {
@@ -10381,6 +10465,16 @@
           if (ops === 'verified') {
             data.phase = 'verified';
             if (resp.result && resp.result.taskId) data.taskId = resp.result.taskId;
+            if (resp.result && typeof resp.result.matched === 'boolean') {
+              data.webResult = {
+                matched: resp.result.matched,
+                matchedBy: resp.result.matchedBy || '',
+                matchedText: resp.result.matchedText || '',
+                waitedMs: Number(resp.result.waitedMs) || 0,
+                finalUrl: resp.result.finalUrl || '',
+                title: resp.result.title || ''
+              };
+            }
           } else if (ops === 'failed') {
             data.phase = 'failed';
             data.statusNote = (resp.error && resp.error.message) || data.statusNote || '';
@@ -10962,6 +11056,219 @@
     recoveryRefreshSafe();
   }
 
+  function escapeMdPageText(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function browserPageToMarkdown(data) {
+    const BCmd = window.BrowserCommand;
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    const lines = [];
+    lines.push(`## 网页快照：${escapeMdPageText(data.title || data.url || '')}`, '');
+    lines.push(`- 地址：${escapeMdPageText(data.url || data.requestedUrl || '')}`);
+    lines.push(`- 可见元素：${Number(data.totalNodes) || nodes.length} 个${data.truncated ? `（仅展示前 ${nodes.length} 个）` : ''}`, '');
+    nodes.forEach((n, i) => {
+      const role = BCmd ? BCmd.roleLabelOf(n.role) : String(n.role || '元素');
+      const name = escapeMdPageText(n.name || '（无名称）');
+      const tid = n.testId ? ` \`#${escapeMdPageText(n.testId)}\`` : '';
+      const ctx = n.containerText ? ` — ${escapeMdPageText(n.containerText)}` : '';
+      lines.push(`${i + 1}. **${role}** · ${name}${tid}${ctx}`);
+    });
+    if (!nodes.length) lines.push('当前页面上没有发现可读取的可见元素（按钮、链接、输入框、标题等）。');
+    lines.push('', '仅读取当前页面可见元素与可见文本，并在本机处理；不读取密码框、Cookie 或本地存储；页面内容不会上传。提交表单需先审批，点击后不会自动重试。');
+    return lines.join('\n');
+  }
+
+  /** 网页助手快照卡（.bw-*）：全部用 textContent 构建，页面文本绝不拼 innerHTML */
+  function buildBrowserPageEl(data) {
+    const wrap = document.createElement('div');
+    wrap.className = 'bw-card';
+    const BCmd = window.BrowserCommand;
+    const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+    const head = document.createElement('div');
+    head.className = 'bw-head';
+    head.append(apNode('span', 'bw-tag', data.mode === 'observe' ? '重新观察' : '页面快照'));
+    head.append(apNode('span', 'bw-count', `${Number(data.totalNodes) || nodes.length} 个可见元素`));
+    wrap.append(head);
+    wrap.append(apNode('div', 'bw-url mono', String(data.url || data.requestedUrl || '')));
+    if (data.title) wrap.append(apNode('div', 'bw-title', String(data.title)));
+    if (!nodes.length) {
+      wrap.append(apNode('div', 'bw-empty', '当前页面上没有发现可读取的可见元素（按钮、链接、输入框、标题等）。'));
+    } else {
+      const list = document.createElement('div');
+      list.className = 'bw-nodes';
+      for (const n of nodes) {
+        const row = document.createElement('div');
+        row.className = 'bw-node';
+        row.append(apNode('span', 'bw-role', BCmd ? BCmd.roleLabelOf(n && n.role) : String((n && n.role) || '元素')));
+        row.append(apNode('b', 'bw-name', String((n && n.name) || '（无名称）')));
+        if (n && n.testId) row.append(apNode('span', 'bw-testid mono', `#${n.testId}`));
+        if (n && n.containerText) row.append(apNode('span', 'bw-ctx', String(n.containerText)));
+        list.append(row);
+      }
+      wrap.append(list);
+      if (data.truncated) wrap.append(apNode('div', 'bw-trunc', `仅显示前 ${nodes.length} 个可见元素（共 ${Number(data.totalNodes) || nodes.length} 个）`));
+    }
+    wrap.append(apNode('div', 'bw-sec', '仅读取当前页面可见元素与可见文本，并在本机处理；不读取密码框、Cookie 或本地存储；页面内容不会上传。提交表单需先审批，点击后不会自动重试。'));
+    return wrap;
+  }
+
+  function webApprovalViewOf(data, base) {
+    const phase = data.phase || 'awaiting';
+    const ttlMs = Number(data.ttlMs) || 0;
+    const ttlText = ttlMs >= 60000 ? `${Math.round(ttlMs / 60000)} 分钟` : `${Math.max(1, Math.round(ttlMs / 1000))} 秒`;
+    const note = data.statusNote || '';
+    const rows = base.rows || [];
+    const pageRow = rows.find((r) => r && r.label === '页面') || rows[0] || null;
+    const wr = data.webResult && typeof data.webResult === 'object' ? data.webResult : null;
+    if (phase === 'awaiting') {
+      if (data.deciding) return { ...base, right: { text: '正在提交…' }, actions: 'busy', hint: '正在提交，请稍候' };
+      return { ...base, right: { expiresAt: Number(data.expiresAt) || 0 }, actions: 'approve' };
+    }
+    if (phase === 'executing') {
+      return {
+        ...base,
+        icoCls: 'ico-run',
+        icoInner: 'ring',
+        kicker: '已批准',
+        kCls: 'k-run',
+        right: { text: '执行中…' },
+        state: { cls: 'is-run', spin: true, b: '已批准 · 正在打开网页并提交…', subs: [{ text: '将先做唯一性预检，再填写并点击一次提交。' }] },
+        actions: 'busy',
+        hint: '已提交，不可重复操作'
+      };
+    }
+    if (phase === 'verified') {
+      const subs = [];
+      if (wr) {
+        const by = wr.matchedBy === 'url' ? '地址' : '页面文字';
+        const hit = wr.matchedText ? `「${String(wr.matchedText).slice(0, 80)}」` : '';
+        subs.push({ text: `命中${by}${hit} · 等待 ${Number(wr.waitedMs) || 0} ms` });
+        if (wr.finalUrl) subs.push({ text: String(wr.finalUrl), mono: true });
+      } else {
+        subs.push({ text: '成功标记已在页面出现。' });
+      }
+      return {
+        ...base,
+        icoCls: 'ico-ok',
+        icoInner: '✓',
+        kicker: '已完成',
+        kCls: 'k-ok',
+        right: { text: '已记录 · verified' },
+        state: { cls: 'is-ok', mark: '✓', b: '已提交并确认成功', subs },
+        rows: [pageRow].filter(Boolean),
+        note: '',
+        footLeft: '已核验：成功标记已在页面出现'
+      };
+    }
+    if (phase === 'rejected') {
+      return {
+        ...base,
+        dim: true,
+        icoCls: 'ico-no',
+        icoInner: '✕',
+        kicker: '已拒绝',
+        kCls: 'k-no',
+        right: { text: '未执行' },
+        state: {
+          cls: 'is-no',
+          mark: '✕',
+          b: '已拒绝 · 未执行任何操作',
+          subs: [{ text: '未打开提交页面，未填写任何内容，也未点击提交。重复回复或迟到的「批准」不会让它复活。' }]
+        },
+        rows: [pageRow].filter(Boolean),
+        note: ''
+      };
+    }
+    if (phase === 'expired') {
+      return {
+        ...base,
+        dim: true,
+        icoCls: 'ico-exp',
+        icoInner: '–',
+        kicker: '已超时',
+        kCls: 'k-exp',
+        right: { text: '未执行' },
+        state: {
+          cls: 'is-exp',
+          mark: '–',
+          b: '审批已超时失效 · 未执行任何操作',
+          subs: [{ text: `超过 ${ttlText}未确认，本次请求自动作废；如需提交，请重新发送「提交表单」指令。` }]
+        },
+        rows: [pageRow].filter(Boolean),
+        note: ''
+      };
+    }
+    if (phase === 'failed') {
+      return {
+        ...base,
+        icoCls: 'ico-bad',
+        icoInner: '✕',
+        kicker: '执行失败',
+        kCls: 'k-bad',
+        pillBad: true,
+        right: { text: '已记录 · failed' },
+        state: {
+          cls: 'is-bad',
+          mark: '✕',
+          b: '执行失败 · 未提交任何内容',
+          subs: [{ text: note || '页面预检或打开阶段未通过' }, { text: '点击提交前已停止，未产生任何外部副作用。' }]
+        },
+        rows: [pageRow].filter(Boolean),
+        note: '',
+        footLeft: '失败原因来自浏览器预检或页面打开阶段'
+      };
+    }
+    if (phase === 'ambiguous') {
+      return {
+        ...base,
+        icoCls: 'ico-warn',
+        icoInner: '?',
+        kicker: '结果待核对',
+        kCls: 'k-warn',
+        right: { text: '不自动重试' },
+        state: {
+          cls: 'is-warn',
+          mark: '?',
+          b: '请求已发出，但没有收到结果',
+          subs: [{ text: '已点击提交但结果未知（响应超时或进程中断）。为避免重复提交，不会自动重试；请点「对账」核对（需提供对账页），仍无法确认时可「交人工」处理。' }]
+        },
+        rows: [pageRow].filter(Boolean),
+        note: '',
+        actions: 'resolve',
+        hint: '只读对账 · 不会重新提交',
+        footLeft: '状态保留在编排账本，等待对账或交人工'
+      };
+    }
+    let bText = '需要你人工处理';
+    let subText = note || '自动化已停止，请人工确认后再决定是否重新发送。';
+    const reason = data.reason || '';
+    if (phase === 'resume-required' || reason === 'resume-required') {
+      bText = '已批准但上次未执行，已停止自动化';
+      subText = '为避免重复操作，批准不会跨重启自动执行；如需提交，请重新发送「提交表单」指令。';
+    } else if (reason === 'VERIFY_FAILED') {
+      bText = '结果校验未通过，已停止自动化';
+      subText = (note ? `${note}；` : '') + '已点击提交但未看到成功标记，可能已提交，不会自动重试；请人工确认后再决定是否重新发送。';
+    } else if (reason === 'approval-stale-binding') {
+      bText = '审批已失效，未执行任何操作';
+      subText = note || '审批绑定的参数已变化（或账本被改写），本次审批已作废。请重新发送「提交表单」指令。';
+    } else if (reason === 'approval-timeout') {
+      return webApprovalViewOf({ ...data, phase: 'expired' }, base);
+    }
+    return {
+      ...base,
+      icoCls: 'ico-warn',
+      icoInner: '!',
+      kicker: '需人工处理',
+      kCls: 'k-warn',
+      right: { text: '已记录 · handoff' },
+      state: { cls: 'is-warn', mark: '!', b: bText, subs: [{ text: subText }] },
+      rows: [pageRow].filter(Boolean),
+      note: '',
+      footLeft: 'handoff 状态永不自动执行'
+    };
+  }
+
   function approvalViewOf(data) {
     const phase = data.phase || 'awaiting';
     const pv = data.preview || {};
@@ -10997,6 +11304,7 @@
       hint: pv.hint || '',
       footLeft: '审批与执行结果会记录在编排账本'
     };
+    if (data.tool === 'browser-submit') return webApprovalViewOf(data, base);
     if (phase === 'awaiting') {
       if (data.deciding) {
         return { ...base, right: { text: '正在提交…' }, actions: 'busy', hint: '正在提交，请稍候' };
@@ -11275,7 +11583,7 @@
 
     if (msg.toolPending) {
       box.classList.add('is-pending');
-      box.innerHTML = `<div class="tc-pending"><span class="typing"><i></i><i></i><i></i></span><div><b>正在执行本机工具…</b><p>模型医生直接读取模型文件头 / llama 运行日志；模型猎手直接连接 Hugging Face 检索与推荐。全程不需要对话模型在线。</p></div></div>`;
+      box.innerHTML = `<div class="tc-pending"><span class="typing"><i></i><i></i><i></i></span><div><b>正在执行本机工具…</b><p>模型医生读取模型文件头 / 模型猎手连接 Hugging Face / 网页助手用本机无头浏览器读取页面可见元素；提交表单须先审批。全程不需要对话模型在线。</p></div></div>`;
       return wrap;
     }
 
@@ -11394,6 +11702,8 @@
       more.textContent = '完整量化与配件选择';
       footBtns.append(more);
       box.append(footBtns);
+    } else if (data.kind === 'browser-page') {
+      box.append(buildBrowserPageEl(data));
     } else if (data.kind === 'tool-error') {
       const errBox = document.createElement('div');
       errBox.className = 'tc-error-text';

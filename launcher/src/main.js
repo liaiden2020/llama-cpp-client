@@ -24,6 +24,7 @@ const mediaGc = require('./main/media-gc');
 const mediaTools = require('./main/media-tools');
 const whisperRunner = require('./main/whisper-runner');
 const { createOrchestratorService } = require('./main/orchestrator-service');
+const { createBrowserService } = require('./main/browser-service');
 
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
@@ -2972,6 +2973,17 @@ function getHfService() {
 // 并把不可用状态抛给调用方，由渲染层回退旧直连只读路径。
 // ---------------------------------------------------------------------------
 
+// v4.7.0 P1-B：浏览器自动化主进程单例（懒启动系统 Chrome/Edge headless）
+// 代理与 system-proxy 一致：settings.netProxy || detectSystemProxy()，作为 --proxy-server 启动参数传入
+let browserService = null;
+function getBrowserService() {
+  if (browserService) return browserService;
+  browserService = createBrowserService({
+    getProxy: () => settings.netProxy || detectSystemProxy()
+  });
+  return browserService;
+}
+
 let orchestratorService = null;
 let orchestratorInitError = null;
 function getOrchestratorService() {
@@ -2989,7 +3001,8 @@ function getOrchestratorService() {
         diagnoseModelReport: (opts) => diagnoseModelReport(opts),
         probeHardware: (force) => probeHardware(force),
         getHfService: () => getHfService(),
-        getModelsDir: () => settings.modelsDir || ''
+        getModelsDir: () => settings.modelsDir || '',
+        getBrowserService: () => getBrowserService()
       },
       eventSink: (evt) => {
         if (!evt) return;
@@ -3435,6 +3448,11 @@ if (!gotLock) {
     }
     try {
       if (orchestratorService) orchestratorService.dispose();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (browserService) browserService.dispose().catch(() => {});
     } catch {
       /* 忽略 */
     }
