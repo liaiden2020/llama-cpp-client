@@ -30,6 +30,11 @@ const MIN_WAIT_MS = 500;
 const MAX_WAIT_MS = 10000;
 const DEFAULT_WAIT_MS = 5000;
 const MAX_ARGS_BYTES = 16 * 1024;
+const MAX_QUERY_LEN = 200;
+const MAX_SEARCH_LIMIT = 10;
+const MAX_FIND_LIMIT = 10;
+const MIN_READ_CHARS = 1000;
+const MAX_READ_CHARS = 20000;
 
 const FIELD_ROLES = Object.freeze(['textbox', 'combobox']);
 const SUBMIT_ROLES = Object.freeze(['button']);
@@ -83,6 +88,54 @@ function validateBrowserObserveArgs(args) {
   const keys = Object.keys(args);
   if (keys.length) return [`browser-observe 不接受参数：${keys.join(', ')}`];
   return [];
+}
+
+function validateWebSearchArgs(args) {
+  const errors = [];
+  if (!isPlainObject(args)) return ['web-search 参数应为对象 { query, limit? }'];
+  const extra = Object.keys(args).filter((k) => k !== 'query' && k !== 'limit');
+  if (extra.length) errors.push(`web-search 不允许的字段：${extra.join(', ')}`);
+  if (typeof args.query !== 'string' || !args.query.trim()) errors.push('query 必须是非空字符串');
+  else if (args.query.trim().length > MAX_QUERY_LEN) errors.push(`query 不能超过 ${MAX_QUERY_LEN} 字符`);
+  if (args.limit !== undefined) {
+    if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > MAX_SEARCH_LIMIT) {
+      errors.push(`limit 必须是 1–${MAX_SEARCH_LIMIT} 之间的整数`);
+    }
+  }
+  return errors;
+}
+
+function validateBrowserReadArgs(args) {
+  if (args === undefined) return [];
+  if (!isPlainObject(args)) return ['browser-read 参数应为对象 { url?, maxChars? }'];
+  const errors = [];
+  const extra = Object.keys(args).filter((k) => k !== 'url' && k !== 'maxChars');
+  if (extra.length) errors.push(`browser-read 不允许的字段：${extra.join(', ')}`);
+  if (args.url !== undefined) {
+    const u = validateUrlString(args.url);
+    if (!u.ok) errors.push(`url：${u.message}`);
+  }
+  if (args.maxChars !== undefined) {
+    if (!Number.isInteger(args.maxChars) || args.maxChars < MIN_READ_CHARS || args.maxChars > MAX_READ_CHARS) {
+      errors.push(`maxChars 必须是 ${MIN_READ_CHARS}–${MAX_READ_CHARS} 之间的整数`);
+    }
+  }
+  return errors;
+}
+
+function validateBrowserFindArgs(args) {
+  const errors = [];
+  if (!isPlainObject(args)) return ['browser-find 参数应为对象 { query, limit? }'];
+  const extra = Object.keys(args).filter((k) => k !== 'query' && k !== 'limit');
+  if (extra.length) errors.push(`browser-find 不允许的字段：${extra.join(', ')}`);
+  if (typeof args.query !== 'string' || !args.query.trim()) errors.push('query 必须是非空字符串');
+  else if (args.query.trim().length > MAX_QUERY_LEN) errors.push(`query 不能超过 ${MAX_QUERY_LEN} 字符`);
+  if (args.limit !== undefined) {
+    if (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > MAX_FIND_LIMIT) {
+      errors.push(`limit 必须是 1–${MAX_FIND_LIMIT} 之间的整数`);
+    }
+  }
+  return errors;
 }
 
 function targetErrors(raw, roles, at, errors) {
@@ -308,7 +361,8 @@ function buildBrowserToolDefs(deps = {}) {
     risk: 'read',
     approval: 'none',
     maxAttempts: 1,
-    description: '用本机无头浏览器打开网页并返回可见元素快照（只读）',
+    persistResult: false,
+    description: '用本机无头浏览器打开网页并返回可见元素快照（只读；快照正文只在进程内使用，不整页落账本）',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -319,6 +373,16 @@ function buildBrowserToolDefs(deps = {}) {
     },
     validate(args) {
       return validateBrowserOpenArgs(args);
+    },
+    ledgerSummary(result) {
+      return {
+        url: result && (result.finalUrl || result.url),
+        title: result && result.title,
+        nodeCount: result && result.nodeCount,
+        totalNodes: result && result.totalNodes,
+        truncated: !!(result && result.truncated),
+        ephemeral: true
+      };
     },
     async invoke(args) {
       const svc = getBrowserService();
@@ -350,7 +414,8 @@ function buildBrowserToolDefs(deps = {}) {
     risk: 'read',
     approval: 'none',
     maxAttempts: 1,
-    description: '重新观察当前浏览器页面的可见元素（只读）',
+    persistResult: false,
+    description: '重新观察当前浏览器页面的可见元素（只读；快照正文只在进程内使用，不整页落账本）',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -358,6 +423,16 @@ function buildBrowserToolDefs(deps = {}) {
     },
     validate(args) {
       return validateBrowserObserveArgs(args);
+    },
+    ledgerSummary(result) {
+      return {
+        url: result && (result.finalUrl || result.url),
+        title: result && result.title,
+        nodeCount: result && result.nodeCount,
+        totalNodes: result && result.totalNodes,
+        truncated: !!(result && result.truncated),
+        ephemeral: true
+      };
     },
     async invoke(args) {
       const svc = getBrowserService();
@@ -379,6 +454,166 @@ function buildBrowserToolDefs(deps = {}) {
           title: result.title || '',
           nodeCount: result.nodes.length,
           truncated: !!result.truncated
+        }
+      };
+    }
+  };
+
+  const webSearch = {
+    name: 'web-search',
+    risk: 'read',
+    approval: 'none',
+    maxAttempts: 1,
+    persistResult: false,
+    description: '用本机无头浏览器联网搜索，返回结果标题、链接与摘要（只读）',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['query'],
+      properties: {
+        query: { type: 'string', minLength: 1 },
+        limit: { type: 'integer', minimum: 1, maximum: MAX_SEARCH_LIMIT }
+      }
+    },
+    validate(args) {
+      return validateWebSearchArgs(args);
+    },
+    ledgerSummary(result) {
+      return {
+        query: result && result.query,
+        engine: result && result.engine,
+        resultCount: result && Array.isArray(result.results) ? result.results.length : 0
+      };
+    },
+    async invoke(args) {
+      const svc = getBrowserService();
+      try {
+        return await svc.search(String(args.query || '').trim(), { limit: args.limit });
+      } catch (err) {
+        throw toToolError(err, 'SEARCH_FAILED', '联网搜索失败', false);
+      }
+    },
+    verify(result) {
+      if (!result || typeof result !== 'object' || !Array.isArray(result.results)) {
+        return { ok: false, error: { message: '搜索返回结构异常（缺少 results）' } };
+      }
+      return {
+        ok: true,
+        evidence: {
+          kind: 'web-search',
+          query: String(result.query || ''),
+          engine: String(result.engine || ''),
+          resultCount: result.results.length
+        }
+      };
+    }
+  };
+
+  const browserRead = {
+    name: 'browser-read',
+    risk: 'read',
+    approval: 'none',
+    maxAttempts: 1,
+    persistResult: false,
+    description: '读取指定网址或当前已打开网页的正文（标题、段落、字符数；只读，正文不整页落账本）',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        url: { type: 'string', minLength: 1 },
+        maxChars: { type: 'integer', minimum: MIN_READ_CHARS, maximum: MAX_READ_CHARS }
+      }
+    },
+    validate(args) {
+      return validateBrowserReadArgs(args);
+    },
+    ledgerSummary(result) {
+      return {
+        url: result && (result.finalUrl || result.url),
+        title: result && result.title,
+        charCount: result && result.charCount,
+        truncated: !!(result && result.truncated),
+        ephemeral: true
+      };
+    },
+    async invoke(args) {
+      const svc = getBrowserService();
+      const req = {};
+      if (args && typeof args.url === 'string' && args.url.trim()) req.url = args.url.trim();
+      if (args && args.maxChars !== undefined) req.maxChars = args.maxChars;
+      try {
+        return await svc.read(req);
+      } catch (err) {
+        throw toToolError(err, 'READ_FAILED', '读取网页正文失败', false);
+      }
+    },
+    verify(result) {
+      if (!result || typeof result !== 'object' || typeof result.url !== 'string' || typeof result.text !== 'string') {
+        return { ok: false, error: { message: '网页正文返回结构异常（缺少 url/text）' } };
+      }
+      if (!result.text && !result.description) {
+        return { ok: false, error: { message: '页面没有可读正文' } };
+      }
+      return {
+        ok: true,
+        evidence: {
+          kind: 'browser-read',
+          url: result.finalUrl || result.url,
+          title: String(result.title || '').slice(0, 160),
+          charCount: Number(result.charCount) || result.text.length,
+          truncated: !!result.truncated
+        }
+      };
+    }
+  };
+
+  const browserFind = {
+    name: 'browser-find',
+    risk: 'read',
+    approval: 'none',
+    maxAttempts: 1,
+    persistResult: false,
+    description: '在当前已读取网页的正文中检索关键词并返回命中片段（只读）',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['query'],
+      properties: {
+        query: { type: 'string', minLength: 1 },
+        limit: { type: 'integer', minimum: 1, maximum: MAX_FIND_LIMIT }
+      }
+    },
+    validate(args) {
+      return validateBrowserFindArgs(args);
+    },
+    ledgerSummary(result) {
+      return {
+        query: result && result.query,
+        url: result && result.url,
+        total: Number(result && result.total) || 0,
+        matchCount: result && Array.isArray(result.matches) ? result.matches.length : 0
+      };
+    },
+    async invoke(args) {
+      const svc = getBrowserService();
+      try {
+        return await svc.find(String(args.query || '').trim(), { limit: args.limit });
+      } catch (err) {
+        throw toToolError(err, 'FIND_FAILED', '页内检索失败', false);
+      }
+    },
+    verify(result) {
+      if (!result || typeof result !== 'object' || typeof result.query !== 'string' || !Array.isArray(result.matches)) {
+        return { ok: false, error: { message: '页内检索返回结构异常（缺少 query/matches）' } };
+      }
+      return {
+        ok: true,
+        evidence: {
+          kind: 'browser-find',
+          query: result.query,
+          url: String(result.url || ''),
+          total: Number(result.total) || 0,
+          matchCount: result.matches.length
         }
       };
     }
@@ -477,13 +712,27 @@ function buildBrowserToolDefs(deps = {}) {
     }
   };
 
-  return { read: [browserOpen, browserObserve], write: [browserSubmit] };
+  // 能力探测：旧测试/旧注入只实现 open/observe/submit 时保持原工具表；真实 BrowserService 具备 search/read/find 时自动挂载新只读工具
+  let probeSvc = null;
+  try {
+    probeSvc = typeof deps.getBrowserService === 'function' ? deps.getBrowserService() : null;
+  } catch {
+    probeSvc = null;
+  }
+  const readDefs = [browserOpen, browserObserve];
+  if (probeSvc && typeof probeSvc.search === 'function') readDefs.push(webSearch);
+  if (probeSvc && typeof probeSvc.read === 'function') readDefs.push(browserRead);
+  if (probeSvc && typeof probeSvc.find === 'function') readDefs.push(browserFind);
+  return { read: readDefs, write: [browserSubmit] };
 }
 
 module.exports = {
   buildBrowserToolDefs,
   validateBrowserOpenArgs,
   validateBrowserObserveArgs,
+  validateWebSearchArgs,
+  validateBrowserReadArgs,
+  validateBrowserFindArgs,
   validateBrowserSubmitArgs,
   describeBrowserSubmit,
   validateUrlString,
@@ -491,6 +740,10 @@ module.exports = {
   FIELD_ROLES,
   SUBMIT_ROLES,
   MAX_FIELDS,
+  MAX_SEARCH_LIMIT,
+  MAX_FIND_LIMIT,
+  MIN_READ_CHARS,
+  MAX_READ_CHARS,
   MIN_WAIT_MS,
   MAX_WAIT_MS,
   DEFAULT_WAIT_MS

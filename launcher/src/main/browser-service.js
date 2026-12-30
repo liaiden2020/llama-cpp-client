@@ -21,6 +21,7 @@
 
 const { launchChrome, BrowserAutomation, matchSemantic } = require('../shared/browser-automation');
 const { normalizeProxyUrl } = require('./system-proxy');
+const { buildFindMatches } = require('../shared/web-assistant');
 
 const MAX_SNAPSHOT_NODES = 60;
 const DEFAULT_WAIT_MS = 5000;
@@ -29,7 +30,36 @@ const MAX_WAIT_MS = 10000;
 const DEFAULT_IDLE_MS = 180000;
 const DEFAULT_STARTUP_TIMEOUT_MS = 15000;
 const NAV_TIMEOUT_MS = 8000;
+const SEARCH_NAV_TIMEOUT_MS = 10000;
 const DEFAULT_PROBE_INTERVAL_MS = 150;
+const DEFAULT_MAX_ARTICLE_CHARS = 12000;
+const MIN_MAX_ARTICLE_CHARS = 1000;
+const MAX_MAX_ARTICLE_CHARS = 20000;
+const DEFAULT_SEARCH_LIMIT = 8;
+const MAX_SEARCH_LIMIT = 10;
+const SEARCH_WAIT_MS = 2500;
+
+/** 默认搜索引擎顺序：本机实测 Bing 可达；其余作为回退（均通过无头浏览器 + 统一代理访问） */
+const DEFAULT_SEARCH_ENGINES = Object.freeze([
+  { key: 'bing', template: 'https://www.bing.com/search?q={q}' },
+  { key: 'cn-bing', template: 'https://cn.bing.com/search?q={q}' },
+  { key: 'duckduckgo', template: 'https://html.duckduckgo.com/html/?q={q}' },
+  { key: 'baidu', template: 'https://www.baidu.com/s?wd={q}' }
+]);
+
+function buildSearchUrl(template, query) {
+  const tpl = String(template || '').trim();
+  const q = encodeURIComponent(String(query == null ? '' : query));
+  if (!tpl) return '';
+  if (tpl.includes('{q}')) return tpl.replace(/\{q\}/g, q);
+  return `${tpl}${tpl.includes('?') ? '&' : '?'}q=${q}`;
+}
+
+function clampArticleChars(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return DEFAULT_MAX_ARTICLE_CHARS;
+  return Math.min(MAX_MAX_ARTICLE_CHARS, Math.max(MIN_MAX_ARTICLE_CHARS, Math.round(v)));
+}
 
 class BrowserServiceError extends Error {
   constructor(code, message, sent = false) {
@@ -99,6 +129,10 @@ function createBrowserService(opts = {}) {
   const probeIntervalMs =
     Number.isFinite(opts.probeIntervalMs) && opts.probeIntervalMs > 0 ? opts.probeIntervalMs : DEFAULT_PROBE_INTERVAL_MS;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const customSearchTemplate = typeof opts.searchUrlTemplate === 'string' ? opts.searchUrlTemplate.trim() : '';
+  const searchEngines = customSearchTemplate
+    ? [{ key: 'custom', template: customSearchTemplate }]
+    : DEFAULT_SEARCH_ENGINES.map((e) => ({ key: e.key, template: e.template }));
 
   const state = {
     disposed: false,
@@ -547,6 +581,184 @@ function createBrowserService(opts = {}) {
     }
   }
 
+  /** 在独立临时页签执行只读操作，结束后关闭并切回读取页签（不污染当前读取页） */
+  async function withTempTab(fn) {
+    await ensureBrowser();
+    const auto = state.auto;
+    let tempTid = null;
+    try {
+      let created;
+      try {
+        created = await auto.createTab('about:blank', { background: false });
+      } catch (err) {
+        throw bsError('NAV_FAILED', `无法打开浏览器页签：${(err && err.message) || err}`, false);
+      }
+      tempTid = created.targetId;
+      if (!created.switched) {
+        const fr = await auto.focusTarget(tempTid);
+        if (!fr || !fr.ok) throw bsError('TAB_FOCUS_FAILED', '搜索页签未能获得焦点，请重试', false);
+      }
+      return await fn(auto, tempTid);
+    } finally {
+      if (tempTid) {
+        try {
+          await auto.closeTarget(tempTid);
+        } catch {
+          /* ignore */
+        }
+        if (state.pageTargetId && state.pageTargetId !== tempTid) {
+          try {
+            await auto.focusTarget(state.pageTargetId);
+          } catch {
+            /* 切回失败时下一次 ensureReadPage 会再尝试 */
+          }
+        }
+      }
+    }
+  }
+
+  async function doSearch(query, limit) {
+    const q = String(query == null ? '' : query).replace(/\s+/g, ' ').trim();
+    if (!q) throw bsError('INVALID_QUERY', '搜索关键词不能为空', false);
+    const lim = Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.round(Number(limit)) || DEFAULT_SEARCH_LIMIT));
+    const attempts = [];
+    for (const eng of searchEngines) {
+      const searchUrl = buildSearchUrl(eng.template, q);
+      if (!searchUrl) continue;
+      try {
+        const r = await withTempTab(async (auto) => {
+          const nav = await auto.navigate(searchUrl, { timeoutMs: SEARCH_NAV_TIMEOUT_MS });
+          if (!nav || !nav.ok || !nav.observation || !nav.observation.ok) {
+            const detail = (nav && (nav.error || (nav.observation && nav.observation.error))) || '导航失败';
+            return { ok: false, reason: `导航失败：${detail}` };
+          }
+          const deadline = now() + SEARCH_WAIT_MS;
+          let last = null;
+          let blocked = false;
+          for (;;) {
+            const ex = await auto.extractSearchResults(eng.key);
+            last = ex;
+            if (ex && ex.ok && ex.data) {
+              if (ex.data.results.length) return { ok: true, data: ex.data };
+              blocked = !!ex.data.blocked;
+              if (blocked) break;
+            }
+            if (now() >= deadline) break;
+            await sleep(250);
+          }
+          return { ok: false, reason: blocked ? '被搜索页安全验证拦截' : (last && last.error) || '没有解析到结果' };
+        });
+        if (r && r.ok && r.data) {
+          const seen = new Set();
+          const results = [];
+          for (const it of r.data.results) {
+            if (!it || typeof it.url !== 'string' || !/^https?:\/\//i.test(it.url)) continue;
+            const title = String(it.title || '').replace(/\s+/g, ' ').trim();
+            if (!title) continue;
+            const key = it.url.replace(/#.*$/, '').replace(/\/$/, '');
+            if (seen.has(key)) continue;
+            seen.add(key);
+            results.push({
+              title: title.slice(0, 160),
+              url: it.url,
+              snippet: String(it.snippet || '').replace(/\s+/g, ' ').trim().slice(0, 280)
+            });
+            if (results.length >= lim) break;
+          }
+          if (results.length) {
+            return { query: q, engine: r.data.engine || eng.key, searchUrl, results, total: results.length };
+          }
+        }
+        attempts.push(`${eng.key}：${(r && r.reason) || '无结果'}`);
+      } catch (err) {
+        attempts.push(`${eng.key}：${(err && err.message) || '请求失败'}`);
+      }
+    }
+    throw bsError(
+      'SEARCH_FAILED',
+      `联网搜索没有返回可用结果（${attempts.join('；').slice(0, 220) || '无可用搜索引擎'}）。请检查网络或在「设置 → 下载与网络」配置代理后重试。`,
+      false
+    );
+  }
+
+  async function doRead(args) {
+    const input = args && typeof args === 'object' ? args : {};
+    const url = typeof input.url === 'string' ? input.url.trim() : '';
+    const maxChars = clampArticleChars(input.maxChars);
+    const auto = await ensureReadPage();
+    let requestedUrl = '';
+    if (url) {
+      const nav = await auto.navigate(url, { timeoutMs: NAV_TIMEOUT_MS });
+      if (!nav || !nav.ok || !nav.observation || !nav.observation.ok) {
+        const detail = (nav && (nav.error || (nav.observation && nav.observation.error))) || '导航失败';
+        throw bsError('NAV_FAILED', `打开网页失败：${detail}`, false);
+      }
+      state.hasOpenedPage = true;
+      requestedUrl = url;
+    } else if (!state.hasOpenedPage) {
+      throw bsError('NO_PAGE', '尚未打开任何网页，请先给出要读取的网址（例如「总结 https://example.com」）', false);
+    }
+    let ex = await auto.extractArticle(maxChars);
+    if (!ex.ok) throw bsError('READ_FAILED', `读取页面正文失败：${ex.error || 'unknown'}`, false);
+    let article = ex.article || {};
+    // 单页应用/懒加载页面：正文过短时短暂等待并重试抽取
+    if (String(article.text || '').trim().length < 40) {
+      for (let i = 0; i < 4; i++) {
+        await sleep(300);
+        const again = await auto.extractArticle(maxChars);
+        if (again.ok && again.article && String(again.article.text || '').trim().length > String(article.text || '').trim().length) {
+          article = again.article;
+          if (String(article.text || '').trim().length >= 120) break;
+        }
+      }
+    }
+    const finalUrl = String(article.url || requestedUrl || '');
+    const text = String(article.text || '').trim();
+    const result = {
+      requestedUrl,
+      url: finalUrl,
+      finalUrl,
+      title: String(article.title || '').trim(),
+      siteName: String(article.siteName || '').trim(),
+      description: String(article.description || '').trim(),
+      headings: Array.isArray(article.headings) ? article.headings.slice(0, 20).map((x) => String(x).slice(0, 200)) : [],
+      text,
+      charCount: Number(article.charCount) || text.length,
+      truncated: !!article.truncated,
+      maxChars
+    };
+    if (!result.text && !result.description) {
+      throw bsError('READ_EMPTY', '页面没有可提取的正文（可能需要登录、由 JavaScript 动态加载，或内容位于图片/PDF 中）', false);
+    }
+    return result;
+  }
+
+  async function doFind(query, limit) {
+    const q = String(query == null ? '' : query).replace(/\s+/g, ' ').trim();
+    if (!q) throw bsError('INVALID_QUERY', '页内检索关键词不能为空', false);
+    const lim = Math.min(10, Math.max(1, Math.round(Number(limit)) || 5));
+    if (!state.hasOpenedPage) {
+      throw bsError('NO_PAGE', '尚未打开任何网页，请先打开或总结一个网页后再做页内检索', false);
+    }
+    const auto = await ensureReadPage();
+    const ex = await auto.extractArticle(MAX_MAX_ARTICLE_CHARS);
+    if (!ex || !ex.ok || !ex.article) {
+      throw bsError('FIND_FAILED', `读取当前页面失败：${(ex && ex.error) || 'unknown'}`, false);
+    }
+    const article = ex.article || {};
+    const body = [String(article.text || ''), String(article.description || ''), ...(Array.isArray(article.headings) ? article.headings : [])].join('\n');
+    const found = buildFindMatches(body, q, { limit: lim, maxSnippet: 220 });
+    return {
+      query: q,
+      url: String(article.url || ''),
+      title: String(article.title || ''),
+      total: found.total,
+      matches: (found.matches || []).map((m) => ({ snippet: String(m.snippet || ''), matched: String(m.text || '') })),
+      textLength: body.length,
+      terms: found.terms || []
+    };
+  }
+
   async function withSlot(fn) {
     if (state.disposed) throw bsError('BROWSER_DISPOSED', '浏览器服务已关闭', false);
     state.pending += 1;
@@ -586,6 +798,21 @@ function createBrowserService(opts = {}) {
     return runOp(() => doProbe(url, expect || {}));
   }
 
+  function search(query, opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    return runOp(() => doSearch(query, o.limit));
+  }
+
+  function read(arg) {
+    const a = typeof arg === 'string' ? { url: arg } : arg || {};
+    return runOp(() => doRead(a));
+  }
+
+  function find(query, opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    return runOp(() => doFind(query, o.limit));
+  }
+
   function status() {
     return {
       alive: !!(state.auto && state.alive && !(state.conn && state.conn.closed)),
@@ -618,7 +845,7 @@ function createBrowserService(opts = {}) {
     await closeCurrent('DISPOSE');
   }
 
-  return { open, observe, submit, probe, status, dispose };
+  return { open, observe, submit, probe, search, read, find, status, dispose };
 }
 
 module.exports = {
@@ -626,5 +853,13 @@ module.exports = {
   BrowserServiceError,
   matchExpectation,
   summarizeSnapshot,
-  MAX_SNAPSHOT_NODES
+  buildSearchUrl,
+  clampArticleChars,
+  DEFAULT_SEARCH_ENGINES,
+  MAX_SNAPSHOT_NODES,
+  DEFAULT_MAX_ARTICLE_CHARS,
+  MIN_MAX_ARTICLE_CHARS,
+  MAX_MAX_ARTICLE_CHARS,
+  DEFAULT_SEARCH_LIMIT,
+  MAX_SEARCH_LIMIT
 };

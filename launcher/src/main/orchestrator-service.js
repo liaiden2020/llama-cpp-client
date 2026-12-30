@@ -43,7 +43,7 @@ const { buildBrowserToolDefs } = require('./browser-tools');
 const READ_TOOL_NAMES = Object.freeze(['model-doctor', 'hf-search', 'prompt-studio']);
 const WRITE_TOOL_NAMES = Object.freeze(['hf-download']);
 // v4.7.0 P1-B：仅在 deps.getBrowserService 存在时注册（既有不注入浏览器依赖的测试/工具清单保持不变）
-const BROWSER_READ_TOOL_NAMES = Object.freeze(['browser-open', 'browser-observe']);
+const BROWSER_READ_TOOL_NAMES = Object.freeze(['browser-open', 'browser-observe', 'web-search', 'browser-read', 'browser-find']);
 const BROWSER_WRITE_TOOL_NAMES = Object.freeze(['browser-submit']);
 const HF_REPO_ID_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HF_SORTS = Object.freeze(['downloads', 'likes', 'lastModified']);
@@ -62,6 +62,9 @@ const TOOL_FALLBACK_LABELS = Object.freeze({
   'hf-download': '模型下载',
   'browser-open': '网页浏览',
   'browser-observe': '网页观察',
+  'web-search': '联网搜索',
+  'browser-read': '网页正文',
+  'browser-find': '页内检索',
   'browser-submit': '网页提交'
 });
 
@@ -782,7 +785,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
 
     const rec = orch.getOperation(planned.operationId);
     if (executed.status === OP_STATUS.VERIFIED) {
-      return { ok: true, status: OP_STATUS.VERIFIED, operationId: planned.operationId, tool, result: rec.result };
+      return { ok: true, status: OP_STATUS.VERIFIED, operationId: planned.operationId, tool, result: orch.resultOf(planned.operationId) };
     }
     const lastErr = (rec && rec.lastError) || { code: 'NOT_VERIFIED', message: `工具执行未通过核验（状态：${executed.status}）` };
     return failure(lastErr.code || 'NOT_VERIFIED', lastErr.message || '工具执行失败', {

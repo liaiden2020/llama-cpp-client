@@ -100,7 +100,7 @@ async function main() {
     await check('E1 首屏 orchestrator.status()：三只读工具注册且账本落在隔离 userData', async () => {
       const st = await h.cdp.eval('window.launcher.orchestrator.status()');
       assert.strictEqual(st.ok, true, `status 应 ok：${JSON.stringify(st).slice(0, 200)}`);
-      assert.deepStrictEqual(st.tools.map((t) => t.name).sort(), ['browser-observe', 'browser-open', 'hf-search', 'model-doctor', 'prompt-studio']);
+      assert.deepStrictEqual(st.tools.map((t) => t.name).sort(), ['browser-find', 'browser-observe', 'browser-open', 'browser-read', 'hf-search', 'model-doctor', 'prompt-studio', 'web-search']);
       for (const t of st.tools) {
         assert.strictEqual(t.risk, 'read');
         assert.strictEqual(t.approval, 'none');

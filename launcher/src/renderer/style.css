@@ -9274,3 +9274,33 @@ body.modal-resizing * {
 .bw-empty { font-size: 12.5px; color: var(--v312-text-2); padding: 10px 12px; border: 1px dashed var(--v312-line-strong); border-radius: 10px; }
 .bw-trunc { font-size: 11.5px; color: var(--v312-text-3); }
 .bw-sec { font-size: 11.5px; line-height: 1.55; color: var(--v312-text-3); padding-top: 2px; }
+
+/* v4.7.x 网页助手补完：联网搜索 / 网页总结 / 页内检索 / 追问 卡（.wr-*） */
+.wr-card { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 11px 12px; border: 1px solid var(--v312-line); border-radius: 12px; background: rgba(235, 238, 242, 0.025); }
+.wr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wr-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 999px; color: var(--v312-celadon-text); background: var(--v312-celadon-bg); border: 1px solid rgba(143, 179, 168, 0.24); }
+.wr-meta { font-size: 12px; color: var(--v312-text-3); }
+.wr-question { font-size: 13.5px; font-weight: 600; color: var(--v312-text); line-height: 1.5; word-break: break-word; }
+.wr-answer { padding: 9px 11px; border: 1px solid var(--v312-line); border-radius: 10px; background: rgba(235, 238, 242, 0.035); font-size: 13px; line-height: 1.65; color: var(--v312-text); word-break: break-word; }
+.wr-answer > :first-child { margin-top: 0; }
+.wr-answer > :last-child { margin-bottom: 0; }
+.wr-answer p { margin: 0.35em 0; }
+.wr-answer ul, .wr-answer ol { margin: 0.35em 0; padding-left: 1.35em; }
+.wr-answer blockquote { margin: 0.35em 0; padding: 2px 0 2px 9px; border-left: 2px solid var(--v312-celadon-text); color: var(--v312-text-2); }
+.wr-answer a { color: var(--v312-celadon-text); }
+.wr-answer h1, .wr-answer h2, .wr-answer h3 { margin: 0.45em 0 0.25em; font-size: 13.5px; }
+.wr-section-title { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--v312-text-3); margin-top: 2px; }
+.wr-list { display: flex; flex-direction: column; border: 1px solid var(--v312-line); border-radius: 10px; background: rgba(235, 238, 242, 0.015); overflow: hidden; }
+.wr-item { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-bottom: 1px solid var(--v312-line); }
+.wr-item:last-child { border-bottom: none; }
+.wr-item-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wr-idx { flex: none; font-size: 11px; color: var(--v312-celadon-text); font-family: var(--font-mono, ui-monospace, monospace); }
+.wr-title { font-size: 13px; font-weight: 600; color: var(--v312-text); text-decoration: none; line-height: 1.45; word-break: break-word; }
+a.wr-title:hover { text-decoration: underline; text-underline-offset: 2px; }
+.wr-url { font-size: 11.5px; color: var(--v312-text-3); word-break: break-all; }
+.wr-snippet { font-size: 12px; line-height: 1.55; color: var(--v312-text-2); word-break: break-word; }
+.wr-match { font-size: 12.5px; line-height: 1.6; color: var(--v312-text-2); word-break: break-word; }
+.wr-status { font-size: 11.5px; line-height: 1.5; color: var(--v312-celadon-text); }
+.wr-status.is-degraded { color: var(--v312-text-2); }
+.wr-fails { font-size: 11.5px; line-height: 1.5; color: var(--v312-text-3); word-break: break-word; }
+.wr-sec { font-size: 11.5px; line-height: 1.55; color: var(--v312-text-3); padding-top: 2px; }

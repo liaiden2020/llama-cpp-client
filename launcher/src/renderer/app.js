@@ -4439,7 +4439,7 @@
       if (toolRunning) els.input.placeholder = '工具正在执行或整理结果…';
       else if (agent.id === 'model-scout') els.input.placeholder = '描述你想要的模型（如「16G 显卡最新开源模型」）或直接输入 作者/仓库名…';
       else if (agent.id === 'model-doctor') els.input.placeholder = '例如：帮我体检整个模型目录 / 为什么模型加载报错（无需启动对话模型）';
-      else if (agent.id === 'browser-pilot') els.input.placeholder = '输入网址打开网页（如「打开 https://example.com」）、「重新观察」，或发送「提交表单」查看模板…';
+      else if (agent.id === 'browser-pilot') els.input.placeholder = '直接问我：搜索今天的 AI 新闻 / 总结 https://example.com / 页面里有没有提到 价格…（也可发送「打开 网址」或「提交表单」）';
       else els.input.placeholder = `告诉「${agent.name}」要执行什么任务…`;
     } else if (!ready) els.input.placeholder = '服务未启动 — 点击左侧「启动服务」';
     else if (!selectedModel) els.input.placeholder = '未发现模型 — 请先到「模型」工作区添加 .gguf 模型';
@@ -9947,6 +9947,156 @@
     return pool.find((g) => Array.isArray(g.files) && g.files.length) || pool[0];
   }
 
+  function lastWebContextFor(conv, msg) {
+    const list = conv && Array.isArray(conv.messages) ? conv.messages : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (!m || m === msg || m.role !== 'assistant' || !m.toolData || typeof m.toolData !== 'object') continue;
+      const td = m.toolData;
+      const ctx = td.webCtx && typeof td.webCtx === 'object' ? td.webCtx : (td.webAnswer && td.webAnswer.webCtx) || null;
+      if (ctx && Array.isArray(ctx.sources) && ctx.sources.length) return ctx;
+    }
+    return null;
+  }
+
+  function articleToWebSource(art, fallback = {}) {
+    const a = art && typeof art === 'object' ? art : {};
+    const fb = fallback && typeof fallback === 'object' ? fallback : {};
+    const url = String(a.finalUrl || a.url || fb.url || '').trim();
+    const text = String(a.text || fb.snippet || '').trim();
+    return {
+      title: String(a.title || fb.title || url).slice(0, 160),
+      url,
+      snippet: String(fb.snippet || a.description || '').replace(/\s+/g, ' ').slice(0, 300),
+      text,
+      charCount: Number(a.charCount) || text.length,
+      truncated: !!a.truncated
+    };
+  }
+
+  /** 调本机已启动的 llama.cpp 服务做网页总结/追问（非流式；任何失败返回 {ok:false} 由调用方降级，不抛） */
+  async function requestLocalWebSummary({ question, sources, mode, historyNote, msg }) {
+    const WA = window.WebAssistant;
+    if (!WA) return { ok: false, reason: '网页助手模块未加载' };
+    if (!service || service.status !== 'running' || !service.url) {
+      return { ok: false, reason: '本地模型未启动' };
+    }
+    const modelId = selectedModel || (Array.isArray(models) && models.find((m) => m && m.loaded) && models.find((m) => m && m.loaded).id) || (Array.isArray(models) && models[0] && models[0].id) || '';
+    if (!modelId) return { ok: false, reason: '没有可用的本地模型' };
+    const base = String(service.url).replace(/\/+$/, '');
+    const messages = WA.buildSummaryMessages({ question, sources, mode, historyNote });
+    const ctrl = new AbortController();
+    try {
+      // 模型可能尚未加载：复用现有 /models/load + 轮询 + 预热链路（失败则降级，不影响搜索/正文结果）
+      msg.stage = 'loading';
+      msg.stageStartedAt = Date.now();
+      await ensureModelReadyForChat(base, modelId, msg, ctrl, {});
+    } catch (err) {
+      return { ok: false, reason: `模型加载失败：${(err && err.message) || err}` };
+    } finally {
+      msg.stage = '';
+      msg.stageStartedAt = 0;
+      try { stopStreamWaitTicker(); } catch { /* ignore */ }
+    }
+    const timer = setTimeout(() => ctrl.abort(), 90000);
+    const doFetch = (extra) => fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: modelId,
+        messages,
+        temperature: 0.2,
+        top_p: 0.9,
+        max_tokens: 900,
+        stream: false,
+        cache_prompt: true,
+        ...extra
+      }),
+      signal: ctrl.signal
+    });
+    try {
+      let res = await doFetch({ chat_template_kwargs: { enable_thinking: false } });
+      if (res.status === 400) {
+        const t = await res.text().catch(() => '');
+        if (/chat_template_kwargs|reasoning|template/i.test(t)) res = await doFetch({});
+        else return { ok: false, reason: `模型服务返回 400：${t.slice(0, 120)}` };
+      }
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        return { ok: false, reason: `模型服务返回 ${res.status}：${t.slice(0, 120)}` };
+      }
+      const raw = await res.text();
+      let content = '';
+      try {
+        const data = JSON.parse(raw);
+        if (data && data.error) return { ok: false, reason: (data.error.message || String(data.error)).slice(0, 160) };
+        const c0 = data && Array.isArray(data.choices) ? data.choices[0] : null;
+        content =
+          (c0 && c0.message && typeof c0.message.content === 'string' && c0.message.content) ||
+          (c0 && typeof c0.text === 'string' && c0.text) ||
+          (typeof data.content === 'string' && data.content) ||
+          '';
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) return { ok: false, reason: `模型返回无法解析：${(e && e.message) || e}` };
+        let sse = '';
+        for (const line of raw.split(/\r?\n/)) {
+          const t = line.trim();
+          if (!t.startsWith('data:')) continue;
+          const p = t.slice(5).trim();
+          if (!p || p === '[DONE]') continue;
+          try {
+            const obj = JSON.parse(p);
+            const d = obj.choices && obj.choices[0] && obj.choices[0].delta;
+            if (d && typeof d.content === 'string') sse += d.content;
+          } catch { /* ignore */ }
+        }
+        content = sse;
+      }
+      if (content && content.trim()) return { ok: true, content: content.trim(), modelId };
+      return { ok: false, reason: '模型没有返回可用总结' };
+    } catch (err) {
+      return { ok: false, reason: err && err.name === 'AbortError' ? '模型总结超时' : `模型总结失败：${(err && err.message) || err}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** 生成网页答案：模型在线→AI 总结+来源；离线/失败→原文摘录降级（不编造） */
+  async function summarizeWebSources({ question, sources, mode, historyNote, searchResults, msg }) {
+    const WA = window.WebAssistant;
+    if (!WA) throw new Error('网页助手模块未加载，请重启启动台');
+    const cleanSources = WA.normalizeSources(sources, { maxTotalChars: 8000, maxPerSourceChars: 3500, maxSources: 3 });
+    const stored = WA.truncateSourcesForStorage(cleanSources, { maxSources: 3, maxChars: 2500 });
+    const model = await requestLocalWebSummary({ question, sources: cleanSources, mode, historyNote, msg });
+    if (model.ok) {
+      const footer = stored.length
+        ? `\n\n---\n**来源**\n` + stored.map((s, i) => `${i + 1}. ${WA.markdownLink(s.title || s.url, s.url)}`).join('\n')
+        : '';
+      return { answerMd: `${model.content}${footer}`, answerMode: 'model', modelId: model.modelId, degradeReason: '', storedSources: stored };
+    }
+    const reasonLabel = model.reason || '本地模型未启动';
+    let answerMd = '';
+    if (mode === 'followup') {
+      const f = WA.findInSources(stored, question, { limit: 4, maxSnippet: 200 });
+      if (f.matches.length) {
+        answerMd =
+          `> ${reasonLabel}：未生成 AI 总结。以下为已读网页中与问题相关的原文片段（未调用模型，不编造）。\n\n` +
+          f.matches.map((m, i) => `${i + 1}. ${m.snippet}${m.url ? ` — ${WA.markdownLink(m.title || m.url, m.url)}` : ''}`).join('\n');
+      }
+    }
+    if (!answerMd) {
+      answerMd = WA.offlineEvidenceAnswer({ question, sources: cleanSources, searchResults, reasonLabel, mode, }).markdown;
+    }
+    return { answerMd, answerMode: 'excerpt', modelId: '', degradeReason: reasonLabel, storedSources: stored };
+  }
+
+  function webSourceFooter(sources) {
+    const WA = window.WebAssistant;
+    const list = Array.isArray(sources) ? sources : [];
+    if (!list.length) return '';
+    return `\n\n---\n**来源**\n` + list.map((s, i) => `${i + 1}. ${WA.markdownLink(s.title || s.url, s.url)}`).join('\n');
+  }
+
   async function executeToolTurn(conv, msg, userText, agent) {
     toolRunning = true;
     msg.toolPending = true;
@@ -10078,53 +10228,59 @@
             return `${i + 1}. **${q.title}** → ${picked.label}`;
           }).join('\n');
       } else if (toolKey === 'browser') {
-        // v4.7.0 P1-B：网页助手（确定性指令：打开 / 重新观察 走只读工具；提交表单 先出审批卡）
+        // 网页助手：自然语言搜索/读正文/页内检索/总结/追问 + 兼容旧的快照、观察与提交表单审批
         const BCmd = window.BrowserCommand;
+        const WA = window.WebAssistant;
+        if (!BCmd || !WA) throw new Error('网页助手模块未加载，请重启启动台');
         const parsed = BCmd.parseBrowserCommand(userText);
-        if (parsed.kind === 'open' || parsed.kind === 'observe') {
-          const isOpen = parsed.kind === 'open';
-          const res = isOpen
-            ? await runOrchestratedRead('browser-open', { url: parsed.url }, null)
-            : await runOrchestratedRead('browser-observe', {}, null);
-          if (!res.ok) throw new Error((res.error && res.error.message) || (isOpen ? '打开网页失败' : '重新观察失败'));
+        const webCtx = lastWebContextFor(conv, msg);
+        const plan = WA.planWebTurn(userText, {
+          ctx: { hasSources: !!(webCtx && Array.isArray(webCtx.sources) && webCtx.sources.length), hasCurrentPage: false },
+          parseCommand: BCmd.parseBrowserCommand
+        });
+
+        if (plan.kind === 'observe') {
+          const res = await runOrchestratedRead('browser-observe', {}, null);
+          if (!res.ok) throw new Error((res.error && res.error.message) || '重新观察失败');
           const r = res.result || {};
           const nodes = Array.isArray(r.nodes) ? r.nodes : [];
           data = {
             kind: 'browser-page',
-            mode: parsed.kind,
+            mode: 'observe',
             operationId: res.operationId || '',
-            requestedUrl: isOpen ? parsed.url : '',
-            url: r.finalUrl || r.url || (isOpen ? parsed.url : ''),
+            requestedUrl: '',
+            url: r.finalUrl || r.url || '',
             title: r.title || '',
             nodes,
             nodeCount: Number.isFinite(Number(r.nodeCount)) ? Number(r.nodeCount) : nodes.length,
             totalNodes: Number.isFinite(Number(r.totalNodes)) ? Number(r.totalNodes) : nodes.length,
             truncated: !!r.truncated
           };
-          summary = `已${isOpen ? '打开网页' : '重新观察当前页面'}「${data.title || data.url}」，读取到 ${data.totalNodes} 个可见元素${data.truncated ? `（仅展示前 ${nodes.length} 个）` : ''}。可继续发送「重新观察」，或发送「提交表单」发起需审批的提交。`;
+          summary = `已重新观察当前页面「${data.title || data.url}」，读取到 ${data.totalNodes} 个可见元素${data.truncated ? `（仅展示前 ${nodes.length} 个）` : ''}。可以继续问我「总结当前页面」「页面里有没有提到 关键词」，或发送「提交表单」。`;
           content = browserPageToMarkdown(data);
-        } else if (parsed.kind === 'submit') {
+        } else if (plan.kind === 'submit') {
           const orchReady = await orchestratorAvailable();
           if (!orchReady) {
             data = { kind: 'tool-error', message: '编排层不可用，浏览器提交已停用：本次没有打开提交页面，也没有点击任何按钮。请检查本机数据目录后重启启动台再试。' };
             summary = '编排层不可用，浏览器提交已停用';
             content = `**编排层不可用**\n\n审批账本不可用，浏览器提交已停用；本次没有打开任何页面，也没有点击提交。\n\n排查建议：\n1. 关闭启动台后检查用户数据目录下的 \`orchestrator-ledger.json\` 是否损坏或被占用；\n2. 如已损坏，可先备份该文件再移除，然后重启启动台重新发起。`;
           } else {
-            const plan = await planOrchestratedWrite({ tool: 'browser-submit', args: parsed.args, meta: { source: 'executeToolTurn', agent: 'browser-pilot' } });
-            if (plan && plan.ok === true && plan.status === 'awaiting-approval') {
-              const pv = plan.preview || {};
+            const submitArgs = (parsed && parsed.kind === 'submit' && parsed.args) || (plan.cmd && plan.cmd.args);
+            const planW = await planOrchestratedWrite({ tool: 'browser-submit', args: submitArgs, meta: { source: 'executeToolTurn', agent: 'browser-pilot' } });
+            if (planW && planW.ok === true && planW.status === 'awaiting-approval') {
+              const pv = planW.preview || {};
               data = {
                 kind: 'approval',
-                tool: plan.tool || 'browser-submit',
+                tool: planW.tool || 'browser-submit',
                 toolLabel: pv.toolLabel || '浏览器 · 提交表单',
-                operationId: plan.operationId,
-                approvalId: plan.approvalId,
-                risk: plan.risk || 'write',
-                danger: !!plan.danger,
-                title: plan.title || pv.title || '向网页提交表单',
+                operationId: planW.operationId,
+                approvalId: planW.approvalId,
+                risk: planW.risk || 'write',
+                danger: !!planW.danger,
+                title: planW.title || pv.title || '向网页提交表单',
                 preview: pv,
-                expiresAt: plan.expiresAt,
-                ttlMs: plan.ttlMs,
+                expiresAt: planW.expiresAt,
+                ttlMs: planW.ttlMs,
                 phase: 'awaiting',
                 decision: '',
                 statusNote: '',
@@ -10134,32 +10290,395 @@
               summary = '';
               content =
                 `## 等待你确认：向网页提交表单\n\n` +
-                `- 页面：${parsed.args.url}\n` +
-                `- 操作编号：\`${plan.operationId}\`\n` +
-                `- 审批编号：\`${plan.approvalId}\`\n\n` +
-                `请在上方卡片点击「${pv.approveLabel || '批准并提交'}」或「拒绝」；**批准前不会打开提交页面、不会填写字段、也不会点击提交**。审批有效期约 ${Math.max(1, Math.round((Number(plan.ttlMs) || 600000) / 60000))} 分钟。`;
+                `- 页面：${submitArgs.url}\n` +
+                `- 操作编号：\`${planW.operationId}\`\n` +
+                `- 审批编号：\`${planW.approvalId}\`\n\n` +
+                `请在上方卡片点击「${pv.approveLabel || '批准并提交'}」或「拒绝」；**批准前不会打开提交页面、不会填写字段、也不会点击提交**。审批有效期约 ${Math.max(1, Math.round((Number(planW.ttlMs) || 600000) / 60000))} 分钟。`;
             } else {
-              const why = (plan && plan.error && plan.error.message) || (plan && plan.code) || '审批门禁不可用';
+              const why = (planW && planW.error && planW.error.message) || (planW && planW.code) || '审批门禁不可用';
               // fail-closed：写工具没有直连兜底，审批没建成就不提交
               data = { kind: 'tool-error', message: `未能发起提交审批：${why}` };
               summary = data.message;
               content = `**未能发起提交审批**\n\n${why}\n\n写工具必须经过审批门禁，本次没有打开任何提交页面，也没有点击提交。请稍后重新发起。`;
             }
           }
-        } else {
-          // help / submit-invalid：纯文字提示 + 模板，不出审批卡，不写账本
+        } else if (plan.kind === 'submit-invalid' || plan.kind === 'help') {
+          // 解析失败或纯帮助：不写账本、不出卡；帮助中同时给出自然语言用法与提交表单模板
           data = null;
           summary = '';
-          content = BCmd.formatSubmitHelp(parsed.kind === 'submit-invalid' ? parsed.error : '');
+          const err = plan.kind === 'submit-invalid' ? plan.error || parsed.error || '' : '';
+          content = BCmd.formatSubmitHelp(err);
+        } else if (plan.kind === 'open') {
+          // 打开网址：保留既有页面快照卡（.bw-card 结构不变），再读取正文并总结/摘录
+          const res = await runOrchestratedRead('browser-open', { url: plan.url }, null);
+          if (!res.ok) throw new Error((res.error && res.error.message) || '打开网页失败');
+          const r = res.result || {};
+          const nodes = Array.isArray(r.nodes) ? r.nodes : [];
+          data = {
+            kind: 'browser-page',
+            mode: 'open',
+            operationId: res.operationId || '',
+            requestedUrl: plan.url,
+            url: r.finalUrl || r.url || plan.url,
+            title: r.title || '',
+            nodes,
+            nodeCount: Number.isFinite(Number(r.nodeCount)) ? Number(r.nodeCount) : nodes.length,
+            totalNodes: Number.isFinite(Number(r.totalNodes)) ? Number(r.totalNodes) : nodes.length,
+            truncated: !!r.truncated
+          };
+          const snapshotMd = browserPageToMarkdown(data);
+          try {
+            const readRes = await runOrchestratedRead('browser-read', {}, null);
+            if (!readRes.ok) throw new Error((readRes.error && readRes.error.message) || '读取正文失败');
+            const art = readRes.result || {};
+            const src = articleToWebSource(art, { url: plan.url, title: r.title || '' });
+            const summar = await summarizeWebSources({ question: plan.question, sources: [src], mode: 'open', msg });
+            data.webAnswer = {
+              kind: 'web-answer',
+              mode: 'open',
+              question: plan.question,
+              answerMd: summar.answerMd,
+              sources: summar.storedSources,
+              answerMode: summar.answerMode,
+              modelId: summar.modelId,
+              degradeReason: summar.degradeReason
+            };
+            data.webCtx = { query: plan.question, sources: summar.storedSources, hasPage: true, lastUrl: src.url };
+            data.article = {
+              title: src.title,
+              url: src.url,
+              charCount: src.charCount,
+              truncated: src.truncated,
+              excerpt: WA.clipText(src.text || '', 280).text
+            };
+            content = `${snapshotMd}\n\n---\n\n${summar.answerMd}`;
+            summary = `已打开网页「${data.title || data.url}」：读取到 ${data.totalNodes} 个可见元素，并提取正文 ${src.charCount || 0} 字；${summar.answerMode === 'model' ? `已用本地模型 ${summar.modelId} 总结` : `本地模型未启动，已展示原文摘录（${summar.degradeReason}）`}。可继续追问页面内容。`;
+          } catch (readErr) {
+            const note = (readErr && readErr.message) || '读取正文失败';
+            content = snapshotMd;
+            summary = `已打开网页「${data.title || data.url}」，读取到 ${data.totalNodes} 个可见元素。正文提取未完成：${note}（可稍后发送「总结当前页面」重试）。`;
+          }
+        } else if (plan.kind === 'summarize-url') {
+          // 直接给网址总结（可选页内检索关键词）
+          const readRes = await runOrchestratedRead('browser-read', { url: plan.url, maxChars: 12000 }, null);
+          if (!readRes.ok) throw new Error((readRes.error && readRes.error.message) || '读取网页正文失败');
+          const art = readRes.result || {};
+          const src = articleToWebSource(art, { url: plan.url, title: art.title || '' });
+          let findMatches = null;
+          if (plan.findQuery) {
+            const fRes = await runOrchestratedRead('browser-find', { query: plan.findQuery, limit: 5 }, null);
+            if (fRes.ok) findMatches = (fRes.result && fRes.result.matches) || [];
+            else {
+              const local = WA.buildFindMatches([src.text, src.snippet].join('\n'), plan.findQuery, { limit: 5, maxSnippet: 220 });
+              findMatches = local.matches.map((m) => ({ snippet: m.snippet, matched: m.text }));
+            }
+          }
+          if (plan.findQuery && findMatches && !findMatches.length) {
+            const storedOne = WA.truncateSourcesForStorage([src], { maxSources: 1, maxChars: 2500 });
+            data = {
+              kind: 'web-answer',
+              mode: 'find',
+              question: plan.question,
+              query: plan.findQuery,
+              url: src.url,
+              title: src.title,
+              sources: storedOne,
+              findMatches: [],
+              answerMode: 'excerpt',
+              modelId: '',
+              degradeReason: '',
+              webCtx: { query: plan.question, sources: storedOne, hasPage: true, lastUrl: src.url }
+            };
+            content = `### 页内检索：「${plan.findQuery}」\n\n未在「${src.title || src.url}」的正文中找到「${plan.findQuery}」。\n\n网页：${src.url}`;
+            summary = `已读取「${src.title || src.url}」（${src.charCount || 0} 字），但正文里没有找到「${plan.findQuery}」。`;
+          } else {
+            const ask = plan.findQuery ? `网页里有没有提到「${plan.findQuery}」？请只依据网页资料回答并引用来源。` : plan.question;
+            const summar = await summarizeWebSources({ question: ask, sources: [src], mode: plan.findQuery ? 'find' : 'url', msg });
+            const matchMd = findMatches && findMatches.length ? `\n\n**命中片段**\n` + findMatches.map((m, i) => `${i + 1}. ${m.snippet}`).join('\n') : '';
+            content = summar.answerMd + matchMd;
+            data = {
+              kind: 'web-answer',
+              mode: plan.findQuery ? 'find' : 'url',
+              question: plan.question,
+              query: plan.findQuery || src.url,
+              answerMd: summar.answerMd,
+              url: src.url,
+              title: src.title,
+              sources: summar.storedSources,
+              findMatches: findMatches || [],
+              answerMode: summar.answerMode,
+              modelId: summar.modelId,
+              degradeReason: summar.degradeReason,
+              webCtx: { query: plan.question, sources: summar.storedSources, hasPage: true, lastUrl: src.url }
+            };
+            summary = `已读取「${src.title || src.url}」（${src.charCount || 0} 字）；${summar.answerMode === 'model' ? `已用本地模型 ${summar.modelId} 总结${plan.findQuery ? '并回答页内检索' : ''}` : `本地模型未启动，已展示原文摘录（${summar.degradeReason}）`}。可继续追问。`;
+          }
+        } else if (plan.kind === 'summarize-current') {
+          let src = null;
+          let readErr = '';
+          try {
+            const readRes = await runOrchestratedRead('browser-read', {}, null);
+            if (readRes.ok) {
+              const art = readRes.result || {};
+              src = articleToWebSource(art, { url: art.finalUrl || art.url || '', title: art.title || '' });
+            } else {
+              readErr = (readRes.error && readRes.error.message) || '读取当前页面失败';
+            }
+          } catch (err) {
+            readErr = (err && err.message) || String(err);
+          }
+          if (src) {
+            const summar = await summarizeWebSources({ question: plan.question, sources: [src], mode: 'current', msg });
+            content = summar.answerMd;
+            data = {
+              kind: 'web-answer',
+              mode: 'current',
+              question: plan.question,
+              answerMd: summar.answerMd,
+              url: src.url,
+              title: src.title,
+              sources: summar.storedSources,
+              answerMode: summar.answerMode,
+              modelId: summar.modelId,
+              degradeReason: summar.degradeReason,
+              webCtx: { query: plan.question, sources: summar.storedSources, hasPage: true, lastUrl: src.url }
+            };
+            summary = `已总结当前页面「${src.title || src.url}」（${src.charCount || 0} 字）；${summar.answerMode === 'model' ? `已用本地模型 ${summar.modelId} 生成总结` : `本地模型未启动，已展示原文摘录（${summar.degradeReason}）`}。`;
+          } else if (webCtx && webCtx.sources && webCtx.sources.length) {
+            const summar = await summarizeWebSources({ question: plan.question, sources: webCtx.sources, mode: 'followup', historyNote: webCtx.query, msg });
+            content = `> 当前浏览器页面不可用（${readErr || '页面已关闭'}），以下基于上一轮读取的网页内容。\n\n${summar.answerMd}`;
+            data = {
+              kind: 'web-answer',
+              mode: 'current',
+              question: plan.question,
+              answerMd: summar.answerMd,
+              sources: summar.storedSources,
+              answerMode: summar.answerMode,
+              modelId: summar.modelId,
+              degradeReason: summar.degradeReason,
+              webCtx: { query: webCtx.query || plan.question, sources: summar.storedSources, hasPage: false, lastUrl: webCtx.lastUrl || '' }
+            };
+            summary = summar.answerMode === 'model' ? `已基于上一轮网页内容用本地模型总结（当前浏览器页不可用：${readErr}）。` : `当前浏览器页不可用；已列出上一轮网页的原文摘录（未生成 AI 总结）。`;
+          } else {
+            throw new Error(readErr || '尚未打开任何网页，请先发给我要总结的网址（例如「总结 https://example.com」）');
+          }
+        } else if (plan.kind === 'find') {
+          let findRes = null;
+          try {
+            findRes = await runOrchestratedRead('browser-find', { query: plan.query, limit: 5 }, null);
+          } catch (err) {
+            findRes = { ok: false, error: { message: (err && err.message) || String(err) } };
+          }
+          let matches = [];
+          let url = '';
+          let title = '';
+          let from = 'page';
+          if (findRes && findRes.ok) {
+            const fr = findRes.result || {};
+            matches = Array.isArray(fr.matches) ? fr.matches : [];
+            url = fr.url || '';
+            title = fr.title || '';
+          } else if (webCtx && webCtx.sources && webCtx.sources.length) {
+            const lf = WA.findInSources(webCtx.sources, plan.query, { limit: 5, maxSnippet: 200 });
+            matches = lf.matches.map((m) => ({ snippet: m.snippet, matched: m.matched, url: m.url, title: m.title }));
+            from = 'sources';
+          } else {
+            throw new Error((findRes && findRes.error && findRes.error.message) || '页内检索失败');
+          }
+          if (!matches.length) {
+            const ctxSources = webCtx && webCtx.sources && webCtx.sources.length
+              ? webCtx.sources
+              : (url ? [
+                  {
+                    id: 1,
+                    title: title || url,
+                    url,
+                    snippet: '',
+                    text: '',
+                    truncated: false
+                  }
+                ]
+              : []);
+            content = `### 页内检索：「${plan.query}」\n\n未在${from === 'page' ? '当前页面正文' : '已读网页摘录'}中找到「${plan.query}」。${title ? `\n\n页面：${title}（${url}）` : ''}`;
+            summary = `没有找到「${plan.query}」${from === 'page' && title ? `（页面：${title}）` : ''}。`;
+            data = {
+              kind: 'web-answer',
+              mode: 'find',
+              question: plan.question,
+              query: plan.query,
+              url,
+              title,
+              sources: ctxSources,
+              findMatches: [],
+              answerMode: 'excerpt',
+              modelId: '',
+              degradeReason: '',
+              webCtx: webCtx || (url ? { query: plan.question, sources: ctxSources, hasPage: true, lastUrl: url } : null)
+            };
+          } else {
+            const matchText = matches.map((m) => m.snippet).join('\n');
+            const sourceForFind =
+              webCtx && webCtx.sources && webCtx.sources.length
+                ? webCtx.sources
+                : WA.truncateSourcesForStorage([{ id: 1, title: title || url, url, snippet: '', text: matchText }], { maxSources: 1, maxChars: 2500 });
+            content =
+              `### 页内检索：「${plan.query}」\n\n在${title ? `「${title}」` : from === 'page' ? '当前页面' : '已读网页'}中找到 ${matches.length} 处相关内容：\n\n` +
+              matches
+                .map((m, i) => {
+                  const link = m.url ? ` — ${WA.markdownLink(m.title || m.url, m.url)}` : url ? ` — ${WA.markdownLink(title || url, url)}` : '';
+                  return `${i + 1}. ${m.snippet}${link}`;
+                })
+                .join('\n') +
+              `\n\n> 以上为页面原文命中片段，未做改写；如需进一步归纳，可继续追问。`;
+            summary = `在${title ? `「${title}」` : from === 'page' ? '当前页面' : '已读网页'}中找到 ${matches.length} 处「${plan.query}」相关内容。`;
+            data = {
+              kind: 'web-answer',
+              mode: 'find',
+              question: plan.question,
+              query: plan.query,
+              url: from === 'page' ? url : '',
+              title: from === 'page' ? title : '',
+              sources: sourceForFind,
+              findMatches: matches,
+              answerMode: 'excerpt',
+              modelId: '',
+              degradeReason: '',
+              webCtx: webCtx || { query: plan.question, sources: sourceForFind, hasPage: true, lastUrl: url }
+            };
+          }
+        } else if (plan.kind === 'search') {
+          // 自然语言搜索：web-search → 打开前 3 条读正文 → 本地模型总结（离线则搜索摘要+原文摘录）
+          const sres = await runOrchestratedRead('web-search', { query: plan.query, limit: 8 }, null);
+          if (!sres.ok) throw new Error((sres.error && sres.error.message) || '联网搜索失败');
+          const sr = sres.result || {};
+          const results = Array.isArray(sr.results) ? sr.results : [];
+          if (!results.length) throw new Error(`没有搜索到「${plan.query}」的结果，请换个关键词，或在「设置 → 下载与网络」检查网络/代理。`);
+          const toRead = results.slice(0, 3);
+          const sources = [];
+          const readFailures = [];
+          const seen = new Set();
+          for (const rr of toRead) {
+            const u = rr && rr.url;
+            if (!u || seen.has(u)) continue;
+            seen.add(u);
+            try {
+              const rres = await runOrchestratedRead('browser-read', { url: u, maxChars: 8000 }, null);
+              if (!rres.ok) {
+                readFailures.push({ title: rr.title || u, url: u, reason: (rres.error && rres.error.message) || '读取失败' });
+                continue;
+              }
+              const src = articleToWebSource(rres.result || {}, rr);
+              if (src.text || src.snippet) sources.push(src);
+              else readFailures.push({ title: rr.title || u, url: u, reason: '页面没有可读正文' });
+            } catch (err) {
+              readFailures.push({ title: rr.title || u, url: u, reason: (err && err.message) || String(err) });
+            }
+          }
+          const readSuccess = sources.length;
+          if (!sources.length) {
+            for (const rr of toRead) {
+              if (rr && rr.url && rr.snippet) {
+                sources.push({
+                  title: rr.title || rr.url,
+                  url: rr.url,
+                  snippet: rr.snippet,
+                  text: rr.snippet,
+                  charCount: rr.snippet.length,
+                  truncated: false,
+                  fromSnippet: true
+                });
+              }
+            }
+          }
+          if (!sources.length) {
+            throw new Error(`找到 ${results.length} 条搜索结果，但前几条网页都无法读取正文。请检查网络/代理后重试，或直接发送「总结 <网址>」。`);
+          }
+          const summar = await summarizeWebSources({ question: plan.question, sources, mode: 'search', searchResults: results, msg });
+          const failNote = readFailures.length
+            ? `\n\n> 有 ${readFailures.length} 个结果页面未能读取（${readFailures
+                .slice(0, 2)
+                .map((f) => `${f.title}：${f.reason}`)
+                .join('；')}${readFailures.length > 2 ? ' 等' : ''}），以上回答仅基于成功读取的内容。`
+            : '';
+          content = summar.answerMd + failNote;
+          const stored = summar.storedSources;
+          data = {
+            kind: 'web-research',
+            mode: 'search',
+            question: plan.question,
+            query: plan.query,
+            answerMd: summar.answerMd,
+            engine: sr.engine || '',
+            searchUrl: sr.searchUrl || '',
+            results,
+            sources: stored,
+            readFailures,
+            answerMode: summar.answerMode,
+            modelId: summar.modelId,
+            degradeReason: summar.degradeReason,
+            webCtx: {
+              query: plan.question,
+              sources: stored,
+              hasPage: true,
+              lastUrl: (sources[sources.length - 1] && sources[sources.length - 1].url) || ''
+            }
+          };
+          summary = `搜索「${plan.query}」：找到 ${results.length} 条结果，打开并读取 ${readSuccess} 个网页；${summar.answerMode === 'model' ? `已用本地模型 ${summar.modelId} 总结并附来源` : `未生成 AI 总结（${summar.degradeReason}），已展示搜索摘要与原文摘录`}。`;
+        } else if (plan.kind === 'followup') {
+          if (!webCtx || !webCtx.sources || !webCtx.sources.length) {
+            data = null;
+            summary = '';
+            content = BCmd.formatSubmitHelp('');
+          } else {
+            const summar = await summarizeWebSources({
+              question: plan.question,
+              sources: webCtx.sources,
+              mode: 'followup',
+              historyNote: webCtx.query,
+              msg
+            });
+            content = summar.answerMd;
+            const n = summar.storedSources.length;
+            data = {
+              kind: 'web-answer',
+              mode: 'followup',
+              question: plan.question,
+              answerMd: summar.answerMd,
+              sources: summar.storedSources,
+              answerMode: summar.answerMode,
+              modelId: summar.modelId,
+              degradeReason: summar.degradeReason,
+              webCtx: {
+                query: webCtx.query || plan.question,
+                sources: summar.storedSources,
+                hasPage: !!webCtx.hasPage,
+                lastUrl: webCtx.lastUrl || ''
+              }
+            };
+            summary =
+              summar.answerMode === 'model'
+                ? `已基于上一轮读到的 ${n} 个网页，用本地模型 ${summar.modelId} 回答追问。`
+                : `本地模型未启动或总结失败（${summar.degradeReason}），已列出已读网页中的相关原文片段（未生成 AI 总结）。`;
+          }
+        } else {
+          data = null;
+          summary = '';
+          content = BCmd.formatSubmitHelp('');
         }
       } else {
         // 模型猎手（HF 检索 / 推荐 / 详情 / 下载）
         const repoMatch = /(?<![\w./])([A-Za-z0-9](?:[A-Za-z0-9_.-]{0,95}[A-Za-z0-9])?)\/([A-Za-z0-9](?:[A-Za-z0-9_.-]{1,95}[A-Za-z0-9])?)(?![\w/])/i.exec(userText);
         const urlMatch = /(?:huggingface\.co|hf-mirror\.com)\/([^/\s]+\/[^/\s?#]+)/i.exec(userText);
-        const repoId = urlMatch ? urlMatch[1].replace(/\.git$/i, '') : repoMatch ? `${repoMatch[1]}/${repoMatch[2]}` : '';
+        let repoId = urlMatch ? urlMatch[1].replace(/\.git$/i, '') : repoMatch ? `${repoMatch[1]}/${repoMatch[2]}` : '';
+        // v4.7.x 审计修复：推荐/仓库详情后直接说「下载第一个 / 就下推荐的」时，从上一轮工具卡解析仓库目标（仍需审批）
+        if (!repoId) {
+          const WA = window.WebAssistant;
+          const follow = WA && typeof WA.resolveHfFollowupTarget === 'function' ? WA.resolveHfFollowupTarget(userText, conv.messages) : null;
+          if (follow && follow.repoId) repoId = follow.repoId;
+        }
         const wantDetail = urlMatch || (repoId && (/详情|这个仓库|下载|看看|版本|量化/.test(userText) || userText.trim().length < repoId.length + 8));
         // v4.7.0 P0-②：下载意图（如「帮我下载 MockLab/xxx 的 Q4_K_M」）走写工具审批门禁，先出审批卡，批准后才创建下载任务
-        const hasDlVerb = /下载|下下来|帮我装|装一下|安装|离线包/.test(userText) && !/下载量|下载排行|下载榜|下载次数|下载数|下载进度|下载面板|下载任务|下载按钮|下载链接|下载速度/.test(userText);
+        const hasDlVerb = /下载|下下来|就下|下这个|下那个|下它|帮我装|装一下|安装|离线包/.test(userText) && !/下载量|下载排行|下载榜|下载次数|下载数|下载进度|下载面板|下载任务|下载按钮|下载链接|下载速度/.test(userText);
         if (hasDlVerb && repoId) {
           const orchReady = await orchestratorAvailable();
           if (!orchReady) {
@@ -10277,7 +10796,31 @@
       const message = (err && err.message) || String(err);
       data = { kind: 'tool-error', message };
       summary = message;
-      content = `**工具执行未完成**\n\n${message}\n\n建议：\n1. 网络超时时，打开「设置 → 下载与网络」，点「保存并测试网络」，必要时填写代理地址；\n2. 镜像返回 429 限流时稍候 30 秒再点下方「重新检测」。`;
+      if (toolKey === 'browser') {
+        const hints = [];
+        if (/BROWSER_UNAVAILABLE|Chrome|Edge|浏览器|未找到可用/.test(message)) {
+          hints.push('确认本机已安装 Chrome 或 Edge，并且未被安全软件拦截；安装后可重新发送本次请求。');
+        }
+        if (/SEARCH_FAILED|搜索|验证拦截/.test(message)) {
+          hints.push('搜索使用本机无头浏览器访问 Bing 等搜索结果页；若网络受限，请打开「设置 → 下载与网络」填写可用 HTTP 代理后重试。');
+        }
+        if (/打开网页失败|NAV_FAILED|ERR_|超时/.test(message)) {
+          hints.push('确认网址可以在普通浏览器打开；有些站点需要登录、会拦截无头浏览器或加载较慢，可换一个公开网页再试。');
+        }
+        if (/READ_EMPTY|没有可提取的正文/.test(message)) {
+          hints.push('该页面可能需要登录、由 JavaScript 动态加载，或内容在图片/PDF 中；可换一个公开文章页。');
+        }
+        if (/NO_PAGE|尚未打开/.test(message)) {
+          hints.push('先发送要读取的网址（例如「总结 https://example.com」或「打开 https://example.com」），再做页内检索或总结当前页。');
+        }
+        content =
+          `**网页助手未完成**\n\n${message}\n\n` +
+          (hints.length
+            ? `可尝试：\n${hints.map((h, i) => `${i + 1}. ${h}`).join('\n')}`
+            : '请稍后重试，或换一个更具体的关键词/网址。');
+      } else {
+        content = `**工具执行未完成**\n\n${message}\n\n建议：\n1. 网络超时时，打开「设置 → 下载与网络」，点「保存并测试网络」，必要时填写代理地址；\n2. 镜像返回 429 限流时稍候 30 秒再点下方「重新检测」。`;
+      }
     }
 
     msg.toolPending = false;
@@ -11113,6 +11656,140 @@
     return wrap;
   }
 
+  function wrSafeLink(url, text, cls) {
+    const raw = String(url || '').trim();
+    const a = document.createElement('a');
+    a.className = cls || '';
+    if (/^https?:\/\//i.test(raw)) {
+      a.href = raw;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+    }
+    a.textContent = String(text || raw || '');
+    return a;
+  }
+
+  /** 网页研究 / 总结 / 页内检索 / 追问 卡（.wr-*）；全部用 textContent 构建，网页文本绝不拼 innerHTML */
+  function buildWebCardEl(data) {
+    const WA = window.WebAssistant;
+    const wrap = document.createElement('div');
+    wrap.className = 'wr-card';
+    const mode = String((data && data.mode) || 'search');
+    const modeLabels = { search: '联网搜索', url: '网页总结', current: '当前页总结', find: '页内检索', followup: '追问', open: '网页正文' };
+    const sources = Array.isArray(data && data.sources) ? data.sources : [];
+    const results = Array.isArray(data && data.results) ? data.results : [];
+    const matches = Array.isArray(data && data.findMatches) ? data.findMatches : [];
+    const answerMode = data && data.answerMode === 'model' ? 'model' : 'excerpt';
+
+    const head = document.createElement('div');
+    head.className = 'wr-head';
+    head.append(apNode('span', 'wr-tag', modeLabels[mode] || '网页助手'));
+    const metaParts = [];
+    if (data && data.engine) metaParts.push(`引擎 ${data.engine === 'custom' ? '本地测试检索' : data.engine}`);
+    if (results.length) metaParts.push(`${results.length} 条搜索结果`);
+    if (sources.length) metaParts.push(`已读 ${sources.length} 个来源`);
+    if (mode === 'find') metaParts.push(matches.length ? `命中 ${matches.length} 处` : '未命中');
+    head.append(apNode('span', 'wr-meta', metaParts.join(' · ') || '只读 · 本机处理'));
+    wrap.append(head);
+
+    if (data && data.question && mode !== 'open') {
+      const q = String(data.question).replace(/\s+/g, ' ').trim();
+      if (q) wrap.append(apNode('div', 'wr-question', q.length > 200 ? q.slice(0, 200) + '…' : q));
+    }
+
+    // 回答正文直接展示在卡片内（模型总结或离线原文摘录）；不把核心答案藏在折叠的「纯文字版」里
+    const answerMd = String((data && data.answerMd) || '').trim();
+    if (answerMd) {
+      const ans = document.createElement('div');
+      ans.className = 'wr-answer tc-md-body';
+      try {
+        ans.innerHTML = core.renderMarkdown(answerMd);
+      } catch (e) {
+        ans.textContent = answerMd;
+      }
+      wrap.append(ans);
+    }
+
+    if (results.length && mode === 'search') {
+      wrap.append(apNode('div', 'wr-section-title', '搜索结果'));
+      const list = document.createElement('div');
+      list.className = 'wr-list';
+      results.slice(0, 5).forEach((r, i) => {
+        const item = document.createElement('div');
+        item.className = 'wr-item';
+        const ih = document.createElement('div');
+        ih.className = 'wr-item-head';
+        ih.append(apNode('span', 'wr-idx', String(i + 1).padStart(2, '0')));
+        ih.append(wrSafeLink(r && r.url, (r && (r.title || r.url)) || '（无标题）', 'wr-title'));
+        item.append(ih);
+        if (r && r.url) item.append(apNode('div', 'wr-url mono', String(r.url)));
+        if (r && r.snippet) item.append(apNode('div', 'wr-snippet', String(r.snippet)));
+        list.append(item);
+      });
+      wrap.append(list);
+      if (results.length > 5) wrap.append(apNode('div', 'wr-meta', `仅展示前 5 条搜索结果；已自动打开前 3 条读取正文。`));
+    }
+
+    if (mode === 'find' && matches.length) {
+      wrap.append(apNode('div', 'wr-section-title', '命中片段'));
+      const list = document.createElement('div');
+      list.className = 'wr-list';
+      matches.slice(0, 5).forEach((m, i) => {
+        const item = document.createElement('div');
+        item.className = 'wr-item';
+        const ih = document.createElement('div');
+        ih.className = 'wr-item-head';
+        ih.append(apNode('span', 'wr-idx', String(i + 1).padStart(2, '0')));
+        const linkUrl = (m && m.url) || (data && data.url) || '';
+        const linkTitle = (m && m.title) || (data && data.title) || '';
+        if (linkUrl) ih.append(wrSafeLink(linkUrl, linkTitle || linkUrl, 'wr-title'));
+        else ih.append(apNode('span', 'wr-title', data && data.title ? String(data.title) : '页面片段'));
+        item.append(ih);
+        item.append(apNode('div', 'wr-match', String((m && m.snippet) || '')));
+        list.append(item);
+      });
+      wrap.append(list);
+    }
+
+    if (sources.length && mode !== 'find') {
+      wrap.append(apNode('div', 'wr-section-title', '已读取来源'));
+      const list = document.createElement('div');
+      list.className = 'wr-list';
+      sources.slice(0, 3).forEach((s, i) => {
+        const item = document.createElement('div');
+        item.className = 'wr-item';
+        const ih = document.createElement('div');
+        ih.className = 'wr-item-head';
+        ih.append(apNode('span', 'wr-idx', `[${s && s.id ? s.id : i + 1}]`));
+        ih.append(wrSafeLink(s && s.url, (s && (s.title || s.url)) || '（无标题）', 'wr-title'));
+        item.append(ih);
+        if (s && s.url) item.append(apNode('div', 'wr-url mono', String(s.url)));
+        if (answerMode === 'excerpt' || mode === 'url' || mode === 'followup' || mode === 'open') {
+          const pts = WA ? WA.extractivePoints(String((s && (s.text || s.snippet)) || ''), { limit: answerMode === 'model' ? 1 : 2, maxChars: 150 }) : [];
+          if (pts.length) item.append(apNode('div', 'wr-snippet', pts.join(' ')));
+        }
+        list.append(item);
+      });
+      wrap.append(list);
+    }
+
+    if (mode === 'find' && !matches.length) {
+      wrap.append(apNode('div', 'wr-snippet', '当前可读正文中没有命中该关键词。可以换一个更短的关键词再试。'));
+    }
+
+    if (answerMode === 'model') {
+      wrap.append(apNode('div', 'wr-status', `已用本地模型${data && data.modelId ? ` ${data.modelId}` : ''} 总结 · 引用编号对应来源 · 正文仅在本机处理`));
+    } else {
+      wrap.append(apNode('div', 'wr-status is-degraded', `未生成 AI 总结（${(data && data.degradeReason) || '本地模型未启动'}）· 仅展示搜索摘要与原文摘录，不编造`));
+    }
+    const failures = Array.isArray(data && data.readFailures) ? data.readFailures : [];
+    if (failures.length) {
+      wrap.append(apNode('div', 'wr-fails', `有 ${failures.length} 个结果页面未能读取正文：${failures.slice(0, 2).map((f) => (f && f.title) || '页面').join('、')}${failures.length > 2 ? ' 等' : ''}`));
+    }
+    wrap.append(apNode('div', 'wr-sec', '仅读取公开网页的可见正文并在本机处理；网页正文不整页写入账本，也不会上传云端。提交表单仍需审批，点击后不会自动重试。'));
+    return wrap;
+  }
+
   function webApprovalViewOf(data, base) {
     const phase = data.phase || 'awaiting';
     const ttlMs = Number(data.ttlMs) || 0;
@@ -11704,6 +12381,9 @@
       box.append(footBtns);
     } else if (data.kind === 'browser-page') {
       box.append(buildBrowserPageEl(data));
+      if (data.webAnswer) box.append(buildWebCardEl(data.webAnswer));
+    } else if (data.kind === 'web-research' || data.kind === 'web-answer') {
+      box.append(buildWebCardEl(data));
     } else if (data.kind === 'tool-error') {
       const errBox = document.createElement('div');
       errBox.className = 'tc-error-text';

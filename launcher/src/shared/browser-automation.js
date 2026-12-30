@@ -336,6 +336,235 @@ function matchSemantic(nodes, semantic) {
   return list.filter((n) => n.role === s.role && n.name === s.name && (!s.testId || n.testId === s.testId));
 }
 
+// ---------------------------------------------------------------------------
+// v4.7.x 网页助手补完：页内正文抽取与搜索结果页解析（函数会被序列化进页面执行，必须自包含）
+// ---------------------------------------------------------------------------
+
+/**
+ * 在页面内抽取可读正文（不修改原 DOM，不读取 input/textarea 的 value，不碰 Cookie/localStorage）。
+ * 返回 { url, title, siteName, description, headings, text, charCount, truncated }。
+ */
+function articleExtractorInPage(maxChars) {
+  const MAX = Math.max(500, Math.min(20000, Number(maxChars) || 12000));
+  const norm = (s) =>
+    String(s == null ? '' : s)
+      .replace(/\u00a0/g, ' ')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/\r/g, '')
+      .replace(/\n[ \t]+/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  const badSelector =
+    'script,style,noscript,svg,canvas,iframe,form,button,input,select,textarea,nav,footer,aside,[aria-hidden="true"],[hidden]';
+  const isVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      const cs = getComputedStyle(el);
+      if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+    } catch (e) {
+      /* 忽略样式读取失败 */
+    }
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    return !r || r.width > 0 || r.height > 0 || el.tagName === 'BODY';
+  };
+  const inBad = (el) => {
+    try {
+      return !!(el.closest && el.closest(badSelector));
+    } catch (e) {
+      return false;
+    }
+  };
+  const rawTextOf = (el) => {
+    if (!el) return '';
+    // 只要元素有 innerText 就采用它（即使为空）：避免可见正文为空时回退 textContent 把隐藏元素/脚本源码当正文
+    const t = typeof el.innerText === 'string' ? el.innerText : el.textContent;
+    return norm(t || '');
+  };
+
+  let root = null;
+  let bestLen = 0;
+  const cands = [];
+  try {
+    document.querySelectorAll('article, main, [role="main"]').forEach((el) => cands.push(el));
+  } catch (e) {
+    /* ignore */
+  }
+  for (const el of cands) {
+    if (!isVisible(el) || inBad(el)) continue;
+    const len = rawTextOf(el).length;
+    if (len > bestLen) {
+      bestLen = len;
+      root = el;
+    }
+  }
+  if (!root || bestLen < 120) root = document.body || document.documentElement;
+  const siteNameMeta = document.querySelector('meta[property="og:site_name"]');
+  const descMeta = document.querySelector('meta[name="description"], meta[property="og:description"]');
+  const headings = [];
+  if (root) {
+    try {
+      root.querySelectorAll('h1, h2, h3, h4').forEach((h) => {
+        if (headings.length >= 30 || !isVisible(h) || inBad(h)) return;
+        const t = norm(h.innerText || h.textContent);
+        if (t && t.length <= 200 && headings.indexOf(t) < 0) headings.push(t);
+      });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  const blocks = [];
+  const seen = new Set();
+  if (root) {
+    try {
+      const blockSel = 'h1,h2,h3,h4,p,li,blockquote,pre,figcaption,td,th';
+      root.querySelectorAll(blockSel).forEach((el) => {
+        if (blocks.length >= 500) return;
+        if (!isVisible(el) || inBad(el)) return;
+        try {
+          const anc = el.parentElement ? el.parentElement.closest('p,li,blockquote,pre,h1,h2,h3,h4,td,th') : null;
+          if (anc && root.contains(anc) && anc !== el) return;
+        } catch (e) {
+          /* ignore */
+        }
+        let t = norm(el.innerText || el.textContent);
+        if (!t || t.length < 2) return;
+        if (t.length > 1500) t = t.slice(0, 1500) + '…';
+        const key = t.slice(0, 80);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const tag = String(el.tagName || '').toLowerCase();
+        if (/^h[1-4]$/.test(tag)) blocks.push('## ' + t);
+        else if (tag === 'li') blocks.push('- ' + t);
+        else blocks.push(t);
+      });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  let text = blocks.join('\n');
+  const bodyInner = rawTextOf(root);
+  if (!text || text.length < Math.min(220, bodyInner.length * 0.3)) {
+    const lines = bodyInner
+      .split('\n')
+      .map((x) => x.trim())
+      .filter((x) => x.length >= 2);
+    const uniq = [];
+    const seen2 = new Set();
+    for (const l of lines) {
+      const k = l.slice(0, 60);
+      if (seen2.has(k)) continue;
+      seen2.add(k);
+      uniq.push(l);
+      if (uniq.join('\n').length > MAX * 1.5) break;
+    }
+    text = uniq.join('\n');
+  }
+  const charCount = text.length;
+  const truncated = charCount > MAX;
+  if (truncated) text = text.slice(0, MAX).trim() + '…';
+  return {
+    url: String(location.href || ''),
+    title: norm(document.title || (headings[0] || '')).slice(0, 200),
+    siteName: norm((siteNameMeta && siteNameMeta.content) || '').slice(0, 100),
+    description: norm((descMeta && descMeta.content) || '').slice(0, 400),
+    headings: headings.slice(0, 20),
+    text: text,
+    charCount: charCount,
+    truncated: truncated
+  };
+}
+
+/**
+ * 在搜索结果页内解析标题 / 链接 / 摘要（候选选择器覆盖 Bing / DuckDuckGo HTML / Baidu）。
+ * 返回 { url, title, engine, results:[{title,url,snippet}], blocked }。
+ */
+function searchResultsExtractorInPage(engine) {
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const decodeRedirect = (href) => {
+    try {
+      const u = new URL(href, location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      const uddg = u.searchParams.get('uddg');
+      if (uddg && /^https?:\/\//i.test(uddg)) return uddg;
+      const target = u.searchParams.get('u');
+      if (u.hostname.endsWith('bing.com') && target && /^a1/i.test(target)) {
+        try {
+          const b64 = target.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+          if (typeof atob === 'function') {
+            const dec = atob(b64);
+            if (/^https?:\/\//i.test(dec)) return dec;
+          }
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      return u.href;
+    } catch (e) {
+      return '';
+    }
+  };
+  const groups = [
+    { item: 'li.b_algo', link: 'h2 a, h2, a[href]', snippet: '.b_caption p, .b_lineclamp2, .b_lineclamp3, .b_lineclamp4, p' },
+    { item: '.result', link: '.result__a, a.result__a, h2 a, a[href]', snippet: '.result__snippet, .result-snippet, p' },
+    { item: '.c-container, .result', link: 'h3 a, h3, a[href]', snippet: '.c-abstract, .content-right_8Zs40, .c-span-last, span' }
+  ];
+  const seen = new Set();
+  const out = [];
+  const skipHosts = new Set(['www.bing.com', 'bing.com', 'cn.bing.com', 'www.microsoft.com', 'microsoft.com', 'www.baidu.com', 'baidu.com', 'duckduckgo.com', 'html.duckduckgo.com']);
+  for (const g of groups) {
+    let items = [];
+    try {
+      items = Array.from(document.querySelectorAll(g.item));
+    } catch (e) {
+      items = [];
+    }
+    for (const it of items) {
+      if (out.length >= 30) break;
+      let a = null;
+      try {
+        a = it.querySelector('h2 a') || it.querySelector(g.link) || it.querySelector('a[href]');
+      } catch (e) {
+        a = null;
+      }
+      if (!a) continue;
+      let url = decodeRedirect(a.getAttribute('href') || a.href || '');
+      if (!url) continue;
+      let host = '';
+      try {
+        host = new URL(url).hostname.toLowerCase();
+      } catch (e) {
+        continue;
+      }
+      if (skipHosts.has(host)) continue;
+      const title = norm(a.innerText || a.textContent || a.getAttribute('title') || '').slice(0, 180);
+      if (title.length < 2) continue;
+      let snippet = '';
+      try {
+        const sn = it.querySelector(g.snippet);
+        if (sn) snippet = norm(sn.innerText || sn.textContent || '').slice(0, 280);
+      } catch (e) {
+        snippet = '';
+      }
+      const key = url.replace(/#.*$/, '').replace(/\/$/, '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ title: title, url: url, snippet: snippet });
+    }
+    if (out.length >= 3) break;
+  }
+  const bodyText = norm((document.body && document.body.innerText) || '').slice(0, 1200);
+  const head = norm(document.title || '');
+  const blocked = out.length === 0 && /验证|captcha|安全验证|人机|异常流量|verify you are human|unusual traffic|access denied/i.test(head + ' ' + bodyText);
+  return {
+    url: String(location.href || ''),
+    title: head,
+    engine: String(engine || ''),
+    results: out,
+    blocked: blocked,
+    bodySample: bodyText.slice(0, 200)
+  };
+}
+
 class BrowserAutomation {
   /**
    * @param {CdpConnection} connection 浏览器级 CDP 连接（launchChrome 返回）
@@ -486,6 +715,61 @@ class BrowserAutomation {
   async visibleText() {
     const s = await this.pageState();
     return s.ok ? { ok: true, text: s.text } : { ok: false, error: s.error, text: '' };
+  }
+
+  /** 在当前活动页面执行一段返回 JSON 可序列化结果的表达式（失败返回 { ok:false, error }，不抛） */
+  async evaluateJson(expression) {
+    if (!this.active) return { ok: false, error: 'no-active-target', data: null };
+    if (this.active.detached) return { ok: false, error: 'target-detached', data: null };
+    try {
+      const r = await this.conn.send(
+        'Runtime.evaluate',
+        { expression: `JSON.stringify(${expression})`, returnByValue: true, awaitPromise: true },
+        this.active.sessionId
+      );
+      if (!r || r.exceptionDetails || !r.result || typeof r.result.value !== 'string') {
+        const desc = r && r.exceptionDetails && r.exceptionDetails.exception && r.exceptionDetails.exception.description;
+        return { ok: false, error: String(desc || 'evaluate-failed').slice(0, 200), data: null };
+      }
+      return { ok: true, data: JSON.parse(r.result.value) };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || String(err), data: null };
+    }
+  }
+
+  /** 抽取当前页面可读正文（只读，不修改 DOM，不读取表单值） */
+  async extractArticle(maxChars = 12000) {
+    if (!this.active) return { ok: false, error: 'no-active-target', article: null };
+    if (this.active.detached) return { ok: false, error: 'target-detached', article: null };
+    const n = Math.max(500, Math.min(20000, Number(maxChars) || 12000));
+    const expr = `(${articleExtractorInPage.toString()})(${JSON.stringify(n)})`;
+    const r = await this.evaluateJson(expr);
+    if (!r.ok || !r.data || typeof r.data !== 'object') {
+      return { ok: false, error: r.error || 'extract-failed', article: null };
+    }
+    return { ok: true, article: r.data };
+  }
+
+  /** 解析当前搜索结果页（Bing / DuckDuckGo HTML / Baidu 选择器组） */
+  async extractSearchResults(engine = 'bing') {
+    if (!this.active) return { ok: false, error: 'no-active-target', results: [] };
+    if (this.active.detached) return { ok: false, error: 'target-detached', results: [] };
+    const expr = `(${searchResultsExtractorInPage.toString()})(${JSON.stringify(String(engine || 'bing'))})`;
+    const r = await this.evaluateJson(expr);
+    if (!r.ok || !r.data || typeof r.data !== 'object') {
+      return { ok: false, error: r.error || 'search-extract-failed', results: [] };
+    }
+    return {
+      ok: true,
+      data: {
+        url: String(r.data.url || ''),
+        title: String(r.data.title || ''),
+        engine: String(r.data.engine || engine || ''),
+        results: Array.isArray(r.data.results) ? r.data.results : [],
+        blocked: !!r.data.blocked,
+        bodySample: String(r.data.bodySample || '')
+      }
+    };
   }
 
   async currentUrl() {

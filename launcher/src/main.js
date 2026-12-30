@@ -2979,7 +2979,9 @@ let browserService = null;
 function getBrowserService() {
   if (browserService) return browserService;
   browserService = createBrowserService({
-    getProxy: () => settings.netProxy || detectSystemProxy()
+    getProxy: () => settings.netProxy || detectSystemProxy(),
+    // 仅测试/本地 fixture 使用：设置后替换默认搜索引擎 URL 模板（含 {q} 占位符）
+    searchUrlTemplate: process.env.LLAMA_SEARCH_URL_TEMPLATE || ''
   });
   return browserService;
 }

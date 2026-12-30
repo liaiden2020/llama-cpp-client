@@ -193,7 +193,25 @@ class Orchestrator {
     this.tools = new Map();
     for (const def of tools) this.registerTool(def);
     this.state = { version: 1, operations: {} };
+    // 大结果（例如网页正文）只保留在进程内，不整页写入账本 JSON；最多保留最近 30 条
+    this.ephemeralResults = new Map();
+    this.maxEphemeralResults = 30;
     this._load();
+  }
+
+  _rememberEphemeral(operationId, result) {
+    this.ephemeralResults.set(operationId, clone(result === undefined ? null : result));
+    while (this.ephemeralResults.size > this.maxEphemeralResults) {
+      const oldest = this.ephemeralResults.keys().next().value;
+      this.ephemeralResults.delete(oldest);
+    }
+  }
+
+  /** 取操作结果：优先返回进程内的大结果（如网页正文），否则返回账本内的 rec.result */
+  resultOf(operationId) {
+    if (this.ephemeralResults.has(operationId)) return clone(this.ephemeralResults.get(operationId));
+    const rec = this._get(operationId);
+    return clone(rec.result);
   }
 
   // ---------- 持久化 ----------
@@ -441,15 +459,22 @@ class Orchestrator {
     }
 
     if (!failure) {
+      const ephemeral = def.persistResult === false;
       attempt.status = ATTEMPT_STATUS.OBSERVED;
       attempt.finishedAt = this.now();
-      rec.result = clone(result === undefined ? null : result);
+      if (ephemeral) {
+        const summary = typeof def.ledgerSummary === 'function' ? def.ledgerSummary(result) : { ephemeral: true };
+        rec.result = clone(summary === undefined ? null : summary);
+        this._rememberEphemeral(rec.operationId, result);
+      } else {
+        rec.result = clone(result === undefined ? null : result);
+      }
       rec.observation = { source: 'invoke', at: this.now(), evidence: { digest: digestOf(rec.result) } };
       this._transition(rec, OP_STATUS.OBSERVED);
       rec.updatedAt = this.now();
       this._persist();
       this._emit({ type: 'attempt.observed', operationId: rec.operationId, attemptId: attempt.attemptId, attempt: attempt.n });
-      return this._verifyObserved(rec, attempt, ctx);
+      return this._verifyObserved(rec, attempt, ctx, ephemeral ? result : undefined, ephemeral);
     }
 
     attempt.finishedAt = this.now();
@@ -503,13 +528,14 @@ class Orchestrator {
     }
   }
 
-  async _verifyObserved(rec, attempt, ctx) {
+  async _verifyObserved(rec, attempt, ctx, ephemeralResult, hasEphemeralResult) {
     const def = this.tools.get(rec.tool);
     let verdict;
     try {
+      const resultForVerify = hasEphemeralResult ? clone(ephemeralResult === undefined ? null : ephemeralResult) : clone(rec.result);
       verdict = typeof def.verify === 'function'
-        ? await def.verify(clone(rec.result), ctx || { operationId: rec.operationId, attemptId: attempt.attemptId, attempt: attempt.n, idempotencyKey: rec.operationId })
-        : { ok: true, evidence: { kind: 'invoke-result', digest: digestOf(rec.result) } };
+        ? await def.verify(resultForVerify, ctx || { operationId: rec.operationId, attemptId: attempt.attemptId, attempt: attempt.n, idempotencyKey: rec.operationId })
+        : { ok: true, evidence: { kind: 'invoke-result', digest: digestOf(resultForVerify) } };
     } catch (err) {
       verdict = { ok: false, error: serializeError(err) };
     }
