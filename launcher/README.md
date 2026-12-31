@@ -15,10 +15,12 @@ launcher/
 ├─ build/                    icon.ico / icon-source.png
 ├─ docs/                     方案文档、QA 测试报告、历史文档与 screenshots/
 ├─ src/
-│  ├─ main.js                主进程入口：窗口、llama 子进程管理、日志、服务单例、IPC 上下文与注册接线、冒烟（v4.8.0 P1 起设置存储与 IPC 适配层已拆出）
+│  ├─ main.js                主进程入口：窗口、日志、服务单例、IPC 上下文与注册接线、冒烟（v4.8.0 P1 起设置存储与 IPC 适配层、P2 起 llama 进程监控与聊天媒体存储已拆出）
 │  ├─ preload.js             contextBridge 暴露 window.launcher（含 engine 命名空间；无 Node 集成）
 │  ├─ main/
 │  │  ├─ settings-store.js   v4.8.0 P1a 设置 schema / 白名单原子校验 / 读盘容错归一化 / 变更提示 / 读写（纯 Node，可单测）
+│  │  ├─ llama-supervisor.js v4.8.0 P2a llama 进程监控：exe 定位/版本探测、serve 参数拼装、启停重启状态机、/health 轮询、进程树清理、mlock 回退识别（纯 Node，可注入假子进程单测）
+│  │  ├─ chat-media-store.js v4.8.0 P2b 聊天媒体存储：图片/视频魔数识别、chat-images/chat-videos 落盘读回、媒体统计与清理（委托 media-gc；纯 Node，可注入 fs 单测）
 │  │  ├─ ipc/                v4.8.0 P1b IPC 适配层（纯搬移）：theme / app / skills / media / llama / settings / hf / orchestrator / engine / window，各导出一个 register(ctx)
 │  │  ├─ engine-updater.js   v3.7–v3.9 引擎更新：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
 │  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / HTTP 正向代理 / 预检 / 断点续传下载
