@@ -44,7 +44,13 @@ launcher/
 │  │  ├─ tokens.css          设计 token（颜色 / 字体 / 圆角 / 阴影 / 间距）
 │  │  ├─ icons.svg           内置 SVG 图标精灵
 │  │  ├─ style.css           历史主题兼容层与弹窗 / 抽屉 / 设置组件样式（白瓷变量覆盖）
-│  │  ├─ app.js              渲染层主逻辑：会话、流式、附件、智能体、模型书架、运行参数、设置、引擎更新中心、全局搜索与关于
+│  │  ├─ app.js              渲染层主逻辑（会话、流式、附件、聊天/模型书架核心、智能体列表、全局搜索与关于）；v4.8.0 P4 起通过 window.LT 启动切片并保留薄转发 wrapper
+│  │  ├─ kernel.js           v4.8.0 P4a 渲染层内核 window.LT：registerFeature / start / store / bus / command / call / 错误收集（无打包器，原生脚本）
+│  │  ├─ features/           v4.8.0 P4 渲染层切片（window.LT.registerFeature 注册，经 ctx 与 app 协作）
+│  │  │  ├─ engine.js        引擎更新中心切片（版本/下载/回滚/手动导入/更新提示，自订阅进度）
+│  │  │  ├─ settings.js      设置/主题/日志/运行参数抽屉切片（分区状态镜像 LT.store('settings.section')）
+│  │  │  ├─ agents.js        技能库弹窗 + 智能体新建/编辑/复制弹窗 + 提示词离线/在线优化与恢复出厂
+│  │  │  └─ models.js        HF 仓库详情弹窗（挑选/尺寸/最大化）+ 下载任务悬浮面板
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
 │  │  ├─ agent-core.js       纯函数：13 个内置智能体（4 分类，含网页助手 browser-pilot）、覆盖合并、附件上下文、导出
 │  │  ├─ browser-command.js  v4.7.0 P1-B 网页助手指令解析（打开网址 / 重新观察 / 提交表单模板）与安全提示文案
@@ -139,6 +145,10 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 
 ## 四、渲染层要点
 
+- **v4.8.0 P4 渲染层 kernel 与切片**（架构设计 §3.4 / ADR-001）：保持无打包器、原生脚本、零运行时依赖。`index.html` 在 `app.js` 之前依次加载 `kernel.js`、`features/engine.js`、`features/settings.js`、`features/agents.js`、`features/models.js`。
+  - `window.LT` 提供 `registerFeature` / `start` / `store` / `bus` / `command` / `call` / `hasCommand` / `util.formatSpeed` / `errors`；命令自动命名空间为 `<feature>.<fn>`。
+  - 各切片通过 `LT.registerFeature(name, { init, commands, ... })` 注册，`init(ctx)` 接收 app 注入的回调（获取状态、触发重渲染、弹 toast 等）；app 保留同名薄 wrapper 经 `LT.call(...)` 转发，初始化调用 `LT.start({...})`。
+  - 边界：切片内不直接访问 app 私有变量，只走 `ctx.*`；会话/智能体数据仍保存在 `localStorage`（ADR-003）；本轮只做行为等价搬移，不改交互与数据格式。
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **v4.7.0 网页助手与浏览器自动化**：内置智能体「网页助手」（`browser-pilot`，ops，工具 `browser`）用本机无头 Chrome/Edge 执行：
@@ -242,7 +252,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 ## 六、相关文档
 
 - [v4.8.0 系统架构评审与设计](docs/v4.8.0-系统架构评审与设计.md)（现状架构 As-Is / 目标架构 To-Be / 备选对比 / ADR / 迁移路线 P0–P8 / 已确认约束 §9：Windows 优先、无打包器原生 JS、localStorage 不迁、账本 7 天保留、模型能力门控多步循环、一键备份）
-- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0：文档漂移修正 + 重构前核心测试基线）
+- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0–P4 实施记录：模块行数、提交哈希、接口边界、测试矩阵、打包校验与未做项）
 - [v4.8.0 验收记录](docs/v4.8.0-验收记录.md)（深浅色双主题 + 真实会话气泡实测修复 + 交互状态与键盘打磨；安装包 `LlamaLauncher-Setup-4.8.0.exe` 148,420,161 字节 SHA256 `6694EAFF…78B1B9A`；已推 GitHub 发布 Release v4.8.0）
 - [v4.8.0 Release 正文](docs/v4.8.0-Release正文.md)
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① / P0-② / P1-A 接入只读、写审批与恢复入口，`browser-automation` 已按 P1-B 接入主流程（BrowserService + browser-open/browser-observe/browser-submit + 网页助手）；预研阶段 36 项实跑通过，含发布门禁与风险登记）
