@@ -44,13 +44,18 @@ launcher/
 │  │  ├─ tokens.css          设计 token（颜色 / 字体 / 圆角 / 阴影 / 间距）
 │  │  ├─ icons.svg           内置 SVG 图标精灵
 │  │  ├─ style.css           历史主题兼容层与弹窗 / 抽屉 / 设置组件样式（白瓷变量覆盖）
-│  │  ├─ app.js              渲染层主逻辑（会话、流式、附件、聊天/模型书架核心、智能体列表、全局搜索与关于）；v4.8.0 P4 起通过 window.LT 启动切片并保留薄转发 wrapper
-│  │  ├─ kernel.js           v4.8.0 P4a 渲染层内核 window.LT：registerFeature / start / store / bus / command / call / 错误收集（无打包器，原生脚本）
-│  │  ├─ features/           v4.8.0 P4 渲染层切片（window.LT.registerFeature 注册，经 ctx 与 app 协作）
+│  │  ├─ app.js              渲染层 bootstrap（12 行）：LT.start(LT.runtime('app')) + DOMContentLoaded 触发 chat.init；v4.8.0 P5 起不再承载业务逻辑
+│  │  ├─ kernel.js           v4.8.0 P4a/P5a 渲染层内核 window.LT：registerFeature / registerRuntime / runtime / start / store / bus / command / call / 错误收集（无打包器，原生脚本）
+│  │  ├─ features/           v4.8.0 P4–P5 渲染层切片（window.LT.registerFeature 注册，经 ctx 与 app 协作）
+│  │  │  ├─ chat.js          v4.8.0 P5a 会话/流式/消息渲染/模型书架核心运行时（原 app.js 主体迁入，保留共享 ctx 与薄 wrapper）
 │  │  │  ├─ engine.js        引擎更新中心切片（版本/下载/回滚/手动导入/更新提示，自订阅进度）
 │  │  │  ├─ settings.js      设置/主题/日志/运行参数抽屉切片（分区状态镜像 LT.store('settings.section')）
 │  │  │  ├─ agents.js        技能库弹窗 + 智能体新建/编辑/复制弹窗 + 提示词离线/在线优化与恢复出厂
-│  │  │  └─ models.js        HF 仓库详情弹窗（挑选/尺寸/最大化）+ 下载任务悬浮面板
+│  │  │  ├─ models.js        HF 仓库详情弹窗（挑选/尺寸/最大化）+ 下载任务悬浮面板
+│  │  │  ├─ orchestrator.js  v4.8.0 P5b 工具编排切片：executeToolTurn / 审批卡 / 恢复入口 / 工具响应卡 / 浏览器与网页助手对话链路
+│  │  │  ├─ input.js         v4.8.0 P5c 输入体验切片：附件拖拽/粘贴/右键菜单/侧栏右栏拖拽/输入框体验
+│  │  │  ├─ media.js         v4.8.0 P5d 媒体切片：图片视频附件/抽帧/whisper 转写状态与 UI/媒体设置/缓存治理
+│  │  │  └─ shell.js         v4.8.0 P5e 壳层切片：视图切换/对话·模型·智能体便签/全局搜索/焦点陷阱/窗口控制
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
 │  │  ├─ agent-core.js       纯函数：13 个内置智能体（4 分类，含网页助手 browser-pilot）、覆盖合并、附件上下文、导出
 │  │  ├─ browser-command.js  v4.7.0 P1-B 网页助手指令解析（打开网址 / 重新观察 / 提交表单模板）与安全提示文案
@@ -58,6 +63,9 @@ launcher/
 │  └─ assets/                应用图标各尺寸 PNG / ICO
 ├─ scripts/
 │  ├─ build.js               一键打包：同步 vendor → electron-builder --dir → NSIS → SHA256
+│  ├─ run-unit-tests.js      v4.8.0 P5f `npm run test:unit` 聚合入口：串行跑 2 条棘轮 + 32 个纯 Node 单测
+│  ├─ check-ratchet-main.js  v4.8.0 P5f 防回流棘轮①：main.js 零 ipcMain 注册、IPC 注册仅限 src/main/ipc/、main.js 行数只减不增
+│  ├─ check-ratchet-renderer.js v4.8.0 P5f 防回流棘轮②：app.js ≤600 行且只减不增、features 行数快照、registerFeature 契约、index.html 加载顺序
 │  ├─ make-icon.ps1          PNG → 多尺寸 ICO
 │  ├─ bench-perf-v313.js     A/B 推理性能基准（旧参数 vs 提速参数）
 │  ├─ test-*.js              单元测试与 Electron CDP 端到端测试（见第五节）
@@ -145,10 +153,12 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
 
 ## 四、渲染层要点
 
-- **v4.8.0 P4 渲染层 kernel 与切片**（架构设计 §3.4 / ADR-001）：保持无打包器、原生脚本、零运行时依赖。`index.html` 在 `app.js` 之前依次加载 `kernel.js`、`features/engine.js`、`features/settings.js`、`features/agents.js`、`features/models.js`。
-  - `window.LT` 提供 `registerFeature` / `start` / `store` / `bus` / `command` / `call` / `hasCommand` / `util.formatSpeed` / `errors`；命令自动命名空间为 `<feature>.<fn>`。
-  - 各切片通过 `LT.registerFeature(name, { init, commands, ... })` 注册，`init(ctx)` 接收 app 注入的回调（获取状态、触发重渲染、弹 toast 等）；app 保留同名薄 wrapper 经 `LT.call(...)` 转发，初始化调用 `LT.start({...})`。
-  - 边界：切片内不直接访问 app 私有变量，只走 `ctx.*`；会话/智能体数据仍保存在 `localStorage`（ADR-003）；本轮只做行为等价搬移，不改交互与数据格式。
+- **v4.8.0 P5 渲染层切片完成**（架构设计 §3.4 / ADR-002）：保持无打包器、原生脚本、零运行时依赖。`index.html` 在 `app.js` 之前依次加载 `kernel.js`、`features/engine.js`、`features/settings.js`、`features/agents.js`、`features/models.js`、`features/chat.js`、`features/orchestrator.js`、`features/input.js`、`features/media.js`、`features/shell.js`；`app.js` 仅剩 12 行 bootstrap。
+  - `window.LT` 提供 `registerFeature` / `registerRuntime` / `runtime` / `start` / `store` / `bus` / `command` / `call` / `hasCommand` / `util.formatSpeed` / `errors`；命令自动命名空间为 `<feature>.<fn>`。
+  - 各切片通过 `LT.registerFeature(name, fn)` 注册，接收共享 ctx（`els` / `api` / `core` 等常量与桥接函数、`ctx.state` 为 chat.js 的 live accessor 状态对象）；chat.js 保留同名薄 wrapper 经 `LT.call('<slice>.<fn>')` 转发。
+  - 状态归属：需跨切片读写的顶层 `let` 统一经 `ctx.state`（`S.<name>`）读写；切片内部私有 `let` 仅在本文件使用，若 chat.js 仍需读取（如 `media.isTranscribing`）以切片 API 暴露，不允许跨文件直读内部变量。
+  - 边界：切片内不直接访问 app 私有变量，只走 `ctx.*`；会话/智能体数据仍保存在 `localStorage`（ADR-003）；P5 全部为行为等价搬移，不改交互与数据格式。
+  - 防回流：`npm run test:unit` 串行执行 `check-ratchet-main.js`、`check-ratchet-renderer.js` 与 32 个纯 Node 单测；确需增行须显式上调棘轮快照并在提交中说明。
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **v4.7.0 网页助手与浏览器自动化**：内置智能体「网页助手」（`browser-pilot`，ops，工具 `browser`）用本机无头 Chrome/Edge 执行：
@@ -196,6 +206,9 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 | 脚本 | 类型 | 说明 |
 | --- | --- | --- |
+| `npm run test:unit` | 聚合入口 | v4.8.0 P5f：`node scripts/run-unit-tests.js` 串行执行 2 条防回流棘轮 + 32 个纯 Node 单测（不含 Electron E2E / 真实模型 / 真实网络），任一失败即非零退出并输出日志；P5 实测 34/34 通过（约 222s） |
+| `check-ratchet-main.js` | 棘轮 | v4.8.0 P5f：`src/main.js` `ipcMain.handle/on` = 0、IPC 注册仅允许在 `src/main/ipc/`、`main.js` 行数 ≤1950（只减不增） |
+| `check-ratchet-renderer.js` | 棘轮 | v4.8.0 P5f：`app.js` ≤600 行且 ≤12 行快照、`features/*.js` 行数快照、每个切片必须 `LT.registerFeature`、`index.html` 按 kernel → features → app 加载 |
 | `test-unit-formal-v313.js` | 单测 | v3.1.3 正式契约 7 组（启动参数、原子校验、采样合并、工坊、覆盖层、五段模板等） |
 | `test-prompt-studio.js` | 单测（历史遗留） | `prompt-studio.js` 纯函数（界面入口已移除） |
 | `test-chat-core.js` | 单测 | SSE 解析、Markdown 渲染、分段速度、usage/上下文估算与预警（33 项） |
@@ -252,7 +265,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 ## 六、相关文档
 
 - [v4.8.0 系统架构评审与设计](docs/v4.8.0-系统架构评审与设计.md)（现状架构 As-Is / 目标架构 To-Be / 备选对比 / ADR / 迁移路线 P0–P8 / 已确认约束 §9：Windows 优先、无打包器原生 JS、localStorage 不迁、账本 7 天保留、模型能力门控多步循环、一键备份）
-- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0–P4 实施记录：模块行数、提交哈希、接口边界、测试矩阵、打包校验与未做项）
+- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0–P5 实施记录：模块行数、提交哈希、接口边界、测试矩阵、打包校验与未做项）
 - [v4.8.0 验收记录](docs/v4.8.0-验收记录.md)（深浅色双主题 + 真实会话气泡实测修复 + 交互状态与键盘打磨；安装包 `LlamaLauncher-Setup-4.8.0.exe` 148,420,161 字节 SHA256 `6694EAFF…78B1B9A`；已推 GitHub 发布 Release v4.8.0）
 - [v4.8.0 Release 正文](docs/v4.8.0-Release正文.md)
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① / P0-② / P1-A 接入只读、写审批与恢复入口，`browser-automation` 已按 P1-B 接入主流程（BrowserService + browser-open/browser-observe/browser-submit + 网页助手）；预研阶段 36 项实跑通过，含发布门禁与风险登记）

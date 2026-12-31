@@ -28,6 +28,7 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke-test",
+    "test:unit": "node scripts/run-unit-tests.js",
     "dist": "node scripts/build.js"
   },
   "devDependencies": {
