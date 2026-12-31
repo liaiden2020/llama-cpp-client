@@ -14,10 +14,8 @@
  *      取消保留断点 + 多重重试 + 磁盘空间预检 + 完成后 GGUF magic 校验再原子改名。
  */
 
-const http = require('node:http');
-const https = require('node:https');
-const tls = require('node:tls');
-const net = require('node:net');
+const httpClient = require('./net/http-client');
+const { maskProxyUrl, resolveProxySelection } = require('./net/proxy-resolver');
 const fs = require('node:fs');
 const path = require('node:path');
 const stream = require('node:stream');
@@ -143,18 +141,6 @@ function parseModelIntent(prompt) {
   return { family, sizeB, smallPreferred, sort, query: query || 'Qwen3' };
 }
 
-function maskProxyUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  try {
-    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
-    const auth = u.username ? `${u.username}${u.password ? ':•••' : ''}@` : '';
-    return `${u.protocol}//${auth}${u.hostname}${u.port ? ':' + u.port : ''}`;
-  } catch {
-    return '(无效代理地址)';
-  }
-}
-
 function proxyErr(err) {
   const code = err && err.code ? err.code : '';
   if (code === 'ECONNREFUSED') return `连接被拒绝（ECONNREFUSED）`;
@@ -163,242 +149,88 @@ function proxyErr(err) {
   return (err && err.message) || String(err || '未知错误');
 }
 
-/** 底层 HTTP/HTTPS 请求（支持 HTTP CONNECT 与普通 HTTP 正向代理，响应头到达即 resolve，不消费流） */
-function rawHttpRequest(urlStr, opts = {}) {
-  const {
-    method = 'GET',
-    headers = {},
-    timeoutMs = 15000,
-    proxyUrl = ''
-  } = opts;
-
-  return new Promise((resolve, reject) => {
-    let target;
-    try {
-      target = new URL(urlStr);
-    } catch (err) {
-      reject(new Error(`无效 URL：${urlStr}`));
-      return;
+/** 把共享 http-client 的低层错误适配为 HF 服务既有文案 */
+function hfFormatNetError(err, timeoutMs, proxyRaw) {
+  const e = err instanceof Error ? err : new Error(String(err));
+  const sec = Math.round((Number(timeoutMs) || 15000) / 1000);
+  if (e.code === 'PROXY_INVALID') {
+    return new Error(e.reason === 'protocol' ? '代理仅支持 http:// 或 https://' : `代理地址格式无效：${e.raw || proxyRaw}`);
+  }
+  if (e.code === 'PROXY_TUNNEL_FAILED') return new Error(`代理隧道建立失败：${e.statusLine || `HTTP ${e.statusCode}`}`);
+  if (e.code === 'ETIMEDOUT' && e.stage) {
+    if (e.stage === 'proxy-connect') return new Error('代理连接超时');
+    if (e.stage === 'proxy-forward') {
+      const err2 = new Error(`代理请求超时（${sec} 秒无响应）`);
+      err2.code = 'ETIMEDOUT';
+      return err2;
     }
-    const isHttps = target.protocol === 'https:';
-    const lib = isHttps ? https : http;
-    const targetPort = Number(target.port) || (isHttps ? 443 : 80);
-    const reqHeaders = { 'User-Agent': 'LlamaLauncher-HF/3.1', Accept: '*/*', ...headers };
-
-    let settled = false;
-    const fail = (err) => {
-      if (settled) return;
-      settled = true;
-      reject(err instanceof Error ? err : new Error(String(err)));
-    };
-
-    const startDirect = (socketToUse) => {
-      const reqOpts = {
-        method,
-        hostname: target.hostname,
-        port: targetPort,
-        path: target.pathname + target.search,
-        headers: reqHeaders,
-        timeout: timeoutMs
-      };
-      if (socketToUse) {
-        reqOpts.createConnection = () => socketToUse;
-        reqOpts.agent = false;
-      }
-      const req = lib.request(reqOpts, (res) => {
-        if (settled) return;
-        settled = true;
-        resolve({ statusCode: res.statusCode || 0, headers: res.headers || {}, res, req });
-      });
-      req.on('timeout', () => {
-        req.destroy(new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒无响应）`));
-      });
-      req.on('error', fail);
-      req.end();
-    };
-
-    const proxyRaw = String(proxyUrl || '').trim();
-    // v3.9：非 HTTPS 目标也支持 HTTP 正向代理（绝对 URL 请求），便于本机/自定义 http 镜像与隔离代理测试
-    if (proxyRaw && !isHttps) {
-      let proxy;
-      try {
-        proxy = new URL(/^https?:\/\//i.test(proxyRaw) ? proxyRaw : `http://${proxyRaw}`);
-      } catch {
-        fail(new Error(`代理地址格式无效：${proxyRaw}`));
-        return;
-      }
-      if (proxy.protocol !== 'http:' && proxy.protocol !== 'https:') {
-        fail(new Error('代理仅支持 http:// 或 https://'));
-        return;
-      }
-      const pLib = proxy.protocol === 'https:' ? https : http;
-      const pPort = Number(proxy.port) || (proxy.protocol === 'https:' ? 443 : 80);
-      const authHeader = proxy.username || proxy.password
-        ? `Basic ${Buffer.from(`${decodeURIComponent(proxy.username || '')}:${decodeURIComponent(proxy.password || '')}`).toString('base64')}`
-        : '';
-      const viaHeaders = { ...reqHeaders, Host: target.host };
-      if (authHeader) viaHeaders['Proxy-Authorization'] = authHeader;
-      const req = pLib.request(
-        {
-          protocol: proxy.protocol,
-          hostname: proxy.hostname,
-          port: pPort,
-          path: urlStr,
-          method,
-          headers: viaHeaders,
-          timeout: timeoutMs
-        },
-        (res) => {
-          if (settled) {
-            try {
-              res.resume();
-            } catch {
-              /* 忽略 */
-            }
-            return;
-          }
-          settled = true;
-          resolve({ statusCode: res.statusCode || 0, headers: res.headers || {}, res, req });
-        }
-      );
-      req.on('timeout', () => {
-        const e = new Error(`代理请求超时（${Math.round(timeoutMs / 1000)} 秒无响应）`);
-        e.code = 'ETIMEDOUT';
-        req.destroy(e);
-      });
-      req.on('error', (err) => {
-        const wrapped = new Error(`代理连接失败：${proxyErr(err)}`);
-        wrapped.code = err && err.code;
-        fail(wrapped);
-      });
-      req.end();
-      return;
-    }
-    if (proxyRaw && isHttps) {
-      let proxy;
-      try {
-        proxy = new URL(/^https?:\/\//i.test(proxyRaw) ? proxyRaw : `http://${proxyRaw}`);
-      } catch {
-        fail(new Error(`代理地址格式无效：${proxyRaw}`));
-        return;
-      }
-      const pPort = Number(proxy.port) || 80;
-      const pHost = proxy.hostname;
-      const sock = net.connect({ host: pHost, port: pPort });
-      let handshakeBuf = '';
-      const onError = (err) => {
-        const e = new Error(`代理连接失败：${proxyErr(err)}`);
-        e.code = err && err.code;
-        fail(e);
-      };
-      sock.once('error', onError);
-      sock.setTimeout(timeoutMs, () => {
-        sock.destroy();
-        fail(new Error('代理连接超时'));
-      });
-      sock.on('connect', () => {
-        let authLine = '';
-        if (proxy.username || proxy.password) {
-          const token = Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64');
-          authLine = `Proxy-Authorization: Basic ${token}\r\n`;
-        }
-        sock.write(`CONNECT ${target.hostname}:${targetPort} HTTP/1.1\r\nHost: ${target.hostname}:${targetPort}\r\n${authLine}\r\n`);
-      });
-      sock.on('data', function onHandshake(chunk) {
-        handshakeBuf += chunk.toString('latin1');
-        const idx = handshakeBuf.indexOf('\r\n\r\n');
-        if (idx === -1) {
-          if (handshakeBuf.length > 16384) {
-            sock.destroy();
-            fail(new Error('代理解析响应异常'));
-          }
-          return;
-        }
-        sock.off('data', onHandshake);
-        sock.off('error', onError);
-        sock.setTimeout(0);
-        const statusLine = handshakeBuf.slice(0, handshakeBuf.indexOf('\r\n'));
-        const m = /^HTTP\/\d(?:\.\d)?\s+(\d{3})/i.exec(statusLine);
-        if (!m || Number(m[1]) !== 200) {
-          sock.destroy();
-          fail(new Error(`代理隧道建立失败：${statusLine}`));
-          return;
-        }
-        const rest = Buffer.from(handshakeBuf.slice(idx + 4), 'latin1');
-        if (rest.length) sock.unshift(rest);
-        const tlsSock = tls.connect({ socket: sock, servername: target.hostname }, () => {
-          startDirect(tlsSock);
-        });
-        tlsSock.once('error', fail);
-      });
-      return;
-    }
-
-    // 直连（无代理）
-    startDirect(null);
-  });
+    if (e.stage === 'target') return new Error(`请求超时（${sec} 秒无响应）`);
+    return e;
+  }
+  if (
+    proxyRaw &&
+    e.code &&
+    /^(ECONNREFUSED|ECONNRESET|EPIPE|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ECONNABORTED)$/.test(String(e.code))
+  ) {
+    const wrapped = new Error(`代理连接失败：${proxyErr(e)}`);
+    wrapped.code = e.code;
+    return wrapped;
+  }
+  return e;
 }
 
-/** 带重定向跟随的请求；跨域重定向时剥离 Authorization 等敏感头 */
-async function requestFollow(urlStr, opts = {}, maxHops = 5) {
-  let currentUrl = urlStr;
-  const initialHost = new URL(urlStr).hostname;
-  for (let hop = 0; hop <= maxHops; hop++) {
-    const u = new URL(currentUrl);
-    const headers = { ...(opts.headers || {}) };
-    if (u.hostname !== initialHost && headers.Authorization) delete headers.Authorization;
-
-    const r = await rawHttpRequest(currentUrl, { ...opts, headers });
-    const code = r.statusCode;
-    if ([301, 302, 303, 307, 308].includes(code) && r.headers.location) {
-      r.res.resume(); // 排空并重定向
-      r.res.destroy();
-      let nextUrl = new URL(r.headers.location, currentUrl).toString();
-      // 若镜像站把下载跳回 huggingface.co 主站，而当前使用镜像线路，则改回镜像 base
-      if (opts.mirrorBase) {
-        try {
-          const nu = new URL(nextUrl);
-          if (nu.hostname === 'huggingface.co') {
-            const mb = new URL(opts.mirrorBase);
-            nu.protocol = mb.protocol;
-            nu.host = mb.host;
-            nextUrl = nu.toString();
-          }
-        } catch {
-          /* 忽略 */
-        }
+/** 底层 HTTP/HTTPS 请求（统一走 net/http-client；仅解析原字段 { statusCode, headers, res, req }） */
+function rawHttpRequest(urlStr, opts = {}) {
+  const { method = 'GET', headers = {}, timeoutMs = 15000, proxyUrl = '' } = opts;
+  const proxyRaw = String(proxyUrl || '').trim();
+  const reqHeaders = { 'User-Agent': 'LlamaLauncher-HF/3.1', Accept: '*/*', ...headers };
+  return httpClient
+    .requestRaw(urlStr, {
+      method,
+      headers: reqHeaders,
+      timeoutMs,
+      proxyUrl: proxyRaw,
+      invalidProxy: 'error'
+    })
+    .then(
+      (r) => ({ statusCode: r.statusCode, headers: r.headers, res: r.res, req: r.req }),
+      (e) => {
+        if (e && e.code === 'INVALID_URL') throw new Error(`无效 URL：${urlStr}`);
+        throw hfFormatNetError(e, timeoutMs, proxyRaw);
       }
-      currentUrl = nextUrl;
-      continue;
-    }
-    return r;
+    );
+}
+
+/** 带重定向跟随的请求（跨 host 剥离 Authorization；mirrorBase 把跳回 huggingface.co 的地址改回镜像） */
+async function requestFollow(urlStr, opts = {}, maxHops = 5) {
+  const timeoutMs = opts.timeoutMs || 15000;
+  const proxyRaw = String(opts.proxyUrl || '').trim();
+  try {
+    const r = await httpClient.openResponse(
+      urlStr,
+      {
+        method: opts.method || 'GET',
+        headers: { Accept: '*/*', ...(opts.headers || {}) },
+        timeoutMs,
+        proxyUrl: proxyRaw,
+        userAgent: 'LlamaLauncher-HF/3.1',
+        invalidProxy: 'error',
+        mirrorBase: opts.mirrorBase || '',
+        stripAuthOnCrossHost: true
+      },
+      maxHops
+    );
+    return { statusCode: r.statusCode, headers: r.headers, res: r.res, req: r.req };
+  } catch (e) {
+    if (e && e.code === 'INVALID_URL') throw new Error(`无效 URL：${urlStr}`);
+    throw hfFormatNetError(e, timeoutMs, proxyRaw);
   }
-  throw new Error('重定向次数过多（超过 5 次）');
 }
 
 async function readStreamLimited(res, maxBytes) {
-  const chunks = [];
-  let total = 0;
-  return new Promise((resolve, reject) => {
-    res.on('data', (c) => {
-      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
-      if (total < maxBytes) {
-        const slice = buf.length > maxBytes - total ? buf.subarray(0, maxBytes - total) : buf;
-        chunks.push(slice);
-        total += slice.length;
-      }
-      if (total >= maxBytes) {
-        res.destroy();
-      }
-    });
-    res.on('end', () => resolve(Buffer.concat(chunks)));
-    res.on('close', () => resolve(Buffer.concat(chunks)));
-    res.on('error', (err) => {
-      if (total > 0) resolve(Buffer.concat(chunks));
-      else reject(err);
-    });
-  });
+  return httpClient.readBodyLimited(res, maxBytes);
 }
+
 
 function isValidRepoId(repoId) {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(repoId || ''));
@@ -465,6 +297,12 @@ function createHfService(deps) {
     return others;
   }
 
+  /** HF 侧代理：统一由 net/proxy-resolver 解析（netProxy 优先、旧键 hfProxy 兼容）；不自动跟随系统代理（保持既有行为） */
+  function hfProxyUrl() {
+    const st = getSettings() || {};
+    return resolveProxySelection({ netProxy: st.netProxy || st.hfProxy || '' }).url;
+  }
+
   async function apiRequestJson(urlOrPath, { timeoutMs = 14000, ttlMs = 0, cacheKey = '' } = {}) {
     if (cacheKey && apiCache.has(cacheKey)) {
       const c = apiCache.get(cacheKey);
@@ -477,6 +315,7 @@ function createHfService(deps) {
     if (s.hfToken && typeof s.hfToken === 'string' && s.hfToken.trim()) {
       headers.Authorization = `Bearer ${s.hfToken.trim()}`;
     }
+    const proxyRaw = hfProxyUrl();
 
     let lastErr = null;
     let lastStatus = 0;
@@ -498,8 +337,19 @@ function createHfService(deps) {
       }
 
       try {
-        const r = await requestFollow(finalUrl, { headers, timeoutMs, proxyUrl: s.hfProxy || '', mirrorBase: base }, 4);
-        const bodyBuf = await readStreamLimited(r.res, 32 * 1024 * 1024);
+        const r = await httpClient.requestJson({
+          url: finalUrl,
+          proxyUrl: proxyRaw,
+          timeoutMs,
+          headers,
+          userAgent: 'LlamaLauncher-HF/3.1',
+          mirrorBase: base,
+          maxHops: 4,
+          maxBytes: 32 * 1024 * 1024,
+          allowHttpError: true,
+          strictJson: false,
+          invalidProxy: 'error'
+        });
         if (r.statusCode === 429) {
           lastStatus = 429;
           const retryAfter = Number(r.headers['retry-after']) || 0;
@@ -519,8 +369,8 @@ function createHfService(deps) {
           lastStatus = r.statusCode;
           let detail = '';
           try {
-            const j = JSON.parse(bodyBuf.toString('utf8'));
-            detail = j.error || j.message || '';
+            const j = r.json;
+            if (j && typeof j === 'object') detail = j.error || j.message || '';
           } catch {
             /* 忽略 */
           }
@@ -530,19 +380,15 @@ function createHfService(deps) {
           if (r.statusCode === 404) throw lastErr;
           continue;
         }
-
-        let data;
-        try {
-          data = JSON.parse(bodyBuf.toString('utf8'));
-        } catch {
+        if (!r.hasJson) {
           lastErr = new Error('接口返回了非 JSON 内容（可能被网络拦截页替换）');
           continue;
         }
         lastUsedBase = base;
-        if (cacheKey && ttlMs > 0) apiCache.set(cacheKey, { at: Date.now(), ttl: ttlMs, value: { data, headers: r.headers, base } });
-        return { data, headers: r.headers, base };
+        if (cacheKey && ttlMs > 0) apiCache.set(cacheKey, { at: Date.now(), ttl: ttlMs, value: { data: r.json, headers: r.headers, base } });
+        return { data: r.json, headers: r.headers, base };
       } catch (err) {
-        lastErr = err;
+        lastErr = hfFormatNetError(err, timeoutMs, proxyRaw);
         continue;
       }
     }
@@ -553,7 +399,6 @@ function createHfService(deps) {
       throw err;
     }
     const msg = lastErr && lastErr.message ? lastErr.message : '网络连接失败';
-    const proxyRaw = String(s.hfProxy || '').trim();
     const networkish = /timeout|超时|aborted|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|socket hang up|代理连接失败|代理请求超时/i.test(msg);
     const errMsg = proxyRaw && networkish
       ? `模型仓库请求失败：无法通过代理 ${maskProxyUrl(proxyRaw)} 访问 Hugging Face（${msg}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试。`
@@ -564,6 +409,7 @@ function createHfService(deps) {
     err.causeCode = lastErr && lastErr.code;
     throw err;
   }
+
 
   async function testNetwork() {
     const s = getSettings();
@@ -584,7 +430,7 @@ function createHfService(deps) {
           const r = await rawHttpRequest(`${t.base}/api/models?limit=1`, {
             headers: { Accept: 'application/json', ...headers },
             timeoutMs: 6500,
-            proxyUrl: s.hfProxy || ''
+            proxyUrl: hfProxyUrl()
           });
           r.res.resume();
           await new Promise((resolve) => r.res.on('close', resolve));
@@ -599,7 +445,7 @@ function createHfService(deps) {
           };
         } catch (err) {
           const rawErr = (err && err.message) || String(err);
-          const proxyRaw = String(s.hfProxy || '').trim();
+          const proxyRaw = hfProxyUrl();
           const netLike = /超时|timeout|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|代理连接失败|代理请求超时/i.test(rawErr);
           return {
             ...t,
@@ -893,7 +739,7 @@ function createHfService(deps) {
       try {
         const headers = { Range: 'bytes=0-65535' };
         if (s.hfToken) headers.Authorization = `Bearer ${String(s.hfToken).trim()}`;
-        const r = await requestFollow(url, { headers, timeoutMs: 12000, proxyUrl: s.hfProxy || '', mirrorBase: base }, 5);
+        const r = await requestFollow(url, { headers, timeoutMs: 12000, proxyUrl: hfProxyUrl(), mirrorBase: base }, 5);
         if (r.statusCode !== 200 && r.statusCode !== 206) {
           r.res.resume();
           r.res.destroy();
@@ -1104,7 +950,7 @@ function createHfService(deps) {
 
     const r = await requestFollow(
       url,
-      { method: 'GET', headers, timeoutMs: 20000, proxyUrl: s.hfProxy || '', mirrorBase: baseUrl },
+      { method: 'GET', headers, timeoutMs: 20000, proxyUrl: hfProxyUrl(), mirrorBase: baseUrl },
       5
     );
 
@@ -1374,8 +1220,7 @@ function createHfService(deps) {
       } else {
         task.status = 'error';
         const rawTaskErr = (err && err.message) || String(err);
-        const sNow = getSettings();
-        const pNow = String(sNow.hfProxy || '').trim();
+        const pNow = hfProxyUrl();
         task.error = pNow && /timeout|超时|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|代理连接失败|代理请求超时|socket hang up/i.test(rawTaskErr)
           ? `无法通过代理 ${maskProxyUrl(pNow)} 下载（${rawTaskErr}）。请确认代理软件正在运行且端口正确，或在「网络与下载」中清空代理后重试。`
           : rawTaskErr;

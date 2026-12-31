@@ -15,12 +15,10 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
-const https = require('node:https');
-const tls = require('node:tls');
-const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
+const httpClient = require('./net/http-client');
+const { maskProxyUrl, resolveProxySelection } = require('./net/proxy-resolver');
 
 const LLAMA_REPO = 'ggml-org/llama.cpp';
 const APP_REPO = 'liaiden2020/llama-cpp-client';
@@ -144,18 +142,6 @@ function buildMirrorUrl(prefix, officialUrl) {
   return `${p}/${officialUrl}`;
 }
 
-function maskProxyUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  try {
-    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
-    const auth = u.username ? `${u.username}${u.password ? ':•••' : ''}@` : '';
-    return `${u.protocol}//${auth}${u.hostname}${u.port ? ':' + u.port : ''}`;
-  } catch {
-    return '(无效代理地址)';
-  }
-}
-
 function formatProxyNetError(err, proxyRaw, action, proxySource) {
   const base = (err && err.message) || String(err || '网络请求失败');
   if (!proxyRaw) return base;
@@ -184,177 +170,37 @@ function mapNetError(e) {
   return err;
 }
 
-function parseProxy(raw) {
-  if (!raw) return null;
-  try {
-    const u = new URL(String(raw).trim());
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
-    let authHeader = '';
-    if (u.username) {
-      const user = decodeURIComponent(u.username);
-      const pass = decodeURIComponent(u.password || '');
-      authHeader = `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
-    }
-    return { host: u.hostname, port, authHeader };
-  } catch {
-    return null;
+/** 把共享 http-client 的低层错误适配为更新中心既有文案与错误码 */
+function adaptNetError(e) {
+  if (!e) return codedError('NETWORK', '网络请求失败');
+  if (e.code === 'ETIMEDOUT' && e.stage) {
+    if (e.stage === 'target') return codedError('ETIMEDOUT', '连接超时');
+    if (e.stage === 'proxy-connect' || e.stage === 'proxy-forward') return codedError('ETIMEDOUT', '连接代理超时');
+    return e; // body 阶段：http-client 已给出结构化文案，保留原错误
   }
+  if (e.code === 'PROXY_TUNNEL_FAILED') return new Error(`代理连接失败（HTTP ${e.statusCode}）`);
+  return mapNetError(e);
 }
 
-/** 发起单次 HTTP(S) 请求，返回 { res, req }（不做重定向） */
-function requestOnce(urlStr, opts = {}) {
-  return new Promise((resolve, reject) => {
-    let u;
-    try {
-      u = new URL(urlStr);
-    } catch {
-      reject(new Error(`无效的地址：${urlStr}`));
-      return;
-    }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-      reject(new Error(`不支持的协议：${u.protocol}`));
-      return;
-    }
-    const headers = Object.assign({}, opts.headers || {});
-    if (!Object.keys(headers).some((k) => k.toLowerCase() === 'user-agent')) {
-      headers['User-Agent'] = 'LlamaLauncher-Updater/3.7';
-    }
-    if (!Object.keys(headers).some((k) => k.toLowerCase() === 'host')) headers.Host = u.host;
-    const timeoutMs = opts.timeoutMs || 20000;
-    const proxy = parseProxy(opts.proxyUrl);
-    const isHttps = u.protocol === 'https:';
-    const host = u.hostname;
-    const port = Number(u.port) || (isHttps ? 443 : 80);
-    let settled = false;
-    const fail = (err) => {
-      if (settled) return;
-      settled = true;
-      reject(err);
-    };
-    const succeed = (res, req) => {
-      if (settled) {
-        try {
-          res.resume();
-        } catch {
-          /* 忽略 */
-        }
-        return;
-      }
-      settled = true;
-      resolve({ res, req });
-    };
-    const attach = (req) => {
-      req.on('error', (e) => fail(mapNetError(e)));
-      req.setTimeout(timeoutMs, () => {
-        const err = codedError('ETIMEDOUT', '连接超时');
-        try {
-          req.destroy(err);
-        } catch {
-          /* 忽略 */
-        }
-        fail(err);
-      });
-      req.end();
-    };
-
-    try {
-      if (!proxy) {
-        const req = (isHttps ? https : http).request(
-          {
-            protocol: u.protocol,
-            hostname: host,
-            port,
-            path: u.pathname + u.search,
-            method: opts.method || 'GET',
-            headers
-          },
-          (res) => succeed(res, req)
-        );
-        attach(req);
-        return;
-      }
-      if (!isHttps) {
-        const req = http.request(
-          {
-            host: proxy.host,
-            port: proxy.port,
-            path: urlStr,
-            method: opts.method || 'GET',
-            headers: Object.assign({ Host: u.host }, headers, proxy.authHeader ? { 'Proxy-Authorization': proxy.authHeader } : {})
-          },
-          (res) => succeed(res, req)
-        );
-        attach(req);
-        return;
-      }
-      // HTTPS over HTTP CONNECT 代理
-      const connectReq = http.request({
-        host: proxy.host,
-        port: proxy.port,
-        method: 'CONNECT',
-        path: `${host}:${port}`,
-        headers: Object.assign({ Host: `${host}:${port}` }, proxy.authHeader ? { 'Proxy-Authorization': proxy.authHeader } : {})
-      });
-      connectReq.on('connect', (cres, socket, head) => {
-        if (cres.statusCode !== 200) {
-          try {
-            socket.destroy();
-          } catch {
-            /* 忽略 */
-          }
-          fail(new Error(`代理连接失败（HTTP ${cres.statusCode}）`));
-          return;
-        }
-        if (head && head.length) socket.unshift(head);
-        const req2 = https.request(
-          {
-            host,
-            port,
-            path: u.pathname + u.search,
-            method: opts.method || 'GET',
-            headers: Object.assign({}, headers, { Host: u.host }),
-            createConnection: () => tls.connect({ socket, servername: host })
-          },
-          (res2) => succeed(res2, req2)
-        );
-        attach(req2);
-      });
-      connectReq.on('error', (e) => fail(mapNetError(e)));
-      connectReq.setTimeout(timeoutMs, () => {
-        const err = codedError('ETIMEDOUT', '连接代理超时');
-        try {
-          connectReq.destroy(err);
-        } catch {
-          /* 忽略 */
-        }
-        fail(err);
-      });
-      connectReq.end();
-    } catch (e) {
-      fail(mapNetError(e));
-    }
-  });
-}
-
-/** 跟随 301/302/303/307/308 重定向，返回最终响应流 */
+/** 跟随 301/302/303/307/308 重定向，返回最终响应流（统一走 net/http-client） */
 async function openResponse(urlStr, opts = {}, maxHops = 5) {
-  let current = urlStr;
-  for (let hop = 0; hop <= maxHops; hop++) {
-    const { res } = await requestOnce(current, opts);
-    const code = res.statusCode || 0;
-    if ([301, 302, 303, 307, 308].includes(code) && res.headers && res.headers.location) {
-      try {
-        res.resume();
-      } catch {
-        /* 忽略 */
-      }
-      current = new URL(res.headers.location, current).toString();
-      continue;
-    }
-    return { res, finalUrl: current };
+  try {
+    const r = await httpClient.openResponse(
+      urlStr,
+      {
+        method: opts.method || 'GET',
+        headers: opts.headers || {},
+        timeoutMs: opts.timeoutMs || 20000,
+        proxyUrl: opts.proxyUrl || '',
+        userAgent: 'LlamaLauncher-Updater/3.7',
+        invalidProxy: 'direct'
+      },
+      maxHops
+    );
+    return { res: r.res, finalUrl: r.finalUrl };
+  } catch (e) {
+    throw adaptNetError(e);
   }
-  throw codedError('TOO_MANY_REDIRECTS', '重定向次数过多');
 }
 
 function httpStatusError(status, bodyText, what) {
@@ -372,64 +218,21 @@ function httpStatusError(status, bodyText, what) {
 
 async function fetchJson(url, opts = {}) {
   const timeoutMs = opts.timeoutMs || 20000;
-  const headers = Object.assign({ 'Accept-Encoding': 'gzip, deflate' }, opts.headers || {});
-  const { res } = await openResponse(url, { headers, proxyUrl: opts.proxyUrl, timeoutMs });
-  // 统一总时限：响应头之后如果响应体传输缓慢/停滞，也要在 timeoutMs 内结束，不能无限挂起 UI
-  let timedOut = false;
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    try {
-      res.destroy(codedError('ETIMEDOUT', '请求超时'));
-    } catch {
-      /* 忽略 */
-    }
-  }, timeoutMs);
-  const chunks = [];
-  let total = 0;
   try {
-    for await (const chunk of res) {
-      total += chunk.length;
-      if (total > MAX_JSON_BYTES) {
-        try {
-          res.destroy();
-        } catch {
-          /* 忽略 */
-        }
-        throw codedError('TOO_LARGE', '响应数据过大');
-      }
-      chunks.push(chunk);
-    }
+    const r = await httpClient.requestJson({
+      url,
+      proxyUrl: opts.proxyUrl || '',
+      timeoutMs,
+      totalTimeoutMs: timeoutMs,
+      headers: Object.assign({ 'Accept-Encoding': 'gzip, deflate' }, opts.headers || {}),
+      userAgent: 'LlamaLauncher-Updater/3.7',
+      what: opts.what || '请求',
+      statusError: httpStatusError,
+      invalidProxy: 'direct'
+    });
+    return r.json;
   } catch (e) {
-    if (timedOut) throw codedError('ETIMEDOUT', '请求超时，请检查网络或代理后重试');
-    if (e && e.code === 'TOO_LARGE') throw e;
-    if (e && (e.code === 'ETIMEDOUT' || e.code === 'ECONNRESET' || e.code === 'ERR_STREAM_PREMATURE_CLOSE')) {
-      throw codedError('ETIMEDOUT', '请求超时或连接中断，请检查网络或代理后重试');
-    }
-    throw codedError((e && e.code) || 'NETWORK', `读取响应失败：${(e && e.message) || e}`);
-  } finally {
-    clearTimeout(deadline);
-  }
-  let buf = Buffer.concat(chunks);
-  const enc = String((res.headers && res.headers['content-encoding']) || '').toLowerCase();
-  try {
-    if (enc === 'gzip' || enc === 'x-gzip') buf = zlib.gunzipSync(buf);
-    else if (enc === 'deflate') {
-      try {
-        buf = zlib.inflateSync(buf);
-      } catch {
-        buf = zlib.inflateRawSync(buf);
-      }
-    } else if (enc === 'br') buf = zlib.brotliDecompressSync(buf);
-  } catch {
-    throw codedError('BAD_JSON', '无法解压服务返回的数据');
-  }
-  if (buf.length > MAX_JSON_DECODED_BYTES) throw codedError('TOO_LARGE', '响应数据过大');
-  const text = buf.toString('utf8');
-  if (res.statusCode !== 200) throw httpStatusError(res.statusCode, text, opts.what || '请求');
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw codedError('BAD_JSON', '服务返回了无法解析的数据');
+    throw adaptNetError(e);
   }
 }
 
@@ -572,19 +375,8 @@ function createEngineUpdater(deps) {
    * 手动留空不再等于死直连——Windows 上开着 Clash/v2ray 等系统代理时会自动跟随。
    */
   function proxySelection() {
-    const s = getSettingsSafe();
-    // v3.8：统一使用 netProxy；旧配置只有 hfProxy 时自动兼容
-    const explicit = s.netProxy !== undefined && s.netProxy !== null
-      ? String(s.netProxy || '').trim()
-      : String(s.hfProxy || '').trim();
-    if (explicit) return { url: explicit, source: 'manual' };
-    let auto = '';
-    try {
-      auto = deps.detectSystemProxy ? String(deps.detectSystemProxy() || '').trim() : '';
-    } catch {
-      auto = '';
-    }
-    return auto ? { url: auto, source: 'system' } : { url: '', source: 'none' };
+    // v4.8.0 P3：统一由 net/proxy-resolver 解析（netProxy > 旧键 hfProxy > 注入的系统代理探测）
+    return resolveProxySelection(getSettingsSafe(), { detectSystemProxy: deps.detectSystemProxy });
   }
 
   function proxyUrl() {
