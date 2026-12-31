@@ -344,6 +344,7 @@
     tempVal: $('tempVal'),
     inputSystem: $('inputSystem'),
     toggleAutoStart: $('toggleAutoStart'),
+    themeSeg: $('themeSeg'),
 
     logCount: $('logCount'),
     logView: $('logView'),
@@ -12805,10 +12806,57 @@
     if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'nearest' });
   }
 
+  // ------------------------------------------------------------------
+  // 外观主题（第三轮 B · 2026-12-31）：light | dark | system
+  //   · settings.theme 由主进程持久化并写进 nativeTheme.themeSource；
+  //   · 渲染层只负责把解析结果写 html[data-theme]（CSS 据此命中的 tokens.css 深色块）与分段控件状态；
+  //   · 「跟随系统」的实现：nativeTheme.themeSource = 'system' 后，Chromium 的 prefers-color-scheme 跟随 OS，
+  //     这里监听 matchMedia('(prefers-color-scheme: dark)') 的 change 事件即时重解析，无需主进程再推 IPC。
+  // ------------------------------------------------------------------
+  const THEME_MODES = ['light', 'dark', 'system'];
+  let themeMode = 'light';
+
+  function themeMediaQuery() {
+    return typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  }
+
+  function resolvedThemeFor(mode) {
+    const m = THEME_MODES.includes(mode) ? mode : 'light';
+    if (m !== 'system') return m;
+    const mq = themeMediaQuery();
+    return mq && mq.matches ? 'dark' : 'light';
+  }
+
+  function applyTheme(mode) {
+    const m = THEME_MODES.includes(mode) ? mode : 'light';
+    themeMode = m;
+    const resolved = resolvedThemeFor(m);
+    document.documentElement.dataset.theme = resolved;
+    if (els.themeSeg) {
+      els.themeSeg.querySelectorAll('button[data-theme-opt]').forEach((btn) => {
+        const on = btn.dataset.themeOpt === m;
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    return resolved;
+  }
+
+  function bindThemeWatcher() {
+    const mq = themeMediaQuery();
+    if (!mq) return;
+    const onChange = () => {
+      if (themeMode === 'system') applyTheme('system');
+    };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
+    else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+  }
+
   function applyInfo(next) {
     if (!next) return;
     info = next;
     const s = info.settings;
+    applyTheme(s && s.theme);
     const tag = info.llama && info.llama.tag ? ` ${info.llama.tag}` : '';
     els.brandSub.textContent = `llama.cpp${tag} · Vulkan ×64 · 本机推理`;
 
@@ -14639,6 +14687,17 @@
       await onUpdateSettings({ autoStart: els.toggleAutoStart.checked });
     });
 
+    // 外观主题分段控件（第三轮 B · L2）：点击即保存 settings.theme → 主进程切 nativeTheme → applyInfo 回写 dataset.theme
+    if (els.themeSeg) {
+      els.themeSeg.addEventListener('click', async (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('button[data-theme-opt]') : null;
+        if (!btn || btn.disabled) return;
+        const val = btn.dataset.themeOpt;
+        if (!THEME_MODES.includes(val) || val === themeMode) return;
+        await onUpdateSettings({ theme: val });
+      });
+    }
+
     // 日志
     els.btnClearLogs.addEventListener('click', async () => {
       await api.clearLogs();
@@ -16185,6 +16244,7 @@
     bindSkillEvents();
     bindInputExperience();
     initMediaMaintenance();
+    bindThemeWatcher();
 
     api.onState((s) => applyState(s));
     api.onLog((entry) => appendLog(entry));

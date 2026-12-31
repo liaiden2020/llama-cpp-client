@@ -4,12 +4,12 @@
  *
  * 读取：
  *   亮色：src/renderer/tokens.css 的 :root { --pd-* }
- *   暗色：docs/v4.7.0-theme-dark.proposal.css 的 html[data-theme="dark"] { --pd-* }
+ *   暗色：src/renderer/tokens.css 的 html[data-theme="dark"] { --pd-* }（第三轮 B 落地后 token 已进产品）
  * 计算：WCAG 2.x 相对亮度对比度；文本 ≥4.5:1，UI 边界 / 焦点环 / 图形 ≥3:1；
  *       状态层同时给出 hover/press 与纸面的 ΔRGB（只做可分辨性提示，不设硬阈值）。
  * 输出：
- *   qa-results/v4.7.0/ui-polish/round3b/contrast-matrix.json
- *   qa-results/v4.7.0/ui-polish/round3b/contrast-matrix.md
+ *   qa-results/v4.7.0/ui-polish/round3c/contrast-matrix.json
+ *   qa-results/v4.7.0/ui-polish/round3c/contrast-matrix.md
  *
  * 用法：node scripts/theme-contrast.js [--out=<json>] [--md=<md>]
  */
@@ -19,10 +19,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const argOut = process.argv.find((a) => a.startsWith('--out='));
 const argMd = process.argv.find((a) => a.startsWith('--md='));
-const OUT_JSON = argOut ? path.resolve(argOut.slice('--out='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3b', 'contrast-matrix.json');
-const OUT_MD = argMd ? path.resolve(argMd.slice('--md='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3b', 'contrast-matrix.md');
+const OUT_JSON = argOut ? path.resolve(argOut.slice('--out='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3c', 'contrast-matrix.json');
+const OUT_MD = argMd ? path.resolve(argMd.slice('--md='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3c', 'contrast-matrix.md');
 const TOKENS_LIGHT = path.resolve(ROOT, 'src', 'renderer', 'tokens.css');
-const TOKENS_DARK = path.resolve(ROOT, 'docs', 'v4.7.0-theme-dark.proposal.css');
+const TOKENS_DARK = TOKENS_LIGHT;
 
 function parseVars(block) {
   const out = {};
@@ -42,7 +42,7 @@ function readLight() {
 function readDark() {
   const css = fs.readFileSync(TOKENS_DARK, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const m = css.match(/html\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/);
-  if (!m) throw new Error('proposal css 未找到 html[data-theme="dark"] 块');
+  if (!m) throw new Error('tokens.css 未找到 html[data-theme="dark"] 块');
   return parseVars(m[1]);
 }
 
@@ -80,13 +80,10 @@ function deltaRgb(a, b) {
 const light = readLight();
 const dark = readDark();
 
-// 亮色没有 --pd-cta-*（主 CTA 就是青瓷填充），给出等价映射，便于同一张矩阵对比
-const CTA_ALIAS_LIGHT = { '--pd-cta-bg': '--pd-jade', '--pd-cta-bg-hover': '--pd-jade-hover', '--pd-cta-bg-press': '--pd-jade-press', '--pd-cta-ink': '--pd-on-ink' };
-
+// 第三轮 B 落地起 --pd-cta-* 四枚已在 tokens.css :root 直接定义（亮色 = 青瓷等价），无需别名映射
 function getColor(theme, name) {
   const table = theme === 'dark' ? dark : light;
-  const key = theme === 'light' && CTA_ALIAS_LIGHT[name] ? CTA_ALIAS_LIGHT[name] : name;
-  const raw = table[key];
+  const raw = table[name];
   if (raw === undefined) throw new Error(`${theme} 缺少 token ${name}`);
   if (/^var\(/.test(raw)) return getColor(theme, raw.replace(/^var\(\s*(--[a-z0-9-]+)\s*\)$/i, '$1'));
   const c = parseColor(raw);
@@ -163,7 +160,7 @@ for (const theme of ['light', 'dark']) {
 function matrixMd(theme) {
   const rows = results.filter((r) => r.theme === theme);
   const fail = rows.filter((r) => !r.pass).length;
-  const head = `### ${theme === 'light' ? '亮色主题（tokens.css）' : '深色主题（推演稿）'} · 共 ${rows.length} 对，不达标 ${fail} 对\n\n| 类型 | 前景 | 背景 | 对比度 | 阈值 | 结果 | 说明 |\n|---|---|---|---|---|---|---|\n`;
+  const head = `### ${theme === 'light' ? '亮色主题（tokens.css :root）' : '深色主题（tokens.css html[data-theme="dark"]）'} · 共 ${rows.length} 对，不达标 ${fail} 对\n\n| 类型 | 前景 | 背景 | 对比度 | 阈值 | 结果 | 说明 |\n|---|---|---|---|---|---|---|\n`;
   const body = rows.map((r) => {
     if (r.error) return `| ${r.kind} | \`${r.fg}\` | \`${r.bg}\` | — | ${r.threshold}:1 | FAIL | ${r.note}（${r.error}） |`;
     const cell = `${r.fgHex} on ${r.bgHex}`;

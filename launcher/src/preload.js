@@ -2,7 +2,21 @@
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+// 第三轮 B · L4：首帧前同步取主进程解析好的主题（light | dark）；theme-boot.js 用它写 html[data-theme] 防闪烁
+const themeBoot = (() => {
+  try {
+    const r = ipcRenderer.sendSync('theme:sync');
+    return {
+      mode: r && ['light', 'dark', 'system'].includes(r.mode) ? r.mode : 'light',
+      resolved: r && r.resolved === 'dark' ? 'dark' : 'light'
+    };
+  } catch (err) {
+    return { mode: 'light', resolved: 'light' };
+  }
+})();
+
 contextBridge.exposeInMainWorld('launcher', {
+  themeBoot,
   info: () => ipcRenderer.invoke('app:info'),
   copyText: (text) => ipcRenderer.invoke('app:copyText', text),
   saveText: (payload) => ipcRenderer.invoke('app:saveText', payload),

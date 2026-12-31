@@ -7,6 +7,7 @@
       content="default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self' http://127.0.0.1:* http://localhost:*"
     />
     <title>Llama 启动台</title>
+    <script src="theme-boot.js"></script>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="porcelain.css" />
@@ -729,6 +730,17 @@
 
           <section class="set-section" data-set="general" hidden>
             <h3 class="set-title">通用</h3>
+            <div class="field field-inline">
+              <div>
+                <div class="field-label" id="themeLabel">外观</div>
+                <div class="field-tip">界面配色：浅色白瓷、深色石墨，或跟随系统（Windows 的浅色 / 深色设置）</div>
+              </div>
+              <div class="b-seg" id="themeSeg" role="group" aria-labelledby="themeLabel">
+                <button type="button" data-theme-opt="light" aria-pressed="true">浅色</button>
+                <button type="button" data-theme-opt="dark" aria-pressed="false">深色</button>
+                <button type="button" data-theme-opt="system" aria-pressed="false">跟随系统</button>
+              </div>
+            </div>
             <div class="field field-inline">
               <div>
                 <div class="field-label">启动时自动启动服务</div>

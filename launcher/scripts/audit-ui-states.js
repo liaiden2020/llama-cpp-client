@@ -307,7 +307,10 @@ async function switchView(h, view) {
       fs.copyFileSync(INJECT_CSS, INJECT_TMP);
       const injected = await h.cdp.eval(`new Promise((resolve) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '__audit-inject.css'; l.onload = () => resolve('ok'); l.onerror = () => resolve('load-error'); document.head.appendChild(l); setTimeout(() => resolve('timeout'), 8000); })`);
       if (injected !== 'ok') throw new Error('注入审计样式失败: ' + injected);
-      if (THEME) await h.cdp.eval(`(() => { document.documentElement.dataset.theme = ${JSON.stringify(THEME)}; return true; })()`);
+    }
+    // 第三轮 B 落地后深色主题已在产品 tokens.css / porcelain.css 内：--theme=dark 单独传即可审计真实深色（无需注入推演稿）
+    if (THEME) {
+      await h.cdp.eval(`(() => { document.documentElement.dataset.theme = ${JSON.stringify(THEME)}; return true; })()`);
       await sleep(450);
     }
     await h.cdp.eval(PAGE_HELPERS.replace('PROPS_PLACEHOLDER', JSON.stringify(SNAP_PROPS)));

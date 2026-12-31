@@ -366,7 +366,8 @@ body[data-sidebar="collapsed"] .b-sidebar-expand .ic-expand{display:block}
 .shell-b .b-tip{font-size:11px;color:var(--dim);line-height:1.55;margin-top:5px}
 .shell-b .b-inline{display:grid;grid-template-columns:1fr 1fr;gap:11px}
 .shell-b .b-seg{display:flex;gap:3px;padding:3px;border-radius:999px;border:1px solid var(--line);background:var(--surface2);width:fit-content}
-.shell-b .b-seg button{height:29px;padding:0 12px;border-radius:999px;font-size:11.5px;color:var(--muted)}
+/* 空闲项显式透明底 + 去 UA 按钮边：此前 .b-seg 未在 DOM 使用过，缺省落回原生 buttonface 灰底（第三轮 B 启用时补全） */
+.shell-b .b-seg button{height:29px;padding:0 12px;border-radius:999px;font-size:11.5px;color:var(--muted);background:transparent;border:1px solid transparent;appearance:none}
 .shell-b .b-seg button.is-on{background:var(--ink);color:#f7faf8;font-weight:600}
 .shell-b .b-settable{width:100%;border-collapse:collapse}
 .shell-b .b-settable th{text-align:left;font-size:11px;color:var(--dim);padding:8px 7px;border-bottom:1px solid var(--line);font-weight:600}
@@ -2622,7 +2623,7 @@ body[data-sidebar="collapsed"] .b-library { width: 0; padding-left: 0; padding-r
 .shell-b .agent-menu .am-group.is-open .am-group-arrow { transform: rotate(90deg); }
 .shell-b .agent-menu .am-group-label { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-b .agent-menu .am-group-current { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--jade-line); background: var(--jade-soft); color: var(--jade-deep); font-size: 9px; font-weight: 600; letter-spacing: 0; }
-.shell-b .agent-menu .am-group-count { flex: none; font-family: var(--mono); font-size: 10px; color: var(--dim); opacity: .75; letter-spacing: 0; }
+.shell-b .agent-menu .am-group-count { flex: none; font-family: var(--mono); font-size: 10px; color: var(--dim); opacity: 1; letter-spacing: 0; } /* L6：原 opacity .75 把 10px 计数压到 3.8:1（深）/ 3.0:1（浅），去掉透明度 */
 .shell-b .agent-menu .am-group-body { display: flex; flex-direction: column; gap: 1px; padding: 1px 0 5px; }
 .shell-b .agent-menu .am-group-body[hidden] { display: none; }
 .shell-b .agent-menu .am-empty { padding: 14px 8px; text-align: center; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
@@ -3073,3 +3074,301 @@ body.shell-b[data-sidebar="collapsed"] .b-sidebar-resizer { display: none; }
 .shell-b .thinking-menu-info { border-top: 1px solid var(--line); color: var(--muted); }
 .shell-b .thinking-menu-info.is-dim { border-top: 0; color: var(--dim); }
 .shell-b .thinking-menu-info.thinking-menu-warn { border-top: 0; color: var(--warn); }
+
+/* ==========================================================================
+   20. 深色主题落地（第三轮 B · 2026-12-31）：html[data-theme="dark"] 时生效
+   · token 值在 tokens.css 的 html[data-theme="dark"] 块（--pd-* 唯一来源）；
+   · 本段只放：旧变量别名翻转 + 写死字面量颜色的收编覆盖（来自 docs/v4.7.0-theme-dark.proposal.css 第 2 节）；
+   · 浅色主题（无 data-theme 或 data-theme="light"）零命中、零变化。
+   ========================================================================== */
+
+/* ---------- 20.0 旧变量别名翻转（porcelain.css 第 452 行 :root 的旧名） ---------- */
+html[data-theme="dark"] {
+  --ink-950: #121516;
+  --ink-900: #15191a;
+  --ink-800: #1a1f20;
+  --ink-700: #222829;
+  --mist-100: #e6ecea;
+  --mist-200: #c2ccc9;
+  --mist-300: #9ba8a5;
+  --mist-500: #8d9a96;
+  --mist-700: #4a5654;
+  --cinnabar: #74b8a8;
+  --cinnabar-hi: #8cc9ba;
+  --bamboo: #74b8a8;
+  --gold: #d8b97e;
+  --danger: #f09485;
+  --danger-soft: rgba(240, 148, 133, .12);
+  --danger-line: rgba(240, 148, 133, .4);
+  --line-strong: #3a4645; /* --line 已由 .shell-b 别名指向 var(--pd-line)，这里只补未被别名接管的旧名 */
+  /* 旧规则里的 var(--ink-2, #3d4a46)：浅色一直走 fallback 字面量；深色补别名后统一跟随 --pd-ink-2（L6 抽屉标签/取消按钮） */
+  --ink-2: var(--pd-ink-2);
+}
+html[data-theme="dark"],
+html[data-theme="dark"] body.shell-b { background: var(--pd-bg); color: var(--pd-ink); }
+/* 旧规则里的 var(--paper, #fbfcfb) / var(--paper, #fff) 一直走 fallback：深色下补一个 --paper 别名即可整体生效 */
+html[data-theme="dark"] .shell-b { --paper: var(--pd-surface); }
+html[data-theme="dark"] .shell-b ::selection { background: rgba(127, 203, 185, .26); }
+html[data-theme="dark"] .shell-b ::-webkit-scrollbar-thumb { background: var(--pd-scroll-thumb); }
+
+/* ---------- 20.1 页面骨架：顶栏 / 资料架 / 页头 / 右栏底色 ---------- */
+html[data-theme="dark"] .shell-b .b-top { background: var(--pd-topbar-bg); }                 /* rgba(251,252,251,.94) */
+html[data-theme="dark"] .shell-b .b-library { background: var(--pd-library-bg); }            /* #f6f9f7 */
+html[data-theme="dark"] .shell-b .b-libseg { background: var(--pd-surface-2); }              /* #e8eeeb */
+html[data-theme="dark"] .shell-b .b-libseg button.is-on { box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+html[data-theme="dark"] .shell-b .b-chathead { background: var(--pd-peek-bg); }              /* rgba(238,242,240,.72) */
+html[data-theme="dark"] .shell-b .b-peek { background: var(--pd-peek-bg); }                  /* rgba(238,242,240,.52) */
+html[data-theme="dark"] .shell-b .chat-drop-overlay { background: rgba(18, 21, 22, .78); }   /* rgba(238,242,240,.72) */
+html[data-theme="dark"] .shell-b .conv-empty { background: var(--pd-surface); }              /* rgba(251,252,251,.55)：会话空态不再发灰发白 */
+html[data-theme="dark"] .shell-b .b-mstat:not(.hero) { background: var(--pd-surface); }      /* rgba(251,252,251,.68)：模型页三张统计卡 */
+html[data-theme="dark"] .shell-b .b-under .chip { background: var(--pd-surface-2); }         /* rgba(251,252,251,.6x)：输入区底部上下文胶囊 */
+
+/* ---------- 20.1b 引擎更新页：浅青瓷渐变卡（唯一带字面量渐变的卡片底） ---------- */
+html[data-theme="dark"] .shell-b .set-engine .eng-current,
+html[data-theme="dark"] .shell-b .set-engine .eng-update,
+html[data-theme="dark"] .shell-b .b-engcard.jade {
+  background: linear-gradient(160deg, var(--pd-jade-soft), var(--pd-surface) 72%);  /* linear-gradient(160deg,#e4f0ec,#f8fbfa 68%) */
+}
+html[data-theme="dark"] .shell-b .set-engine .eng-progress-track { background: var(--pd-line); }  /* #dde7e3 */
+
+/* ---------- 20.2 反白 CTA：深色下「ink 填充 + 浅字」的控件统一改月白底 + 石墨字 ---------- */
+html[data-theme="dark"] .shell-b .b-logo,
+html[data-theme="dark"] .shell-b .b-bavatar,
+html[data-theme="dark"] .shell-b .b-new,
+html[data-theme="dark"] .shell-b .b-send,
+html[data-theme="dark"] .shell-b .b-crow .send-btn,
+html[data-theme="dark"] .shell-b .style-sw button.is-on,
+html[data-theme="dark"] .shell-b .b-cat.is-on,
+html[data-theme="dark"] .shell-b .b-seg button.is-on,
+html[data-theme="dark"] .shell-b .thinking-opt.is-active,
+html[data-theme="dark"] .shell-b .msg-assistant .msg-avatar,
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active,
+html[data-theme="dark"] .shell-b #runParamsDrawer .rp-ctx-chip.is-active,
+html[data-theme="dark"] .shell-b .rp-ctx-chip.is-active,
+html[data-theme="dark"] .shell-b .b-reader .msg-user .msg-bubble {
+  color: var(--pd-cta-ink);
+}
+html[data-theme="dark"] .shell-b .b-new { box-shadow: var(--pd-shadow-new); }
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active:hover { background: var(--pd-cta-bg-hover); color: var(--pd-cta-ink); }
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active:active { background: var(--pd-cta-bg-press); color: var(--pd-cta-ink); }
+
+/* 青瓷填充的主按钮（.primary / .jade）→ 月白 CTA（含 hover / active 三态） */
+html[data-theme="dark"] .shell-b .btn.is-primary,
+html[data-theme="dark"] .shell-b .b-btn.primary,
+html[data-theme="dark"] .shell-b .b-mact.jade,
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary,
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary,
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary {
+  background: var(--pd-cta-bg) !important;
+  border-color: var(--pd-cta-bg) !important;
+  color: var(--pd-cta-ink) !important;
+}
+html[data-theme="dark"] .shell-b .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-btn.primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-mact.jade:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary:hover:not(:disabled) {
+  background: var(--pd-cta-bg-hover) !important;
+  border-color: var(--pd-cta-bg-hover) !important;
+  color: var(--pd-cta-ink) !important;
+}
+html[data-theme="dark"] .shell-b .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-btn.primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-mact.jade:active:not(:disabled),
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary:active:not(:disabled) {
+  background: var(--pd-cta-bg-press) !important;
+  border-color: var(--pd-cta-bg-press) !important;
+  color: var(--pd-cta-ink) !important;
+}
+
+/* ---------- 20.3 次级按钮 / 输入框 / 卡片 hover 的 #fff → 深色悬停底 ---------- */
+html[data-theme="dark"] .shell-b .b-sidebar-expand:hover,
+html[data-theme="dark"] .shell-b .b-conv:hover,                                /* rgba(255,255,255,.7) */
+html[data-theme="dark"] .shell-b .conv-item:hover,                             /* rgba(255,255,255,.72) */
+html[data-theme="dark"] .shell-b .b-btn:hover,
+html[data-theme="dark"] .shell-b .b-starter:hover,
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover,
+html[data-theme="dark"] .shell-b .b-rdock-collapse:hover,
+html[data-theme="dark"] .shell-b .b-crow .dock-pill:hover,
+html[data-theme="dark"] .shell-b .ac-actions .btn:hover,
+html[data-theme="dark"] .shell-b .mc-actions .btn:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .btn:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .hf-results .hf-card:hover,
+html[data-theme="dark"] .shell-b .rv-entry[data-rv-tone="info"]:hover {
+  background: var(--pd-hover-bg);
+}
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover:not(:disabled) { background: var(--pd-hover-bg) !important; }
+html[data-theme="dark"] .shell-b .b-input:focus,
+html[data-theme="dark"] .shell-b .hf-rec-input:focus,
+html[data-theme="dark"] .shell-b .hf-search-box:focus-within,
+html[data-theme="dark"] .shell-b .input:focus,
+html[data-theme="dark"] .shell-b .select:focus,
+html[data-theme="dark"] .shell-b .textarea:focus { background: var(--pd-surface); }
+html[data-theme="dark"] .shell-b .conv-rename-input { background: var(--pd-surface-2); }
+
+/* ---------- 20.4 代码块 / 日志 / 输入类面底 ---------- */
+html[data-theme="dark"] .shell-b .msg-content pre { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-setbody #logView,
+html[data-theme="dark"] .shell-b .b-setbody .log-view { background: var(--pd-surface-2); }
+
+/* ---------- 20.5 运行参数抽屉（旧白瓷化 !important 规则里的 #fff / #f2f6f4 / #f5f8f6 / #f7faf8） ---------- */
+html[data-theme="dark"] .shell-b #btnRpClose:hover { background: var(--pd-hover-bg) !important; }
+html[data-theme="dark"] .shell-b .rp-budget-note { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-section { background: var(--pd-surface) !important; }
+html[data-theme="dark"] .shell-b .rp-advanced { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-ctx-chip { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-foot .btn { background: var(--pd-surface-2) !important; }
+
+/* ---------- 20.6 技能菜单搜索框 / 思考「⋯」按钮 ---------- */
+html[data-theme="dark"] .shell-b .agent-menu .am-search-input { background: var(--pd-surface-2); }
+html[data-theme="dark"] .shell-b .thinking-more { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .thinking-more:hover { background: var(--pd-jade-soft) !important; }
+
+/* ---------- 20.7 在线寻模（Hugging Face）区域 ---------- */
+html[data-theme="dark"] .shell-b .b-modelspage .hf-controls { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-search-box,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-rec-input,
+html[data-theme="dark"] .shell-b .b-modelspage #hfSortSelect,
+html[data-theme="dark"] .shell-b .b-modelspage #btnHfRecommend,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-quick-chip,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn { background: var(--pd-surface) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-arch-chip { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-toppick { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-tp-fit.is-offload { background: var(--pd-warn-bg) !important; color: var(--pd-warn) !important; }
+
+/* ---------- 20.8 零散徽标 / 成功标记 ---------- */
+html[data-theme="dark"] .shell-b .set-engine .eng-ok-mark { color: var(--pd-cta-ink); }        /* 青瓷底上改深字 */
+html[data-theme="dark"] .shell-b .b-empty-mark { color: var(--pd-cta-ink); }                    /* #f6fbf9 on 青瓷底 2.19 → 7.96 */
+html[data-theme="dark"] .shell-b .rv-entry[data-rv-tone="info"] .rv-entry-count { background: var(--pd-cta-bg); color: var(--pd-cta-ink); } /* var(--ink2)+#f7faf8 */
+
+/* ---------- 20.9 显存 / 上下文用量条（#e3eae7 浅色轨道在深底会发光成白条） ---------- */
+html[data-theme="dark"] .shell-b .b-vrambar { background: var(--pd-line); }                    /* #e3eae7 */
+html[data-theme="dark"] .shell-b .b-vrambar .k { background: #4f8a7c; }                        /* #82b4a6 */
+html[data-theme="dark"] .shell-b .b-vrambar .f { background: var(--pd-line-2); }               /* #d9e4e0 */
+html[data-theme="dark"] .shell-b .b-meter { background: var(--pd-line); }                      /* #e3eae7 */
+
+/* ---------- 20.10 暗色实测审计（audit-ui-states --theme=dark）揪出的 4 处残留 ---------- */
+html[data-theme="dark"] .shell-b .b-mstat.hero small,
+html[data-theme="dark"] .shell-b .b-mstat.hero .v-sep { color: var(--pd-ink-2); }              /* dim on jade-soft 4.36 → ink-2 ≈ 8+ */
+html[data-theme="dark"] .shell-b .chip.is-warn {                                               /* color:#8a6418; border rgba(180,130,30,.28); bg rgba(214,168,55,.1) */
+  color: var(--pd-warn);
+  border-color: var(--pd-warn-line);
+  background: var(--pd-warn-bg);
+}
+html[data-theme="dark"] .shell-b .mc-health-btn.is-warn:hover {                                /* #f0dfba / #d8bd86 */
+  background: var(--pd-warn-bg);
+  border-color: var(--pd-warn-line);
+}
+html[data-theme="dark"] .shell-b #logView .log-time { color: var(--pd-muted); }                /* style.css 的 #4b5460 on 日志底 2.0 → muted ≈ 5+ */
+
+/* ==========================================================================
+   21. 外观分段控件（第三轮 B · L2）：设置-通用「外观」浅色 / 深色 / 跟随系统
+   复用 .b-seg 既有版式（L368–370），这里只补状态层：悬停 / 按压 / 键盘焦点环。
+   ========================================================================== */
+.shell-b .b-seg button { transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease); }
+.shell-b .b-seg button:hover:not(.is-on) { background: var(--hover-bg); color: var(--ink); }
+.shell-b .b-seg button:active:not(.is-on) { background: var(--press-bg); }
+.shell-b .b-seg button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* 深色下选中项 = 月白 CTA（与 20.2 的 cta-ink 字色配套；浅色保持原 ink 填充不变） */
+html[data-theme="dark"] .shell-b .b-seg button.is-on { background: var(--pd-cta-bg); }
+html[data-theme="dark"] .shell-b .b-seg button.is-on:hover { background: var(--pd-cta-bg-hover); }
+html[data-theme="dark"] .shell-b .b-seg button.is-on:active { background: var(--pd-cta-bg-press); }
+
+/* ==========================================================================
+   22. 浮层补测（第三轮 B · L6，scripts/audit-theme-overlays.js）揪出的残留
+   审计范围：运行参数抽屉 / 智能体菜单 / 右键菜单 / 草稿优化浮层 / 全局搜索 /
+   智能体·技能·仓库·体检·恢复弹窗 / 日志六级别 / 附件芯片 / 1180×720 最小窗口
+   —— 除下列 4 项（+ 20.0 的 --ink-2 别名）外全部一次通过。
+   ========================================================================== */
+
+/* 22.1 技能库分组计数「N 项」：style.css 取旧别名 --mist-700（浅 #bdcbc6 / 深 #4a5654），
+   两种主题都在 1.6–2.2:1 → 统一改 --pd-dim（浅 5.5 / 深 5.5） */
+.shell-b #skillModal .skill-group-count { color: var(--pd-dim); }
+
+/* 22.2 全局搜索选中行：--dim on --pd-jade-soft 深色 4.36:1 略低于 4.5 → 选中/悬停行次级文字与右侧动作改 --pd-ink-2 */
+html[data-theme="dark"] .shell-b .b-sp-item.is-active .sub,
+html[data-theme="dark"] .shell-b .b-sp-item.is-active em,
+html[data-theme="dark"] .shell-b .b-sp-item:hover .sub,
+html[data-theme="dark"] .shell-b .b-sp-item:hover em { color: var(--pd-ink-2); }
+
+/* 22.3 仓库选择弹窗量化标签「看图配件」：旧 --v312-text-3 #7d8692 on #24272c 4.08:1 → --pd-ink-2；危险标签保留原红 */
+html[data-theme="dark"] .shell-b .qg-role-tag:not(.is-danger) { color: var(--pd-ink-2); }
+
+/* 22.4 草稿优化「深度润色」等 .opt-link-btn 的 disabled 态（opacity .45）按 WCAG 1.4.3 属豁免项，
+   脚本已跳过 [disabled]；此处仅注明，不改样式。 */
+
+/* 22.5 运行参数抽屉数值单位「tokens」：style.css 写死 #7d8692（浅色白底 3.69:1）→ 统一 --pd-dim（浅 5.6 / 深 5.5） */
+.shell-b .rp-unit { color: var(--pd-dim); }
+
+/* ==========================================================================
+   23. 浅色主题 · 旧弹窗与轻提示收编（L6 双主题补测：scripts/audit-theme-overlays.js --theme=light）
+   背景：agentModal / skillModal / repoModal / diagModal 沿用 v3.12 石墨套件（style.css 顶部
+   --v312-* 深色色板 + 若干写死浅字/半透明黑底），B 版白瓷只换了弹窗外壳，浅色下出现
+   1.1–3.7:1 的低对比文字。本节只在浅色生效（html:not([data-theme="dark"])），深色维持原石墨配色。
+   ========================================================================== */
+
+/* 23.1 旧 v3.12 色板 → 白瓷浅色 token（限定在 modal-root 内继承，避免波及已收编的其他旧组件） */
+html:not([data-theme="dark"]) .shell-b .modal-root {
+  --v312-panel: var(--pd-surface);
+  --v312-elev: var(--pd-surface-2);
+  --v312-card: var(--pd-surface);
+  --v312-card-hover: var(--pd-surface-2);
+  --v312-line: var(--pd-line);
+  --v312-line-strong: var(--pd-line-2);
+  --v312-text: var(--pd-ink);
+  --v312-text-2: var(--pd-ink-2);
+  --v312-text-3: var(--pd-dim);
+  --v312-celadon: var(--pd-jade);
+  --v312-celadon-text: var(--pd-jade-deep);
+  --v312-celadon-bg: rgba(23, 107, 95, .10);
+  --v312-celadon-line: rgba(23, 107, 95, .34);
+  --v312-warn-text: var(--pd-warn);
+  --v312-warn-bg: rgba(214, 168, 55, .12);
+  --v312-warn-line: rgba(180, 130, 30, .30);
+  --v312-err-text: var(--pd-bad);
+  --v312-err-bg: rgba(158, 59, 46, .10);
+  --v312-err-line: rgba(158, 59, 46, .36);
+}
+
+/* 23.2 体检报告事实卡：.dc-fact 写死 rgba(11,13,16,.45) 半透明黑底，在白瓷上成了一块中灰遮罩 */
+html:not([data-theme="dark"]) .shell-b .dc-fact { background: var(--pd-surface-2); border-color: var(--pd-line); }
+html:not([data-theme="dark"]) .shell-b .diag-card.is-error .dc-pill { color: var(--pd-bad); background: var(--pd-danger-soft, rgba(158, 59, 46, .1)); }
+
+/* 23.3 技能库：关闭 ×（style.css .icon-btn !important #c6cfd8）/ 分类胶囊激活态 / 分类计数 / 「内置」徽标 / 导入折叠摘要 */
+html:not([data-theme="dark"]) .shell-b #skillModal .icon-btn { color: var(--pd-ink-2) !important; }
+html:not([data-theme="dark"]) .shell-b #skillModal .icon-btn:hover:not(:disabled) { color: var(--pd-ink) !important; background: var(--pd-hover-bg) !important; }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-cat.is-active { background: var(--pd-jade-soft); border-color: var(--pd-jade-line); color: var(--pd-jade-deep); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-cat-count { background: rgba(23, 32, 30, .07); color: var(--pd-muted); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-card-badge { border-color: rgba(23, 107, 95, .28); background: rgba(23, 107, 95, .08); color: var(--pd-jade-deep); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-card-badge.is-imported { border-color: rgba(180, 130, 30, .30); background: rgba(214, 168, 55, .12); color: var(--pd-warn); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-import > summary { color: var(--pd-jade-deep); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-import-msg.is-error { color: var(--pd-bad); }
+html:not([data-theme="dark"]) .shell-b #skillModal .skill-import-msg.is-ok { color: var(--pd-jade-deep); }
+
+/* 23.4 智能体弹窗：旧表单标签（.mini-field > span 写死 #b7bec8）与「✨ AI 优化提示词」胶囊（写死 #cde5dc 浅字） */
+html:not([data-theme="dark"]) .shell-b .mini-field > span { color: var(--pd-ink-2); }
+html:not([data-theme="dark"]) .shell-b .field-side-btns .opt-link-btn,
+html:not([data-theme="dark"]) .shell-b .field-side-btns .link-btn.opt-link-btn {
+  background: rgba(23, 107, 95, .08);
+  border-color: rgba(23, 107, 95, .28);
+  color: var(--pd-jade-deep);
+}
+html:not([data-theme="dark"]) .shell-b .field-side-btns .opt-link-btn:hover:not(:disabled),
+html:not([data-theme="dark"]) .shell-b .field-side-btns .link-btn.opt-link-btn:hover:not(:disabled) {
+  background: rgba(23, 107, 95, .14);
+  border-color: rgba(23, 107, 95, .45);
+  color: #0a453d;
+}
+
+/* 23.5 轻提示 toast：style.css 为深底 rgba(26,32,38,.94) + var(--mist-100)，而 --mist-100 在浅色被翻成墨黑
+   （墨字压深底 1.2:1）→ 浅色改墨黑底 + 月白字（与浅色反白 CTA 同一套语义） */
+html:not([data-theme="dark"]) .shell-b .toast { background: var(--pd-ink); color: var(--pd-cta-ink); border-color: var(--pd-ink); }
+html:not([data-theme="dark"]) .shell-b .toast.is-error { background: var(--pd-bad); border-color: var(--pd-bad); color: #fff6f4; }

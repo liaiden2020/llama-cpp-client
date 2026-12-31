@@ -1,10 +1,10 @@
 'use strict';
 /**
- * 深浅色并排样张（推演用，不改产品默认样式）
+ * 深浅色并排样张（第三轮 B 落地后改为走产品真实主题切换，不再注入推演稿）
  *
- * 做法：把 docs/v4.7.0-theme-dark.proposal.css 临时复制到 src/renderer/__theme-dark.proposal.css，
- * 在隔离 Electron 会话里通过同源 <link rel="stylesheet"> 注入（CSP style-src 'self' 不允许内联 <style>），
- * 再给 <html data-theme="dark"> 打标，然后与亮色对照截同一批视图；结束后删除临时样式文件。
+ * 做法：隔离 Electron 会话里真实点击设置-通用「外观」分段控件（#themeSeg button[data-theme-opt]）
+ * → 主进程落 settings.theme / nativeTheme.themeSource → 渲染层 applyTheme 写 html[data-theme]，
+ * 然后与亮色对照截同一批视图。产物：<out>/light|dark/*.png + theme-preview.json
  *
  * 用法：node scripts/shoot-theme-preview.js [--out=<dir>] [--views=chat,agents,models,settings:general,settings:logs,settings:engine,popover:models,popover:thinking]
  */
@@ -13,13 +13,9 @@ const path = require('path');
 const { Harness, sleep } = require('./e2e-harness-v44.js');
 
 const ROOT = path.resolve(__dirname, '..');
-const RENDERER = path.join(ROOT, 'src', 'renderer');
-const PROPOSAL = path.join(ROOT, 'docs', 'v4.7.0-theme-dark.proposal.css');
-const TMP_NAME = '__theme-dark.proposal.css';
-const TMP_FILE = path.join(RENDERER, TMP_NAME);
 const argOut = process.argv.find((a) => a.startsWith('--out='));
 const argViews = process.argv.find((a) => a.startsWith('--views='));
-const OUT = argOut ? path.resolve(argOut.slice('--out='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3b');
+const OUT = argOut ? path.resolve(argOut.slice('--out='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'round3c');
 const VIEWS = argViews ? argViews.slice('--views='.length).split(',').map((s) => s.trim()).filter(Boolean)
   : ['chat', 'agents', 'models', 'settings:general', 'settings:logs', 'settings:engine', 'popover:models', 'popover:thinking'];
 const LIGHT_DIR = path.join(OUT, 'light');
@@ -61,30 +57,27 @@ async function closePopovers(h) {
 }
 
 async function setTheme(h, theme) {
-  if (theme === 'dark') {
-    const ok = await h.cdp.eval(`new Promise((resolve) => {
-      let l = document.getElementById('__themeDarkProposal');
-      if (!l) { l = document.createElement('link'); l.id = '__themeDarkProposal'; l.rel = 'stylesheet'; l.href = ${JSON.stringify(TMP_NAME)}; document.head.appendChild(l); }
-      const done = () => { document.documentElement.dataset.theme = 'dark'; resolve(true); };
-      if (l.sheet) return done();
-      l.addEventListener('load', done, { once: true });
-      l.addEventListener('error', () => resolve('LOAD_ERROR'), { once: true });
-      setTimeout(() => resolve('LOAD_TIMEOUT'), 6000);
-    })`);
-    if (ok !== true) throw new Error('深色稿注入失败: ' + ok);
-  } else {
-    await h.cdp.eval(`(() => { delete document.documentElement.dataset.theme; return true; })()`);
+  // 走产品真实入口：点击设置-通用「外观」分段控件（隐藏面板里的按钮同样会冒泡到 #themeSeg 的 click 委托）
+  const clickRes = await h.cdp.eval(`(() => { const b = document.querySelector('#themeSeg button[data-theme-opt=${JSON.stringify(theme)}]'); if (!b) return 'MISSING'; b.click(); return 'OK'; })()`);
+  if (clickRes !== 'OK') throw new Error('找不到外观分段控件按钮: ' + theme);
+  const t0 = Date.now();
+  let got = '';
+  while (Date.now() - t0 < 3000) {
+    got = await h.cdp.eval(`document.documentElement.dataset.theme || ''`);
+    if (got === theme) break;
+    await sleep(100);
   }
+  if (got !== theme) throw new Error(`主题切换超时：期望 ${theme}，实际 ${got}`);
+  const sel = await h.cdp.eval(`(() => { const b = document.querySelector('#themeSeg button.is-on'); return b ? b.dataset.themeOpt : ''; })()`);
+  if (sel !== theme) throw new Error(`分段控件选中项未同步：期望 ${theme}，实际 ${sel}`);
   await sleep(350);
 }
 
 (async () => {
-  if (!fs.existsSync(PROPOSAL)) throw new Error('缺少推演稿: ' + PROPOSAL);
-  fs.copyFileSync(PROPOSAL, TMP_FILE);
   fs.mkdirSync(LIGHT_DIR, { recursive: true });
   fs.mkdirSync(DARK_DIR, { recursive: true });
   const h = new Harness();
-  const report = { at: new Date().toISOString(), proposal: PROPOSAL, views: [], errors: [] };
+  const report = { at: new Date().toISOString(), mode: 'product-ui', views: [], errors: [] };
   try {
     await h.launchSession('theme-preview');
     for (const theme of ['light', 'dark']) {
@@ -105,15 +98,15 @@ async function setTheme(h, theme) {
     await switchView(h, 'chat');
     report.darkProbe = await h.cdp.eval(`(() => {
       const g = (sel, prop) => { const el = document.querySelector(sel); return el ? getComputedStyle(el)[prop] : null; };
+      const segOn = document.querySelector('#themeSeg button.is-on');
       return {
         bodyBg: g('body.shell-b', 'backgroundColor'),
         topBg: g('.b-top', 'backgroundColor'),
         libraryBg: g('.b-library', 'backgroundColor'),
-        sendBg: g('.b-send', 'backgroundColor'),
-        sendColor: g('.b-send', 'color'),
-        composerBg: g('.b-composer', 'backgroundColor'),
-        inputBg: g('.b-input', 'backgroundColor'),
-        theme: document.documentElement.dataset.theme
+        segOnBg: segOn ? getComputedStyle(segOn).backgroundColor : null,
+        segOnColor: segOn ? getComputedStyle(segOn).color : null,
+        theme: document.documentElement.dataset.theme,
+        segOnOpt: segOn ? segOn.dataset.themeOpt : null
       };
     })()`);
     report.errors = h.cdp.consoleErrors.slice(0, 10);
@@ -124,7 +117,6 @@ async function setTheme(h, theme) {
     report.error = String(e && e.message || e);
   } finally {
     try { await h.cleanup(); } catch {}
-    try { fs.unlinkSync(TMP_FILE); } catch {}
   }
   fs.writeFileSync(path.join(OUT, 'theme-preview.json'), JSON.stringify(report, null, 2), 'utf8');
   if (report.error) process.exitCode = 1;

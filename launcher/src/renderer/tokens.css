@@ -1,11 +1,14 @@
 /* ============================================================
    白瓷书桌 Porcelain Desk · Design Tokens
    来源：Llama 启动台 UI 定稿 B 方案（2026-12-27）
-   范围：仅浅色主题（本轮不做暗色映射）
+   范围：浅色（默认，:root）+ 深色（html[data-theme="dark"]，第三轮 B 正式落地 2026-12-31）
    基准窗口：1440×900 · 最小窗口：1180×720
    ============================================================ */
 
 :root {
+  /* 浅色为默认外观；显式声明 color-scheme，原生滚动条 / 表单控件随主题切换（深色块见文件末尾） */
+  color-scheme: light;
+
   /* ---------- Surface / Background ---------- */
   --pd-bg: #eef2f0;                    /* 页面底色：白瓷 */
   --pd-library-bg: #f6f9f7;            /* 左侧资料架 */
@@ -39,6 +42,14 @@
   --pd-jade-press: #0a453d;            /* 主按钮按压（比悬停再深一档） */
   --pd-jade-soft-hover: #d2e6df;       /* 选中项悬停 */
   --pd-jade-soft-press: #c0d9d1;       /* 选中项按压 */
+
+  /* ---------- 主 CTA（月白反白语义）----------
+     浅色主题主按钮 = 青瓷底 + 反白字；深色主题反转为月白底 + 石墨字（用户偏好：主按钮/发送按钮用月白反白 CTA）。
+     两套主题都定义这四枚，字面量收编规则统一引用。 */
+  --pd-cta-bg: #176b5f;
+  --pd-cta-bg-hover: #0e5349;
+  --pd-cta-bg-press: #0a453d;
+  --pd-cta-ink: #f7faf8;
 
   /* ---------- Interaction states（状态层，克制润色 2026-12-31） ---------- */
   --pd-hover-bg: #e6efeb;              /* 中性控件悬停底：对纸面 ΔRGB≈29，对弱底≈21 */
@@ -156,3 +167,77 @@
 .pd-ic { width: 18px; height: 18px; flex: none; }
 .pd-ic--sm { width: 15px; height: 15px; }
 .pd-ic--lg { width: 22px; height: 22px; }
+/* ============================================================
+   深色主题（石墨夜读）· html[data-theme="dark"] 时生效（2026-12-31 第三轮 B 落地）
+   口径：中性石墨底 + 冷雾白文字 + 低饱和青瓷点睛 + 月白反白 CTA
+   选择器 html[data-theme="dark"]（0,1,1）高于 :root（0,1,0），与样式加载顺序无关。
+   数据来源：docs/v4.7.0-theme-dark.proposal.css 第 1 节；对比度矩阵见 scripts/theme-contrast.js
+   ============================================================ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---------- Surface / Background（中性石墨，由深到浅分层） ---------- */
+  --pd-bg: #121516;
+  --pd-library-bg: #15191a;
+  --pd-surface: #1a1f20;
+  --pd-surface-2: #202627;
+  --pd-topbar-bg: rgba(21, 25, 26, .94);
+  --pd-peek-bg: rgba(18, 21, 22, .55);
+  --pd-avatar-bg: #2a3333;
+  --pd-on-ink: #11171a;
+  --pd-on-ink-2: #11171a;
+  --pd-scroll-thumb: #3a4645;
+  --pd-white: #ffffff;
+
+  /* ---------- Text（冷雾白，不用纯白 #fff 刺眼） ---------- */
+  --pd-ink: #e6ecea;
+  --pd-ink-2: #c2ccc9;
+  --pd-muted: #9ba8a5;
+  --pd-dim: #8d9a96;
+
+  /* ---------- Line ---------- */
+  --pd-line: #2a3233;
+  --pd-line-2: #3a4645;
+  --pd-line-field: #6f8580;
+
+  /* ---------- Accent：低饱和青瓷（深底上提亮当文字色 / 图标色） ---------- */
+  --pd-jade: #74b8a8;
+  --pd-jade-deep: #a6d7c9;
+  --pd-jade-soft: #1e3733;
+  --pd-jade-line: #3b6258;
+  --pd-jade-hover: #8cc9ba;
+  --pd-jade-press: #62a696;
+  --pd-jade-soft-hover: #24423c;
+  --pd-jade-soft-press: #2b4f48;
+
+  /* ---------- Interaction states ---------- */
+  --pd-hover-bg: #232a2b;
+  --pd-press-bg: #2c3536;
+  --pd-switch-off: #5f7470;
+  --pd-switch-off-hover: #718784;
+  --pd-focus-ring: #7fcbb9;
+
+  /* ---------- 主 CTA（月白反白：月白底 + 石墨字） ---------- */
+  --pd-cta-bg: #e4ebe8;
+  --pd-cta-bg-hover: #d3ddd9;
+  --pd-cta-bg-press: #c1cdc8;
+  --pd-cta-ink: #10161a;
+
+  /* ---------- Semantic（降饱和、提亮到深底可读；红只留给错误 / 危险） ---------- */
+  --pd-clay: #d79b7e;
+  --pd-warn: #e3b56b;
+  --pd-warn-bg: #352b19;
+  --pd-warn-line: #64502e;
+  --pd-bad: #f09485;
+  --pd-bad-bg: #3a2320;
+  --pd-bad-line: #6b3a33;
+
+  /* ---------- Shadow（去掉带色投影，改用更深的中性黑） ---------- */
+  --pd-shadow-paper: 0 1px 0 rgba(0, 0, 0, .25), 0 10px 30px rgba(0, 0, 0, .35);
+  --pd-shadow-new: 0 8px 20px rgba(0, 0, 0, .45);
+  --pd-shadow-composer: 0 16px 36px rgba(0, 0, 0, .45);
+  --pd-shadow-sheet: -22px 0 60px rgba(0, 0, 0, .5);
+  --pd-shadow-modal: 0 30px 70px rgba(0, 0, 0, .6);
+  --pd-shadow-pop: 0 20px 50px rgba(0, 0, 0, .55);
+  --pd-focus-glow: 0 0 0 3px rgba(127, 203, 185, .2);
+}

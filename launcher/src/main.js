@@ -6,7 +6,7 @@
  * 界面层（renderer）负责：聊天客户端、会话、设置抽屉；直接通过 HTTP 访问本机 llama-server
  */
 
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, net, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, net, session, nativeTheme } = require('electron');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const fs = require('node:fs');
@@ -68,6 +68,7 @@ const DEFAULT_SETTINGS = {
   thinkingLevel: 'auto', // auto | off | low | medium | high（全局默认；auto 跟随模型模板，旧 thinkingMode 自动迁移）
   systemPrompt: '',
   autoStart: true, // 客户端启动时自动拉起 llama 服务
+  theme: 'light', // 外观主题：light（浅色白瓷，默认）| dark（深色石墨）| system（跟随系统）；第三轮 B 落地
   hfRoute: 'auto', // auto | mirror | official | custom
   hfCustomMirror: '', // 自定义镜像站地址
   hfProxy: '', // 兼容别名：v3.8 起由 netProxy 同步写入，保证 HF 模型下载沿用同一代理
@@ -207,6 +208,10 @@ function validateSettingsPatch(patch) {
     value.systemPrompt = patch.systemPrompt;
   }
   if ('autoStart' in patch) value.autoStart = !!patch.autoStart;
+  if ('theme' in patch) {
+    if (!['light', 'dark', 'system'].includes(patch.theme)) return fail('外观主题仅支持 light（浅色）、dark（深色）、system（跟随系统）');
+    value.theme = patch.theme;
+  }
   if ('hfRoute' in patch) {
     if (!['auto', 'mirror', 'official', 'custom'].includes(patch.hfRoute)) return fail('下载线路选项无效');
     value.hfRoute = patch.hfRoute;
@@ -335,6 +340,43 @@ function saveSettings() {
     fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2), 'utf8');
   } catch (err) {
     pushLog(`保存设置失败：${err.message}`, 'warn');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 外观主题（第三轮 B · 2026-12-31）：light | dark | system
+//   · nativeTheme.themeSource 决定 Chromium 的 prefers-color-scheme（渲染层 matchMedia 同步感知）
+//   · 主窗口 backgroundColor 跟随解析后的主题，避免缩放 / 首帧露白底
+//   · preload 通过 theme:sync 同步拿首帧解析结果（theme-boot.js 写 html[data-theme] 防闪烁）
+// ---------------------------------------------------------------------------
+const THEME_MODES = ['light', 'dark', 'system'];
+const THEME_LABELS = { light: '浅色', dark: '深色', system: '跟随系统' };
+const THEME_WINDOW_BG = { light: '#eef2f0', dark: '#121516' }; // 与 tokens.css --pd-bg 两套取值一致
+
+function normalizedThemeMode() {
+  return THEME_MODES.includes(settings.theme) ? settings.theme : 'light';
+}
+
+/** 'light' | 'dark'：system 时取系统当前外观（nativeTheme.shouldUseDarkColors 会尊重 themeSource） */
+function resolvedTheme() {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+/** 把 settings.theme 写进 nativeTheme，并同步主窗口底色。app ready 后调用。 */
+function applyNativeTheme() {
+  const mode = normalizedThemeMode();
+  try {
+    nativeTheme.themeSource = mode;
+  } catch {
+    /* 极老系统不支持时退回默认 light */
+  }
+  const bg = THEME_WINDOW_BG[resolvedTheme()] || THEME_WINDOW_BG.light;
+  if (win && !win.isDestroyed()) {
+    try {
+      win.setBackgroundColor(bg);
+    } catch {
+      /* 窗口销毁竞态忽略 */
+    }
   }
 }
 
@@ -1312,6 +1354,7 @@ function buildInfo() {
     appVersion: app.getVersion(),
     isPackaged: app.isPackaged,
     settings: { ...settings },
+    themeResolved: resolvedTheme(), // 第三轮 B：当前实际生效的主题（light | dark），供渲染层 / 诊断核对
     effectiveCtxSize: resolveEffectiveCtxSize(),
     systemMemory: { totalBytes: os.totalmem(), freeBytes: os.freemem() },
     state: currentState(),
@@ -2213,6 +2256,14 @@ async function extractAudioFromVideo(payload) {
 }
 
 function registerIpc() {
+  // 第三轮 B · L4 首屏防闪烁：preload 同步取初始主题（settings.theme + 系统外观 → light | dark）
+  ipcMain.on('theme:sync', (event) => {
+    try {
+      event.returnValue = { mode: normalizedThemeMode(), resolved: resolvedTheme() };
+    } catch {
+      event.returnValue = { mode: 'light', resolved: 'light' };
+    }
+  });
   let skillStore = null;
 function getSkillStore() {
   if (!skillStore) skillStore = createSkillStore({ userDataDir: app.getPath('userData') });
@@ -2630,8 +2681,10 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
     if (!changed.length) return { ok: true, message: '', info: buildInfo() };
 
     const serverChanged = SERVER_SETTING_KEYS.some((k) => changed.includes(k));
+    const themeChanged = changed.includes('theme');
     settings = next;
     saveSettings();
+    if (themeChanged) applyNativeTheme();
 
     // v3.6.3（Q-RP-001）：提示只列出本次实际发生变化的字段（changed），避免把未变更字段也写进 toast；
     // 并补齐此前缺失的线程数 / 批处理线程数 / 批大小 / 物理批大小 / KV 缓存精度 / 历史思考保留文案。
@@ -2669,6 +2722,7 @@ ipcMain.handle('skills:remove', async (_e, id) => getSkillStore().remove(id));
       parts.push('生成采样参数已更新（下次提问立即生效，无需重启）');
     }
     if (changed.includes('systemPrompt')) parts.push('系统提示词已更新（新会话或下次提问生效）');
+    if (themeChanged) parts.push(`外观已切换为「${THEME_LABELS[normalizedThemeMode()] || '浅色'}」`);
     if (['autoStart', 'hfRoute', 'hfCustomMirror', 'hfProxy', 'netProxy', 'hfToken'].some((k) => changed.includes(k))) {
       parts.push('模型下载与网络设置已保存');
     }
@@ -3099,7 +3153,7 @@ function createWindow() {
     minHeight: 720,
     show: false,
     frame: false,
-    backgroundColor: '#eef2f0',
+    backgroundColor: THEME_WINDOW_BG[resolvedTheme()] || THEME_WINDOW_BG.light,
     title: APP_NAME,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -3405,6 +3459,18 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     loadSettings();
+    // 第三轮 B：先落 nativeTheme，再建窗口 —— 保证 theme:sync / matchMedia / 窗口底色三处一致
+    applyNativeTheme();
+    // 「跟随系统」时 OS 外观变化：只同步主窗口底色；渲染层由 matchMedia('(prefers-color-scheme: dark)') 自行跟随
+    nativeTheme.on('updated', () => {
+      if (win && !win.isDestroyed()) {
+        try {
+          win.setBackgroundColor(THEME_WINDOW_BG[resolvedTheme()] || THEME_WINDOW_BG.light);
+        } catch {
+          /* 忽略 */
+        }
+      }
+    });
     state.port = settings.port;
     const r = resolveLlama();
     if (r) llamaVersion = await probeLlamaVersion(r.exe);
