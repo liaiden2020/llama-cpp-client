@@ -15,10 +15,10 @@
  */
 
 const httpClient = require('./net/http-client');
+const downloader = require('./net/downloader');
 const { maskProxyUrl, resolveProxySelection } = require('./net/proxy-resolver');
 const fs = require('node:fs');
 const path = require('node:path');
-const stream = require('node:stream');
 const crypto = require('node:crypto');
 const Doc = require('../shared/model-doctor');
 
@@ -874,6 +874,7 @@ function createHfService(deps) {
     const dest = path.join(dir, fname);
     const part = `${dest}.part`;
     const expected = Number(file.size) || 0;
+    task.currentFile = fname;
     task.currentFileBytes = 0;
 
     // 已存在完整成品则直接跳过
@@ -888,33 +889,90 @@ function createHfService(deps) {
       }
     }
 
-    const maxAttempts = 3;
-    let attempt = 0;
-    let lastError = null;
-    while (attempt < maxAttempts) {
-      if (task.cancelled) throw Object.assign(new Error('下载已取消'), { cancelled: true });
-      attempt += 1;
-      try {
-        await streamSingleFile(task, file, part, expected, baseUrl);
-        verifyAndFinalize(part, dest, expected);
-        const finalSize = listLocalFileStat(dir, fname);
-        return { skipped: false, name: fname, size: finalSize > 0 ? finalSize : expected };
-      } catch (err) {
-        lastError = err;
-        if (task.cancelled || (err && err.cancelled)) throw Object.assign(new Error('下载已取消'), { cancelled: true });
-        if (isFatalDownloadError(err)) throw err;
-        if (attempt < maxAttempts) {
-          const waitMs = attempt === 1 ? 1500 : 3500;
-          task.message = `网络波动（${(err && err.message) || err}），${Math.round(waitMs / 1000)} 秒后续传重试第 ${attempt + 1} 次…`;
-          emitTask(task);
-          const deadline = Date.now() + waitMs;
-          while (Date.now() < deadline && !task.cancelled) {
-            await new Promise((resolve) => setTimeout(resolve, Math.min(200, Math.max(20, deadline - Date.now()))));
-          }
-        }
-      }
+    const existingPart = Math.max(0, listLocalFileStat(path.dirname(part), path.basename(part)));
+    task.currentFileBytes = existingPart;
+    task.currentFileTotal = expected || 0;
+
+    // 若 .part 已等于预期大小，直接进入校验收尾
+    if (!(expected > 0 && existingPart === expected)) {
+      checkDiskSpace(getModelsDir(), Math.max(0, (expected || 0) - existingPart));
     }
-    throw lastError || new Error('下载失败');
+
+    const s = getSettings();
+    const headers = {};
+    if (s.hfToken) headers.Authorization = `Bearer ${String(s.hfToken).trim()}`;
+    const proxyRaw = hfProxyUrl();
+    const url = `${baseUrl}/${task.repoId}/resolve/main/${encodeRepoFilePath(file.path)}`;
+
+    try {
+      await downloader.downloadFile({
+        url,
+        dest: part,
+        proxy: proxyRaw,
+        expectedTotal: expected,
+        headers,
+        userAgent: 'LlamaLauncher-HF/3.1',
+        mirrorBase: baseUrl,
+        invalidProxy: 'error',
+        restartOn416: false,
+        // HF 下载保持既有语义：仅连接空闲超时 20s，不启用停滞/低速看门狗；失败退避 1.5s / 3.5s
+        tuning: {
+          connectTimeoutMs: 20000,
+          stallTimeoutMs: 0,
+          lowSpeedWindowMs: 0,
+          maxAttempts: 3,
+          retryBackoffMs: [1500, 3500],
+          progressIntervalMs: 250
+        },
+        signal: () => task.cancelled,
+        adaptNetError: (e, timeoutMs) => hfFormatNetError(e, timeoutMs || 20000, proxyRaw),
+        httpError: (status, bodyText) => {
+          const msg = bodyText ? String(bodyText).replace(/\s+/g, ' ').slice(0, 160) : '';
+          const err = new Error(`下载请求失败（HTTP ${status}）${msg ? `：${msg}` : ''}`);
+          if (status === 401 || status === 403 || status === 404) err.fatal = true;
+          return err;
+        },
+        isRetryable: (e) => !isFatalDownloadError(e),
+        onActiveStream: (handles) => {
+          if (handles) {
+            task._activeRes = handles.res || null;
+            task._activeWrite = handles.writeStream || null;
+          } else {
+            task._activeRes = null;
+            task._activeWrite = null;
+          }
+        },
+        onAttemptStart: ({ existingBytes, total }) => {
+          task.currentFile = fname;
+          task.currentFileBytes = existingBytes || 0;
+          task.currentFileTotal = total || expected || 0;
+        },
+        onProgress: (p) => {
+          task.currentFileBytes = p.received;
+          task.currentFileTotal = p.total || expected || 0;
+          const totalLoaded = (task.fileCompletedBytes || 0) + p.received;
+          task.loadedBytes = Math.max(task.loadedBytes || 0, totalLoaded);
+          const inst = Number(p.speedBps) || 0;
+          task.speedBps = task.speedBps ? task.speedBps * 0.45 + inst * 0.55 : inst;
+          emitTask(task);
+        },
+        onAttemptError: ({ attempt, error, willRetry, waitMs }) => {
+          if (!willRetry || task.cancelled) return;
+          task.message = `网络波动（${(error && error.message) || error}），${Math.round(waitMs / 1000)} 秒后续传重试第 ${attempt + 1} 次…`;
+          emitTask(task);
+        },
+        verify: () => {
+          verifyAndFinalize(part, dest, expected);
+        }
+      });
+    } catch (err) {
+      if (task.cancelled || (err && err.cancelled)) throw Object.assign(new Error('下载已取消'), { cancelled: true });
+      throw err;
+    }
+    if (task.cancelled) throw Object.assign(new Error('下载已取消'), { cancelled: true });
+    emitTask(task);
+    const finalSize = listLocalFileStat(dir, fname);
+    return { skipped: false, name: fname, size: finalSize > 0 ? finalSize : expected };
   }
 
   function verifyAndFinalizeSkipCheck(dest) {
@@ -926,141 +984,6 @@ function createHfService(deps) {
     } finally {
       fs.closeSync(fd);
     }
-  }
-
-  async function streamSingleFile(task, file, part, expected, baseUrl) {
-    const s = getSettings();
-    const existingPart = Math.max(0, listLocalFileStat(path.dirname(part), path.basename(part)));
-    task.currentFile = path.basename(part).replace(/\.part$/, '');
-    task.currentFileBytes = existingPart;
-    task.currentFileTotal = expected || 0;
-
-    // 若 .part 已等于预期大小，直接进入校验收尾
-    if (expected > 0 && existingPart === expected) {
-      task.currentFileBytes = existingPart;
-      return;
-    }
-
-    checkDiskSpace(getModelsDir(), Math.max(0, (expected || 0) - existingPart));
-
-    const url = `${baseUrl}/${task.repoId}/resolve/main/${encodeRepoFilePath(file.path)}`;
-    const headers = {};
-    if (expected > 0 || existingPart > 0) headers.Range = `bytes=${existingPart}-`;
-    if (s.hfToken) headers.Authorization = `Bearer ${String(s.hfToken).trim()}`;
-
-    const r = await requestFollow(
-      url,
-      { method: 'GET', headers, timeoutMs: 20000, proxyUrl: hfProxyUrl(), mirrorBase: baseUrl },
-      5
-    );
-
-    task._activeRes = r.res;
-    const abortIfCancelled = () => {
-      try { r.res.destroy(); } catch { /* 忽略 */ }
-      try { r.req.destroy(); } catch { /* 忽略 */ }
-    };
-    if (task.cancelled) {
-      abortIfCancelled();
-      throw Object.assign(new Error('下载已取消'), { cancelled: true });
-    }
-
-    if (r.statusCode === 416) {
-      r.res.resume();
-      task._activeRes = null;
-      // 本地 .part 已不小于远端大小，交给上层校验
-      task.currentFileBytes = expected || existingPart;
-      return;
-    }
-
-    if (r.statusCode !== 200 && r.statusCode !== 206) {
-      const errBody = await readStreamLimited(r.res, 2048).catch(() => Buffer.alloc(0));
-      task._activeRes = null;
-      const msg = errBody.length ? errBody.toString('utf8').slice(0, 160) : '';
-      const err = new Error(`下载请求失败（HTTP ${r.statusCode}）${msg ? `：${msg.replace(/\s+/g, ' ')}` : ''}`);
-      if (r.statusCode === 401 || r.statusCode === 403 || r.statusCode === 404) err.fatal = true;
-      throw err;
-    }
-
-    let writeFlags = 'w';
-    let startOffset = 0;
-    let total = expected || 0;
-    if (r.statusCode === 206) {
-      const cr = r.headers['content-range']; // e.g. "bytes 100-999/1000"
-      const m = cr && /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(String(cr));
-      if (m) {
-        startOffset = Number(m[1]);
-        if (m[3] && m[3] !== '*') total = Number(m[3]);
-      } else {
-        startOffset = existingPart;
-      }
-      writeFlags = startOffset > 0 ? 'a' : 'w';
-    } else {
-      // 服务端忽略 Range 返回全量 200，从头覆盖写
-      writeFlags = 'w';
-      startOffset = 0;
-      const cl = Number(r.headers['content-length']);
-      if (cl > 0) total = cl;
-    }
-
-    task.currentFileBytes = startOffset;
-    task.currentFileTotal = total;
-
-    const writeStream = fs.createWriteStream(part, { flags: writeFlags, highWaterMark: 256 * 1024 });
-    task._activeWrite = writeStream;
-
-    let windowStart = Date.now();
-    let windowBytes = 0;
-    let lastSpeedTime = Date.now();
-    let lastTotalLoaded = task.baseLoadedBytes;
-    let lastEmit = 0;
-
-    const counter = new stream.Transform({
-      transform(chunk, _enc, callback) {
-        if (task.cancelled) {
-          callback(new Error('下载已取消'));
-          return;
-        }
-        const len = chunk.length;
-        task.currentFileBytes = (task.currentFileBytes || startOffset) + len;
-        const totalLoaded = (task.fileCompletedBytes || 0) + task.currentFileBytes;
-        task.loadedBytes = Math.max(task.loadedBytes || 0, totalLoaded);
-        const now = Date.now();
-        if (now - lastSpeedTime >= 400) {
-          const dt = (now - lastSpeedTime) / 1000;
-          const instSpeed = (totalLoaded - lastTotalLoaded) / Math.max(0.001, dt);
-          task.speedBps = task.speedBps ? task.speedBps * 0.45 + instSpeed * 0.55 : instSpeed;
-          lastSpeedTime = now;
-          lastTotalLoaded = totalLoaded;
-        }
-        if (now - lastEmit >= 300) {
-          lastEmit = now;
-          emitTask(task);
-        }
-        windowBytes += len;
-        void windowStart;
-        void windowBytes;
-        callback(null, chunk);
-      }
-    });
-
-    try {
-      await new Promise((resolve, reject) => {
-        stream.pipeline(r.res, counter, writeStream, (err) => {
-          if (err) {
-            if (task.cancelled) reject(Object.assign(new Error('下载已取消'), { cancelled: true }));
-            else reject(err);
-          } else {
-            resolve();
-          }
-        });
-      });
-    } finally {
-      task._activeRes = null;
-      task._activeWrite = null;
-    }
-
-    if (task.cancelled) throw Object.assign(new Error('下载已取消'), { cancelled: true });
-    emitTask(task);
   }
 
   function startDownload({ repoId, files, preflight = true, force = false }) {

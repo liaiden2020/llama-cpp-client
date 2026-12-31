@@ -657,9 +657,12 @@ async function main() {
   const corruptBuf = Buffer.from('PK\u0003\u0004 this is definitely not a valid zip archive payload '.repeat(8), 'utf8');
   console.log(`[e2e] fixtures: good=${goodZipBuf.length}B bad=${fs.statSync(badZipPath).size}B slow=${slowBuf.length}B corrupt=${corruptBuf.length}B`);
 
-  // 隔离引擎目录（真实 b13605 副本）
+  // 隔离引擎目录（v4.8.0 P3 修正：内置 vendor 已升级为 b13800，改为复制编译出的 b13605 假引擎，保持本套件 b13605→b13718 的升级/回滚断言有效）
   const engineDir = path.join(base, 'engine');
-  fs.cpSync(VENDOR, engineDir, { recursive: true });
+  fs.mkdirSync(engineDir, { recursive: true });
+  for (const f of ['llama.exe', 'llama-server.exe']) fs.copyFileSync(path.join(oldEngineDir, f), path.join(engineDir, f));
+  const oldExeSha = sha256(fs.readFileSync(path.join(engineDir, 'llama.exe')));
+  const newExeSha = sha256(fs.readFileSync(path.join(newSrc, 'llama.exe')));
 
   const mock = await startMock({ goodZipBuf, slowBuf, corruptBuf });
   console.log(`[e2e] mock GitHub: ${mock.baseUrl}`);
@@ -760,8 +763,8 @@ async function main() {
       const cacheDir = path.join(baseUserData, 'engine-cache');
       const left = fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir).filter((n) => /\.(part|zip)$/i.test(n)) : [];
       assert(left.length === 0, `损坏下载应被丢弃，残余=${JSON.stringify(left)}`);
-      const exeStat = fs.statSync(path.join(engineDir, 'llama.exe'));
-      assert(exeStat.size > 1024 * 1024, `引擎文件应保持原样，size=${exeStat.size}`);
+      const curSha = sha256(fs.readFileSync(path.join(engineDir, 'llama.exe')));
+      assert(curSha === oldExeSha, `引擎文件应保持原样 sha=${curSha.slice(0, 12)} 期望 ${oldExeSha.slice(0, 12)}`);
       await h1.shot('05-engine-digest-failed.png');
       return `result="${s.result}"；badge=${s.resultClass}；缓存残留=${left.length}`;
     });
@@ -784,10 +787,10 @@ async function main() {
       assert(s.result.includes('引擎已更新到 b13718'), `result=${s.result}`);
       assert(s.resultClass.includes('is-ok'), `resultClass=${s.resultClass}`);
       backupId = s.backups[0].id;
-      assert(fs.statSync(path.join(engineDir, 'llama.exe')).size < 512 * 1024, '引擎目录应替换为 Mock 假引擎');
+      assert(sha256(fs.readFileSync(path.join(engineDir, 'llama.exe'))) === newExeSha, '引擎目录应替换为 Mock 假引擎');
       assert(fs.existsSync(path.join(engineDir, 'llama-server.exe')), '新引擎应包含 llama-server.exe');
       const backupDir = path.join(baseUserData, 'engine-backups', backupId);
-      assert(fs.existsSync(path.join(backupDir, 'llama.exe')) && fs.statSync(path.join(backupDir, 'llama.exe')).size > 1024 * 1024, `备份目录应保存旧引擎: ${backupDir}`);
+      assert(fs.existsSync(path.join(backupDir, 'llama.exe')) && sha256(fs.readFileSync(path.join(backupDir, 'llama.exe'))) === oldExeSha, `备份目录应保存旧引擎: ${backupDir}`);
       await h1.shot('06-engine-upgraded.png');
       return `tag=${s.currentTag} backup=${backupId} result="${s.result}" about="${s.aboutEngineUpdate}"`;
     });
@@ -807,7 +810,7 @@ async function main() {
       assert(s.updateCard === true && s.latestTag === 'b13718' && s.behind === '落后 113 个构建', `回滚后应显示可更新: ${JSON.stringify({ u: s.updateCard, l: s.latestTag, b: s.behind })}`);
       assert(s.navDot === true, '回滚后红点应重新出现');
       assert(/b13605/.test(s.aboutLlama), `aboutLlama=${s.aboutLlama}`);
-      assert(fs.statSync(path.join(engineDir, 'llama.exe')).size > 1024 * 1024, '引擎目录应恢复真实 b13605');
+      assert(sha256(fs.readFileSync(path.join(engineDir, 'llama.exe'))) === oldExeSha, '引擎目录应恢复 b13605');
       assert(!fs.existsSync(path.join(baseUserData, 'engine-backups', backupId)), '回滚后备份目录应移除');
       await h1.shot('08-engine-rolledback.png');
       return `tag=${s.currentTag} backups=${s.backupCount} result="${s.result}"`;
@@ -920,7 +923,7 @@ async function main() {
     // H2：自定义 llama.exe
     const userData2 = path.join(base, 'userData-custom');
     fs.mkdirSync(userData2, { recursive: true });
-    h2 = new Harness({ base, userData: userData2, engineDir, mockBase: mock.baseUrl, customExe: path.join(VENDOR, 'llama.exe') });
+    h2 = new Harness({ base, userData: userData2, engineDir, mockBase: mock.baseUrl, customExe: path.join(oldEngineDir, 'llama.exe') });
     await h2.launch();
     await h2.openEngineTab();
 

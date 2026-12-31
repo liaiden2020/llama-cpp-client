@@ -259,14 +259,14 @@ async function startMock(goodBuf) {
       state.apiHits += 1;
       return sendJson(200, [
         {
-          tag_name: 'b13719',
+          tag_name: 'b13802',
           prerelease: true,
           published_at: '2026-12-27T10:00:00Z',
-          html_url: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13719',
-          body: '## What\'s Changed\n- mock build 13719: multi source e2e',
+          html_url: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13802',
+          body: '## What\'s Changed\n- mock build 13802: multi source e2e',
           assets: [
             {
-              name: 'llama-b13719-bin-win-vulkan-x64.zip',
+              name: 'llama-b13802-bin-win-vulkan-x64.zip',
               size: goodBuf.length,
               digest: `sha256:${digest}`,
               browser_download_url: `${baseUrl}/dl/good.zip`
@@ -495,9 +495,9 @@ async function main() {
   fs.cpSync(VENDOR, engineDir, { recursive: true });
 
   const zipSrc = path.join(base, 'zip-src');
-  compileFakeEngine(zipSrc, 13719);
+  compileFakeEngine(zipSrc, 13802);
   fs.writeFileSync(path.join(zipSrc, 'payload-multi-source.dll'), crypto.randomBytes(1536 * 1024));
-  const zipPath = path.join(base, 'llama-b13719-bin-win-vulkan-x64.zip');
+  const zipPath = path.join(base, 'llama-b13802-bin-win-vulkan-x64.zip');
   execFileSync(TAR, ['-a', '-cf', zipPath, '-C', zipSrc, '.'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const goodBuf = fs.readFileSync(zipPath);
 
@@ -616,13 +616,13 @@ async function main() {
       return text.split('\n')[0].slice(0, 80);
     });
 
-    await test('W6 多源回退升级：第 1 源 404 自动切到第 2 源成功，不请求官方 CDN，引擎升级到 b13719', async () => {
+    await test('W6 多源回退升级：第 1 源 404 自动切到第 2 源成功，不请求官方 CDN，引擎升级到 b13802', async () => {
       await h.openSection('engine');
       await h.click('#btnEngineCheck');
-      await h.cdp.waitFor(`(() => { const c = document.getElementById('engineUpdateCard'); const t = (document.getElementById('engineLatestTag') || {}).textContent || ''; return c && !c.hidden && t.includes('b13719'); })()`, { timeout: 15000, label: '发现新引擎 b13719' });
+      await h.cdp.waitFor(`(() => { const c = document.getElementById('engineUpdateCard'); const t = (document.getElementById('engineLatestTag') || {}).textContent || ''; return c && !c.hidden && t.includes('b13802'); })()`, { timeout: 15000, label: '发现新引擎 b13802' });
       await h.click('#btnEngineUpgrade');
       await h.cdp.waitFor(`(() => { const r = document.getElementById('engineResult'); return r && !r.hidden && ((r.textContent || '').includes('引擎已更新到')); })()`, { timeout: 30000, label: '升级完成结果横幅' });
-      await h.cdp.waitFor(`((document.getElementById('engineCurrentTag') || {}).textContent || '').trim() === 'b13719'`, { timeout: 10000, label: '当前引擎显示 b13719' });
+      await h.cdp.waitFor(`((document.getElementById('engineCurrentTag') || {}).textContent || '').trim() === 'b13802'`, { timeout: 10000, label: '当前引擎显示 b13802' });
       await sleep(250);
       await h.shot('06-multi-source-upgrade-done.png');
       assert(fs.existsSync(path.join(engineDir, 'payload-multi-source.dll')), '新引擎 payload 应已安装');

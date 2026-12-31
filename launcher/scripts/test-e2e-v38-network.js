@@ -236,14 +236,14 @@ async function startMock(goodBuf) {
       state.apiHits += 1;
       return sendJson(200, [
         {
-          tag_name: 'b13718',
+          tag_name: 'b13801',
           prerelease: true,
           published_at: '2026-12-25T10:00:00Z',
-          html_url: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13718',
-          body: '## What\'s Changed\n- mock build 13718: faster Vulkan',
+          html_url: 'https://github.com/ggml-org/llama.cpp/releases/tag/b13801',
+          body: '## What\'s Changed\n- mock build 13801: faster Vulkan',
           assets: [
             {
-              name: 'llama-b13718-bin-win-vulkan-x64.zip',
+              name: 'llama-b13801-bin-win-vulkan-x64.zip',
               size: goodBuf.length,
               digest: `sha256:${digest}`,
               browser_download_url: `${baseUrl}/dl/good.zip`
@@ -433,9 +433,9 @@ async function main() {
 
   // 构造假引擎升级包（csc 编译 + 不可压缩 2MB 随机 payload，放慢本地下载以观察进度 UI）
   const zipSrc = path.join(base, 'zip-src');
-  compileFakeEngine(zipSrc, 13718);
+  compileFakeEngine(zipSrc, 13801);
   fs.writeFileSync(path.join(zipSrc, 'payload-e2e.dll'), crypto.randomBytes(2 * 1024 * 1024));
-  const zipPath = path.join(base, 'llama-b13718-bin-win-vulkan-x64.zip');
+  const zipPath = path.join(base, 'llama-b13801-bin-win-vulkan-x64.zip');
   execFileSync(TAR, ['-a', '-cf', zipPath, '-C', zipSrc, '.'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const goodBuf = fs.readFileSync(zipPath);
 
@@ -548,10 +548,10 @@ async function main() {
       return '已跳转 network';
     });
 
-    await test('V6 自定义加速源优先升级：进度区显示来源/第 N/3 次/速度，未请求官方 CDN，引擎更新到 b13718', async () => {
+    await test('V6 自定义加速源优先升级：进度区显示来源/第 N/3 次/速度，未请求官方 CDN，引擎更新到 b13801', async () => {
       await h.openSection('engine');
       await h.click('#btnEngineCheck');
-      await h.cdp.waitFor(`(() => { const c = document.getElementById('engineUpdateCard'); const t = (document.getElementById('engineLatestTag') || {}).textContent || ''; return c && !c.hidden && t.includes('b13718'); })()`, { timeout: 15000, label: '发现新引擎 b13718' });
+      await h.cdp.waitFor(`(() => { const c = document.getElementById('engineUpdateCard'); const t = (document.getElementById('engineLatestTag') || {}).textContent || ''; return c && !c.hidden && t.includes('b13801'); })()`, { timeout: 15000, label: '发现新引擎 b13801' });
       await h.click('#btnEngineUpgrade');
       let sawProgress = null;
       const start = Date.now();
@@ -577,7 +577,7 @@ async function main() {
       }
       assert(sawProgress, '未在进度区观察到「自定义加速源 + 第 1/3 次 + 速度」组合');
       await h.cdp.waitFor(`(() => { const r = document.getElementById('engineResult'); return r && !r.hidden && ((r.textContent || '').includes('引擎已更新到')); })()`, { timeout: 20000, label: '升级完成结果横幅' });
-      await h.cdp.waitFor(`((document.getElementById('engineCurrentTag') || {}).textContent || '').trim() === 'b13718'`, { timeout: 10000, label: '当前引擎显示 b13718' });
+      await h.cdp.waitFor(`((document.getElementById('engineCurrentTag') || {}).textContent || '').trim() === 'b13801'`, { timeout: 10000, label: '当前引擎显示 b13801' });
       await sleep(250);
       await h.shot('06-upgrade-done.png');
       assert(fs.existsSync(path.join(engineDir, 'payload-e2e.dll')), '新引擎 payload-e2e.dll 应已安装');

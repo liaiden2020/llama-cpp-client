@@ -21,9 +21,10 @@ launcher/
 │  │  ├─ settings-store.js   v4.8.0 P1a 设置 schema / 白名单原子校验 / 读盘容错归一化 / 变更提示 / 读写（纯 Node，可单测）
 │  │  ├─ llama-supervisor.js v4.8.0 P2a llama 进程监控：exe 定位/版本探测、serve 参数拼装、启停重启状态机、/health 轮询、进程树清理、mlock 回退识别（纯 Node，可注入假子进程单测）
 │  │  ├─ chat-media-store.js v4.8.0 P2b 聊天媒体存储：图片/视频魔数识别、chat-images/chat-videos 落盘读回、媒体统计与清理（委托 media-gc；纯 Node，可注入 fs 单测）
+│  │  ├─ net/                v4.8.0 P3 共享网络层（纯 Node）：proxy-resolver（代理选择/解析/掩码/错误分类）、http-client（直连/正向代理/CONNECT 隧道/重定向/gzip/超时/限额）、downloader（.part 续传/停滞/低速/退避重试/SHA256/取消）、github-client（GitHub API 查询/状态码映射/系统代理失败回退直连）
 │  │  ├─ ipc/                v4.8.0 P1b IPC 适配层（纯搬移）：theme / app / skills / media / llama / settings / hf / orchestrator / engine / window，各导出一个 register(ctx)
-│  │  ├─ engine-updater.js   v3.7–v3.9 引擎更新：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
-│  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / HTTP 正向代理 / 预检 / 断点续传下载
+│  │  ├─ engine-updater.js   v3.7–v3.9 / v4.8.0 P3 引擎更新（下载/续传/SHA256 与 GitHub 查询委托 net 层）：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
+│  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / 预检 / 断点续传下载（v4.8.0 P3 传输与续传委托 net 层）
 │  │  ├─ media-gc.js         v4.4 聊天媒体引用分析与孤儿清理计划
 │  │  ├─ media-tools.js      v4.5 ffmpeg 探测 / 视频探测 / 抽帧 / 音轨提取（16k 单声道 WAV）
 │  │  ├─ whisper-runner.js   v4.6 whisper.cpp 模型清单 / JSON 解析 / 切片合并 / whisper-cli 调用
@@ -220,7 +221,9 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-e2e-v35.js` | Mock E2E | v3.5 专项：思考预算/斜杠退化自动重试、正常不重试、手动停止、技能菜单分组、技能注入、技能库弹窗、URL 导入/移除回退、900×760 窄屏（10 项，隔离 userData + 随机 Mock 端口） |
 | `test-e2e-v36.js` | Mock E2E | v3.6 专项：学习与创作菜单/技能库、线程超物理核心警示与保存拦截、首轮预热一次、未加载模型显式加载→预热→回复、加载等待可停止（7 项，隔离 userData + Mock 状态机） |
 | `test-e2e-v35-real.js` | 真实模型 E2E | 隔离 userData 连接本机 19931 的真实 Q4_K_M，验证 `auto / maxTokens=2048` 问候请求与界面（运行前需自行启动隔离 router） |
-| `test-hf-service.js` | 单测 | HF 镜像 / 代理 / 预检 / 断点续传（13 项） |
+| `test-hf-service.js` | 单测 | HF 镜像 / 代理 / 预检 / 断点续传（13 项；v4.8.0 P3 起下载续传与重试委托 net/downloader） |
+| `test-net-http-client.js` | 单测 | v4.8.0 P3 共享网络层：proxy-resolver 前缀/优先级/解析/掩码/错误分类 + http-client 直连/正向代理/CONNECT 隧道/重定向镜像改写/requestJson（6 项） |
+| `test-net-downloader.js` | 单测 | v4.8.0 P3 共享网络层：downloader 断点续传/200 覆盖写/416 重下/429 退避/停滞/持续低速/断流续传/SHA256/取消/verify 钩子 + github-client 查询与系统代理回退（12 项） |
 | `test-model-doctor.js` | 单测 | GGUF 头解析、架构识别、PLE / mmproj / 分片（12 项） |
 | `test-e2e-thinking-v32.js` / `speed` / `context` / `repo-modal` / `layout` | Mock E2E | v3.2 T1-1～T1-5 隔离 Mock E2E（临时 userData + 随机 Mock 端口，不触碰 9931 / 真实配置） |
 | `test-smoke-isolated-v32.js` | 隔离冒烟 | 等价 `--smoke-test` 全生命周期：临时 userData、空模型目录、随机端口、真实 bundled llama router，结束校验端口释放与真实 settings 未变 |

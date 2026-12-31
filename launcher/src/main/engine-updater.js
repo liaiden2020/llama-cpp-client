@@ -18,7 +18,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const httpClient = require('./net/http-client');
-const { maskProxyUrl, resolveProxySelection } = require('./net/proxy-resolver');
+const downloader = require('./net/downloader');
+const { DEFAULT_DOWNLOAD_TUNING, isRetryableDownloadError } = downloader;
+const { createGithubClient, githubStatusError } = require('./net/github-client');
+const { maskProxyUrl, resolveProxySelection, isProxyNetFailure } = require('./net/proxy-resolver');
 
 const LLAMA_REPO = 'ggml-org/llama.cpp';
 const APP_REPO = 'liaiden2020/llama-cpp-client';
@@ -26,23 +29,8 @@ const DEFAULT_API_BASE = 'https://api.github.com';
 const MAX_BACKUPS = 5;
 const CHECK_TTL_MS = 5 * 60 * 1000;
 const MAX_ZIP_BYTES = 512 * 1024 * 1024;
-const MAX_JSON_BYTES = 8 * 1024 * 1024; // 响应体上限（压缩后 8MB / 解压后 16MB）
-const MAX_JSON_DECODED_BYTES = 16 * 1024 * 1024;
 const REQUIRED_FILES = ['llama.exe', 'llama-server.exe'];
 const MAX_CUSTOM_SOURCES = 3;
-// v3.8 下载器默认阈值（可被 deps.downloadTuning 覆盖，用于隔离测试）
-const DEFAULT_DOWNLOAD_TUNING = {
-  connectTimeoutMs: 30000,
-  stallTimeoutMs: 20000,
-  lowSpeedWindowMs: 12000,
-  // 官方直连基线 13–19 KB/s：20 KB/s 可在 12 秒窗口识别慢线并触发回退/提示；
-  // 自定义加速源实测会波动到 20–60 KB/s，单独放宽到 8 KB/s，避免接近完成时被误判低速而丢弃进度
-  lowSpeedMinBps: 20 * 1024,
-  customLowSpeedMinBps: 8 * 1024,
-  connectTimeoutMs: 30000,
-  maxAttempts: 3,
-  retryBackoffMs: [1000, 2500]
-};
 // v3.9 下载源测速默认参数（每项最多读取 512 KB 或 2 秒即停止）
 const DEFAULT_SPEED_TEST_TUNING = {
   connectTimeoutMs: 4000,
@@ -71,14 +59,6 @@ function fmtSpeed(bps) {
   if (v >= 1024 * 1024) return `${(v / 1024 / 1024).toFixed(1)} MB/s`;
   if (v >= 1024) return `${(v / 1024).toFixed(1)} KB/s`;
   return `${Math.round(v)} B/s`;
-}
-
-/** 下载重试分类：只有网络类/临时服务端错误才自动重试，摘要不符与 4xx 明确拒绝不重试 */
-function isRetryableDownloadError(e) {
-  const code = String((e && e.code) || '');
-  if (['LOW_SPEED', 'DOWNLOAD_STALLED', 'DOWNLOAD_ABORTED', 'DOWNLOAD_INCOMPLETE', 'ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'EPIPE', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ERR_STREAM_PREMATURE_CLOSE', 'RATE_LIMITED'].includes(code)) return true;
-  const status = Number(e && e.status) || 0;
-  return status === 408 || status === 429 || (status >= 500 && status <= 599);
 }
 
 function isLocalHostname(host) {
@@ -198,39 +178,6 @@ async function openResponse(urlStr, opts = {}, maxHops = 5) {
       maxHops
     );
     return { res: r.res, finalUrl: r.finalUrl };
-  } catch (e) {
-    throw adaptNetError(e);
-  }
-}
-
-function httpStatusError(status, bodyText, what) {
-  const body = String(bodyText || '');
-  let err;
-  if (status === 403 && /rate limit/i.test(body)) err = codedError('RATE_LIMITED', `${what}失败：GitHub 接口触发限流（HTTP 403），请稍后再试`);
-  else if (status === 429) err = codedError('RATE_LIMITED', `${what}失败：请求过于频繁（HTTP 429），请稍后再试`);
-  else if (status === 404) err = codedError('NOT_FOUND', `${what}失败：资源不存在（HTTP 404）`);
-  else if (status === 403) err = codedError('FORBIDDEN', `${what}失败：GitHub 拒绝访问（HTTP 403）`);
-  else if (status >= 500) err = codedError('UPSTREAM', `${what}失败：服务端异常（HTTP ${status}）`);
-  else err = codedError('HTTP_ERROR', `${what}失败（HTTP ${status}）`);
-  err.status = status;
-  return err;
-}
-
-async function fetchJson(url, opts = {}) {
-  const timeoutMs = opts.timeoutMs || 20000;
-  try {
-    const r = await httpClient.requestJson({
-      url,
-      proxyUrl: opts.proxyUrl || '',
-      timeoutMs,
-      totalTimeoutMs: timeoutMs,
-      headers: Object.assign({ 'Accept-Encoding': 'gzip, deflate' }, opts.headers || {}),
-      userAgent: 'LlamaLauncher-Updater/3.7',
-      what: opts.what || '请求',
-      statusError: httpStatusError,
-      invalidProxy: 'direct'
-    });
-    return r.json;
   } catch (e) {
     throw adaptNetError(e);
   }
@@ -379,9 +326,13 @@ function createEngineUpdater(deps) {
     return resolveProxySelection(getSettingsSafe(), { detectSystemProxy: deps.detectSystemProxy });
   }
 
-  function proxyUrl() {
-    return proxySelection().url;
-  }
+  const github = createGithubClient({
+    apiBase: () => apiBase(),
+    getProxySelection: () => proxySelection(),
+    log: (msg, level) => log(msg, level),
+    logPrefix: '[引擎更新]',
+    adaptError: adaptNetError
+  });
 
   function getProxyInfo() {
     const sel = proxySelection();
@@ -391,27 +342,6 @@ function createEngineUpdater(deps) {
       url: sel.url,
       masked: sel.url ? maskProxyUrl(sel.url) : ''
     };
-  }
-
-  function isProxyNetFailure(e) {
-    const code = String((e && e.code) || '');
-    const msg = String((e && e.message) || e || '');
-    return /ECONNREFUSED|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|EHOSTUNREACH|ENETUNREACH|代理连接失败|连接代理超时|socket hang up/i.test(`${code} ${msg}`);
-  }
-
-  /**
-   * 拉取 JSON：自动系统代理失败时回退直连重试一次（手动代理不回退，尊重用户配置）。
-   * 场景：代理软件关闭后注册表残留代理，或系统代理端口已变。
-   */
-  async function fetchJsonSmart(url, opts = {}) {
-    const sel = proxySelection();
-    try {
-      return await fetchJson(url, Object.assign({}, opts, { proxyUrl: sel.url }));
-    } catch (e) {
-      if (sel.source !== 'system' || !isProxyNetFailure(e)) throw e;
-      log(`[引擎更新] 自动检测到的系统代理 ${maskProxyUrl(sel.url)} 不可用（${(e && e.code) || (e && e.message) || e}），已回退直连重试`, 'warn');
-      return fetchJson(url, Object.assign({}, opts, { proxyUrl: '' }));
-    }
   }
 
   function downloadSources(asset) {
@@ -859,224 +789,6 @@ function createEngineUpdater(deps) {
   }
 
   // ------------------------------------------------------------------
-  // 网络：升级包下载
-  // ------------------------------------------------------------------
-
-  async function downloadAsset(asset, partPath, opts) {
-    fs.mkdirSync(path.dirname(partPath), { recursive: true });
-    const tune = Object.assign({}, tuning, opts.tuning || {});
-    const connectTimeoutMs = Number(tune.connectTimeoutMs) || 30000;
-    const stallTimeoutMs = Math.max(100, Number(tune.stallTimeoutMs) || 20000);
-    const lowSpeedWindowMs = Math.max(100, Number(tune.lowSpeedWindowMs) || 12000);
-    const lowSpeedMinBps = opts.sourceKind === 'custom'
-      ? Math.max(1, Number(tune.customLowSpeedMinBps) || 8 * 1024)
-      : Math.max(1, Number(tune.lowSpeedMinBps) || 20 * 1024);
-    let offset = 0;
-    try {
-      offset = fs.statSync(partPath).size;
-    } catch {
-      offset = 0;
-    }
-    if (asset.size && offset > asset.size) {
-      fs.rmSync(partPath, { force: true });
-      offset = 0;
-    }
-    if (asset.size && offset === asset.size) {
-      if (opts.onProgress) opts.onProgress({ received: offset, total: asset.size, percent: 100, speedBps: 0 });
-      return { bytes: offset, resumed: true };
-    }
-    const headers = { Accept: 'application/octet-stream' };
-    if (offset > 0) headers.Range = `bytes=${offset}-`;
-    const { res } = await openResponse(asset.url, { headers, proxyUrl: opts.proxyUrl, timeoutMs: connectTimeoutMs });
-    const status = res.statusCode || 0;
-    if (status === 416) {
-      try {
-        res.resume();
-      } catch {
-        /* 忽略 */
-      }
-      fs.rmSync(partPath, { force: true });
-      return downloadAsset(asset, partPath, opts);
-    }
-    if (status !== 200 && status !== 206) {
-      let body = '';
-      try {
-        for await (const c of res) {
-          if (body.length < 2048) body += c.toString('utf8');
-        }
-      } catch {
-        /* 忽略 */
-      }
-      throw httpStatusError(status, body, '下载引擎包');
-    }
-    const append = offset > 0 && status === 206;
-    const startOffset = append ? offset : 0;
-    const headerTotal = Number(res.headers['content-length'] || 0) + startOffset;
-    let total = Number(asset.size) || 0;
-    if (!total) {
-      const cr = String(res.headers['content-range'] || '');
-      if (append && /\/(\d+)$/.test(cr)) total = Number(cr.split('/').pop());
-      else total = headerTotal;
-    }
-    const stream = fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' });
-    return await new Promise((resolve, reject) => {
-      let received = startOffset;
-      let settled = false;
-      let cancelling = false;
-      let lastEmit = 0;
-      let cancelTimer = null;
-      const dlStart = Date.now();
-      let lastDataAt = dlStart;
-      let winStartAt = dlStart;
-      let winStartBytes = received;
-      const emitDl = (force) => {
-        const now = Date.now();
-        if (!force && now - lastEmit < 180) return;
-        lastEmit = now;
-        const sec = Math.max(0.2, (now - dlStart) / 1000);
-        const speedBps = Math.max(0, Math.round((received - startOffset) / sec));
-        if (opts.onProgress) opts.onProgress({ received, total, percent: total ? Math.min(100, Math.round((received / total) * 100)) : 0, speedBps });
-      };
-      const stopTimer = () => {
-        if (cancelTimer) {
-          clearInterval(cancelTimer);
-          cancelTimer = null;
-        }
-      };
-      const done = (err, val) => {
-        if (settled) return;
-        settled = true;
-        stopTimer();
-        if (err) {
-          try {
-            stream.destroy();
-          } catch {
-            /* 忽略 */
-          }
-          try {
-            res.destroy();
-          } catch {
-            /* 忽略 */
-          }
-          // 等写流关闭后再 reject：Windows 上避免下一次续传立即打开同一 .part 文件发生冲突
-          let rejected = false;
-          const rejectNow = () => {
-            if (rejected) return;
-            rejected = true;
-            reject(err);
-          };
-          try {
-            stream.once('close', rejectNow);
-          } catch {
-            rejectNow();
-          }
-          const fallback = setTimeout(rejectNow, 200);
-          if (fallback.unref) fallback.unref();
-        } else {
-          resolve(val);
-        }
-      };
-      const finishCancelled = () => done(null, { cancelled: true, bytes: received });
-      const cancelNow = () => {
-        if (settled || cancelling) return;
-        cancelling = true;
-        stopTimer();
-        try {
-          res.removeListener('data', onData);
-        } catch {
-          /* 忽略 */
-        }
-        try {
-          res.unpipe(stream);
-        } catch {
-          /* 忽略 */
-        }
-        try {
-          res.destroy();
-        } catch {
-          /* 忽略 */
-        }
-        try {
-          stream.end(finishCancelled);
-        } catch {
-          finishCancelled();
-        }
-        const fallback = setTimeout(finishCancelled, 300);
-        if (fallback.unref) fallback.unref();
-      };
-      const onData = (chunk) => {
-        if (settled || cancelling) return;
-        if (opts.isCancelled && opts.isCancelled()) {
-          cancelNow();
-          return;
-        }
-        lastDataAt = Date.now();
-        received += chunk.length;
-        emitDl(false);
-      };
-      res.on('data', onData);
-      res.on('error', (e) => {
-        if (cancelling) return;
-        done(mapNetError(e));
-      });
-      res.on('aborted', () => {
-        if (cancelling) return;
-        done(codedError('DOWNLOAD_ABORTED', '下载连接中断，可直接重试（将自动续传已下载部分）'));
-      });
-      res.on('close', () => {
-        if (settled || cancelling) return;
-        if (!res.complete) done(codedError('DOWNLOAD_ABORTED', '下载连接中断，可直接重试（将自动续传已下载部分）'));
-      });
-      stream.on('error', (e) => {
-        if (cancelling) return;
-        done(e);
-      });
-      stream.on('finish', () => {
-        if (settled) return;
-        if (cancelling || (opts.isCancelled && opts.isCancelled())) {
-          finishCancelled();
-          return;
-        }
-        emitDl(true);
-        if (headerTotal && received < headerTotal) {
-          done(codedError('DOWNLOAD_INCOMPLETE', '下载未完成（连接提前结束），已保留进度，可重试续传'));
-          return;
-        }
-        done(null, { bytes: received, resumed: append });
-      });
-      cancelTimer = setInterval(() => {
-        if (settled) return;
-        if (opts.isCancelled && opts.isCancelled()) {
-          cancelNow();
-          return;
-        }
-        if (cancelling) return;
-        const now = Date.now();
-        // 停滞检测：无论连接保持多久，只要长时间没有新数据就释放 UI 并保留进度
-        if (now - lastDataAt >= stallTimeoutMs) {
-          done(codedError('DOWNLOAD_STALLED', `下载停滞：${Math.round(stallTimeoutMs / 1000)} 秒没有收到新数据（已保留 ${fmtBytes(received)}，可重试续传）`));
-          return;
-        }
-        // 持续低速检测：滑动窗口内平均速度低于阈值即中止，避免慢速连接无限挂起
-        const winElapsed = now - winStartAt;
-        if (winElapsed >= lowSpeedWindowMs) {
-          const delta = received - winStartBytes;
-          const bps = delta / (winElapsed / 1000);
-          if (bps < lowSpeedMinBps) {
-            const shownKbps = (Math.floor((bps / 1024) * 10) / 10).toFixed(1);
-            done(codedError('LOW_SPEED', `下载速度过低：最近 ${(lowSpeedWindowMs / 1000).toFixed(1)} 秒平均 ${shownKbps} KB/s，低于 ${fmtSpeed(lowSpeedMinBps)} 最低要求（已保留 ${fmtBytes(received)}，可重试续传）`));
-            return;
-          }
-          winStartAt = now;
-          winStartBytes = received;
-        }
-      }, 250);
-      res.pipe(stream);
-      emitDl(true);
-    });
-  }
-
-  // ------------------------------------------------------------------
   // zip 校验 / 解压 / 引擎探测
   // ------------------------------------------------------------------
 
@@ -1267,12 +979,7 @@ function createEngineUpdater(deps) {
     try {
       const local = collectLocal();
       if (!local) throw new Error('未找到 llama.exe，请先在「服务与目录」中指定引擎路径');
-      const url = `${apiBase()}/repos/${LLAMA_REPO}/releases?per_page=30`;
-      const data = await fetchJsonSmart(url, {
-        timeoutMs: 20000,
-        what: '检查更新',
-        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
-      });
+      const data = await github.fetchReleases(LLAMA_REPO, { timeoutMs: 20000, what: '检查更新' });
       if (!Array.isArray(data)) throw new Error('GitHub 返回了无法识别的数据');
       const builds = parseLlamaReleases(data);
       if (!builds.length) throw new Error('GitHub 上暂未找到带 Windows Vulkan x64 资产的 b* 构建');
@@ -1324,12 +1031,7 @@ function createEngineUpdater(deps) {
     if (busy) return { ok: false, code: 'BUSY', message: '正在升级引擎，请稍候再试' };
     const current = deps.getAppVersion ? deps.getAppVersion() : '';
     try {
-      const url = `${apiBase()}/repos/${APP_REPO}/releases/latest`;
-      const data = await fetchJsonSmart(url, {
-        timeoutMs: 15000,
-        what: '检查客户端更新',
-        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
-      });
+      const data = await github.fetchLatestRelease(APP_REPO, { timeoutMs: 15000, what: '检查客户端更新' });
       const latestVersion = String(data.tag_name || data.name || '').replace(/^v/i, '').trim();
       if (!/^\d+\.\d+/.test(latestVersion)) throw new Error('发布信息缺少版本号');
       const assets = (Array.isArray(data.assets) ? data.assets : [])
@@ -1373,8 +1075,9 @@ function createEngineUpdater(deps) {
   }
 
   /**
-   * v3.8 在线下载：按设置生成下载源顺序（自定义加速源优先 → 官方兜底），
-   * 每个来源内对可重试错误自动退避重试并续传 .part；任何来源完成后都强制用 GitHub 官方 SHA256 校验。
+   * v3.8 / v4.8.0：按设置生成下载源顺序（自定义加速源优先 → 官方兜底），
+   * 每个来源内由共享 net/downloader 处理断点续传、停滞/低速看门狗、退避重试与 SHA256 校验；
+   * 任何来源完成后都强制用 GitHub 官方 SHA256 校验，摘要不符或重试耗尽时自动切换下一个来源。
    */
   async function downloadAndVerifyAsset(asset, ctx, bumpPercent) {
     const settings = getSettingsSafe();
@@ -1391,90 +1094,92 @@ function createEngineUpdater(deps) {
     for (let si = 0; si < sources.length; si++) {
       const src = sources[si];
       const partPath = src.id === 'official' ? `${ctx.finalZip}.part` : `${ctx.finalZip}.${src.id}.part`;
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        if (cancelRequested) throw codedError('CANCELLED', '已取消下载');
-        const existingBytes = (() => {
-          try {
-            return fs.statSync(partPath).size;
-          } catch {
-            return 0;
-          }
-        })();
-        emitProgress({
-          phase: 'downloading',
-          label: attempt === 1 ? `正在通过${src.label}下载引擎包 ${asset.tag}…` : `${src.label}下载异常，正在第 ${attempt}/${maxAttempts} 次重试…`,
-          percent: bumpPercent(2),
-          received: existingBytes,
-          total: Number(asset.size) || 0,
-          detail: existingBytes ? `从 ${fmtBytes(existingBytes)} 处续传` : '',
-          speedBps: 0,
-          source: src.id,
-          sourceLabel: src.label,
-          attempt,
-          maxAttempts
-        });
-        try {
-          const dl = await downloadAsset(Object.assign({}, asset, { url: src.url }), partPath, {
-            proxyUrl: proxyUrl(),
-            tuning,
-            sourceKind: src.kind === 'custom' ? 'custom' : 'official',
-            isCancelled: () => cancelRequested,
-            onProgress: (p) => {
-              const ratio = p.total ? Math.min(1, p.received / p.total) : 0;
+      let curAttempt = 1;
+      try {
+        const dl = await downloader.downloadFile({
+          url: src.url,
+          dest: partPath,
+          proxy: sel.url,
+          expectedTotal: Number(asset.size) || 0,
+          expectedSha256: asset.digest || '',
+          digestLabel: src.label,
+          digestExpectedLabel: 'GitHub 官方',
+          sourceKind: src.kind === 'custom' ? 'custom' : 'official',
+          tuning: Object.assign({}, tuning, { maxAttempts, retryBackoffMs: backoffs }),
+          signal: () => cancelRequested,
+          httpError: (status, body) => githubStatusError(status, body, '下载引擎包'),
+          onAttemptStart: ({ attempt, maxAttempts: total, existingBytes, total: totalBytes }) => {
+            curAttempt = attempt;
+            emitProgress({
+              phase: 'downloading',
+              label: attempt === 1 ? `正在通过${src.label}下载引擎包 ${asset.tag}…` : `${src.label}下载异常，正在第 ${attempt}/${total} 次重试…`,
+              percent: bumpPercent(2),
+              received: existingBytes,
+              total: totalBytes || Number(asset.size) || 0,
+              detail: existingBytes ? `从 ${fmtBytes(existingBytes)} 处续传` : '',
+              speedBps: 0,
+              source: src.id,
+              sourceLabel: src.label,
+              attempt,
+              maxAttempts: total
+            });
+          },
+          onProgress: (p) => {
+            const ratio = p.total ? Math.min(1, p.received / p.total) : 0;
+            emitProgress({
+              phase: 'downloading',
+              label: `正在通过${src.label}下载引擎包 ${asset.tag}…`,
+              percent: bumpPercent(Math.round(2 + ratio * 54)),
+              received: p.received,
+              total: p.total || Number(asset.size) || 0,
+              detail: p.total ? `${fmtBytes(p.received)} / ${fmtBytes(p.total)}` : fmtBytes(p.received),
+              speedBps: p.speedBps || 0,
+              source: src.id,
+              sourceLabel: src.label,
+              attempt: curAttempt,
+              maxAttempts
+            });
+          },
+          onVerifyStart: () => {
+            emitProgress({ phase: 'verifying', label: `正在校验 ${src.label} 下载文件的 SHA256…`, percent: bumpPercent(58), sourceLabel: src.label });
+          },
+          onAttemptError: ({ attempt, maxAttempts: total, error, willRetry, waitMs }) => {
+            const err = error || new Error('下载失败');
+            log(`[引擎更新] ${src.label}下载失败（第 ${attempt}/${total} 次）：${err.message || err}`, 'warn');
+            if (err.code === 'DIGEST_MISMATCH') {
+              log(`[引擎更新] ${src.label}文件与官方摘要不一致，已丢弃该来源文件${si < sources.length - 1 ? '，将切换下一个下载源' : ''}`, 'warn');
+            }
+            if (willRetry) {
+              let kept = 0;
+              try {
+                kept = fs.statSync(partPath).size;
+              } catch {
+                kept = 0;
+              }
               emitProgress({
                 phase: 'downloading',
-                label: `正在通过${src.label}下载引擎包 ${asset.tag}…`,
-                percent: bumpPercent(Math.round(2 + ratio * 54)),
-                received: p.received,
-                total: p.total || Number(asset.size) || 0,
-                detail: p.total ? `${fmtBytes(p.received)} / ${fmtBytes(p.total)}` : fmtBytes(p.received),
-                speedBps: p.speedBps || 0,
+                label: `${src.label}下载异常，${(waitMs / 1000).toFixed(1)} 秒后自动重试（第 ${attempt + 1}/${total} 次）…`,
+                percent: bumpPercent(2),
+                received: kept,
+                total: Number(asset.size) || 0,
+                detail: err.message || '',
+                speedBps: 0,
                 source: src.id,
                 sourceLabel: src.label,
-                attempt,
-                maxAttempts
+                attempt: attempt + 1,
+                maxAttempts: total
               });
             }
-          });
-          if (dl.cancelled) throw codedError('CANCELLED', '已取消下载');
-          emitProgress({ phase: 'verifying', label: `正在校验 ${src.label} 下载文件的 SHA256…`, percent: bumpPercent(58), sourceLabel: src.label });
-          const digest = await sha256File(partPath);
-          if (digest !== asset.digest) {
-            fs.rmSync(partPath, { force: true });
-            throw codedError(
-              'DIGEST_MISMATCH',
-              `SHA256 校验失败：${src.label} 下载文件（${digest.slice(0, 12)}…）与 GitHub 官方摘要（${asset.digest.slice(0, 12)}…）不一致，已丢弃该来源文件`
-            );
           }
-          ctx.zipSha256 = digest;
-          ctx.partPath = partPath;
-          return partPath;
-        } catch (e) {
-          if (e && e.code === 'CANCELLED') throw e;
-          lastErr = e || new Error('下载失败');
-          const retryable = isRetryableDownloadError(lastErr);
-          log(`[引擎更新] ${src.label}下载失败（第 ${attempt}/${maxAttempts} 次）：${lastErr.message || lastErr}`, 'warn');
-          if (lastErr.code === 'DIGEST_MISMATCH') {
-            log(`[引擎更新] ${src.label}文件与官方摘要不一致，已丢弃该来源文件${si < sources.length - 1 ? '，将切换下一个下载源' : ''}`, 'warn');
-            break;
-          }
-          if (!retryable || attempt >= maxAttempts) break;
-          const waitMs = Math.max(0, Number(backoffs[Math.min(attempt - 1, backoffs.length - 1)]) || 1000);
-          emitProgress({
-            phase: 'downloading',
-            label: `${src.label}下载异常，${(waitMs / 1000).toFixed(1)} 秒后自动重试（第 ${attempt + 1}/${maxAttempts} 次）…`,
-            percent: bumpPercent(2),
-            received: existingBytes,
-            total: Number(asset.size) || 0,
-            detail: lastErr.message || '',
-            speedBps: 0,
-            source: src.id,
-            sourceLabel: src.label,
-            attempt: attempt + 1,
-            maxAttempts
-          });
-          await sleepCancelable(waitMs, () => cancelRequested);
+        });
+        ctx.zipSha256 = dl.sha256 || '';
+        ctx.partPath = partPath;
+        return partPath;
+      } catch (e) {
+        if (e && (e.code === 'CANCELLED' || e.cancelled)) {
+          throw e.code === 'CANCELLED' ? e : codedError('CANCELLED', '已取消下载');
         }
+        lastErr = e || new Error('下载失败');
       }
       if (si < sources.length - 1) {
         const nextSrc = sources[si + 1];
