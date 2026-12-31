@@ -38,6 +38,7 @@ const SCRIPTS = [
   'test-orchestrator-writes.js',
   'test-orchestrator-recovery.js',
   'test-orchestrator-wiring.js',
+  'test-orchestrator-ledger.js',
   'test-orchestrator-browser.js',
   // 会话/输入/恢复/技能/主题兼容单测
   'test-chat-core.js',

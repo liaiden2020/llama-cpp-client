@@ -939,6 +939,7 @@
             <div class="about-row"><span class="about-k">引擎</span><span class="about-v mono" id="aboutLlama">llama.cpp</span></div>
             <div class="about-row"><span class="about-k">引擎更新</span><span class="about-v" id="aboutEngineUpdate">未检查</span></div>
             <div class="about-row"><span class="about-k">对话数据</span><span class="about-v">仅保存在本机</span></div>
+            <div class="about-row"><span class="about-k">编排账本</span><span class="about-v">已确认 / 已拒绝 / 失败记录保留 7 天后归档到本机 ledger-archive/；写工具参数明文保存；待处理记录不自动清理</span></div>
             <div class="about-actions">
               <button class="btn btn-mini about-btn" id="btnWebui2" type="button">在浏览器打开官方 WebUI ↗</button>
               <button class="btn btn-mini about-btn" id="btnAboutEngineUpdate" type="button">前往引擎更新中心</button>
@@ -1299,7 +1300,7 @@
           </button>
         </header>
         <div class="modal-body rv-modal-body">
-          <div class="rv-note">账本是权威记录：重启不会自动重发或重试未完成的操作。待确认的审批在你批准前不会执行；待核对的操作只读对账、不会自动重放；已转人工的操作保持只读。</div>
+          <div class="rv-note">账本是权威记录：重启不会自动重发或重试未完成的操作。待确认的审批在你批准前不会执行；待核对的操作只读对账、不会自动重放；已转人工的操作保持只读。已确认 / 已拒绝 / 失败的记录保留 7 天后归档到本机 ledger-archive/（写工具参数以明文保存在本机账本）；待确认、待核对与已转人工记录不会自动清理。</div>
           <div id="recoveryBody" class="rv-body"></div>
         </div>
         <footer class="modal-foot modal-foot-between">

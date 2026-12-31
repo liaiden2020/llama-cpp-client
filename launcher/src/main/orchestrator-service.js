@@ -1302,9 +1302,11 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
       /* sweep 失败不影响 recover 结果返回 */
     }
     const approvals = sweep.actions || [];
+    const retention = res.retention || null;
     const changed = !!(res.changed || approvals.some((a) => a.action !== 'await-approval'));
-    lastRecover = { at: clock(), changed, actions: res.actions, approvals };
+    lastRecover = { at: clock(), changed, actions: res.actions, approvals, retention };
     // changed 为「编排层恢复 + 审批核对」的合并结果；approvals 单独列出，便于渲染层/日志区分
+    // retention 为启动归档结果（v4.8.0 P6；失败 fail-safe，不影响 recover 主结果）
     return { ...res, changed, approvals };
   }
 
@@ -1342,6 +1344,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     handoffOperation,
     sweepApprovals,
     recover,
+    applyRetention: (opts) => orch.applyRetention(opts),
     getStatus,
     listWriteTools,
     dispose,
