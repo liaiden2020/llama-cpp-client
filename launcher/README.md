@@ -22,7 +22,8 @@ launcher/
 │  │  ├─ llama-supervisor.js v4.8.0 P2a llama 进程监控：exe 定位/版本探测、serve 参数拼装、启停重启状态机、/health 轮询、进程树清理、mlock 回退识别（纯 Node，可注入假子进程单测）
 │  │  ├─ chat-media-store.js v4.8.0 P2b 聊天媒体存储：图片/视频魔数识别、chat-images/chat-videos 落盘读回、媒体统计与清理（委托 media-gc；纯 Node，可注入 fs 单测）
 │  │  ├─ net/                v4.8.0 P3 共享网络层（纯 Node）：proxy-resolver（代理选择/解析/掩码/错误分类）、http-client（直连/正向代理/CONNECT 隧道/重定向/gzip/超时/限额）、downloader（.part 续传/停滞/低速/退避重试/SHA256/取消）、github-client（GitHub API 查询/状态码映射/系统代理失败回退直连）
-│  │  ├─ ipc/                v4.8.0 P1b IPC 适配层（纯搬移）：theme / app / skills / media / llama / settings / hf / orchestrator / engine / window，各导出一个 register(ctx)
+│  │  ├─ ipc/                v4.8.0 P1b/P7 IPC 适配层：theme / app / skills / media / llama / settings / hf / orchestrator / engine / window / backup，各导出一个 register(ctx)
+│  │  ├─ backup-service.js   v4.8.0 P7 一键备份/恢复（纯 Node 零依赖）：最小 ZIP 读写、manifest/校验和、敏感字段剔除、整包校验与事务式写回
 │  │  ├─ engine-updater.js   v3.7–v3.9 / v4.8.0 P3 引擎更新（下载/续传/SHA256 与 GitHub 查询委托 net 层）：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
 │  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / 预检 / 断点续传下载（v4.8.0 P3 传输与续传委托 net 层）
 │  │  ├─ media-gc.js         v4.4 聊天媒体引用分析与孤儿清理计划
@@ -55,7 +56,8 @@ launcher/
 │  │  │  ├─ orchestrator.js  v4.8.0 P5b 工具编排切片：executeToolTurn / 审批卡 / 恢复入口 / 工具响应卡 / 浏览器与网页助手对话链路
 │  │  │  ├─ input.js         v4.8.0 P5c 输入体验切片：附件拖拽/粘贴/右键菜单/侧栏右栏拖拽/输入框体验
 │  │  │  ├─ media.js         v4.8.0 P5d 媒体切片：图片视频附件/抽帧/whisper 转写状态与 UI/媒体设置/缓存治理
-│  │  │  └─ shell.js         v4.8.0 P5e 壳层切片：视图切换/对话·模型·智能体便签/全局搜索/焦点陷阱/窗口控制
+│  │  │  ├─ shell.js         v4.8.0 P5e 壳层切片：视图切换/对话·模型·智能体便签/全局搜索/焦点陷阱/窗口控制
+│  │  │  └─ backup.js        v4.8.0 P7 一键备份/恢复切片：设置 → 通用入口、导出/预览/二次确认恢复、localStorage 会话与智能体回写重载
 │  │  ├─ chat-core.js        纯函数：SSE 解析、安全 Markdown 渲染
 │  │  ├─ agent-core.js       纯函数：13 个内置智能体（4 分类，含网页助手 browser-pilot）、覆盖合并、附件上下文、导出
 │  │  ├─ browser-command.js  v4.7.0 P1-B 网页助手指令解析（打开网址 / 重新观察 / 提交表单模板）与安全提示文案
@@ -63,7 +65,7 @@ launcher/
 │  └─ assets/                应用图标各尺寸 PNG / ICO
 ├─ scripts/
 │  ├─ build.js               一键打包：同步 vendor → electron-builder --dir → NSIS → SHA256
-│  ├─ run-unit-tests.js      v4.8.0 P5f/P6 `npm run test:unit` 聚合入口：串行跑 2 条棘轮 + 33 个纯 Node 单测
+│  ├─ run-unit-tests.js      v4.8.0 P5f/P6/P7 `npm run test:unit` 聚合入口：串行跑 2 条棘轮 + 34 个纯 Node 单测
 │  ├─ check-ratchet-main.js  v4.8.0 P5f 防回流棘轮①：main.js 零 ipcMain 注册、IPC 注册仅限 src/main/ipc/、main.js 行数只减不增
 │  ├─ check-ratchet-renderer.js v4.8.0 P5f 防回流棘轮②：app.js ≤600 行且只减不增、features 行数快照、registerFeature 契约、index.html 加载顺序
 │  ├─ make-icon.ps1          PNG → 多尺寸 ICO
@@ -92,6 +94,7 @@ launcher/
 - 渲染层受 CSP 限制，仅可连接本机 `127.0.0.1` / `localhost`；`contextIsolation: true`、`sandbox: true`。
 - 子进程停止与窗口关闭使用整棵进程树清理，避免 `llama.exe` 残留。
 - **v4.8.0 P6 编排账本治理**（架构设计 §3.5 / ADR-005）：`userData/orchestrator-ledger.json` 为 `schemaVersion:2`（数据 `version:1`）。v1 旧账本只读兼容：加载时内存升级并自动备份 `orchestrator-ledger.v1.bak`（既有备份不覆盖），下次写入落 v2；未知版本、字段白名单外字段或损坏 JSON 一律 `LEDGER_CORRUPT` fail-closed 且不改原文件。终态 `verified / failed / rejected` 且 `updatedAt` 超过 7 天（严格 `>`）的操作，按 `updatedAt` 的 UTC 月份追加写入 `userData/ledger-archive/YYYY-MM.jsonl` 后移出主账本；`handoff`（待人工）与 `ambiguous / awaiting-approval / planned / dispatched / observed` 永不自动清理。归档写失败或主账本写回失败 fail-safe（返回 `ARCHIVE_FAILED` / `LEDGER_PERSIST_FAILED`，保留原账本，下次再试）。触发时机：启动 `recover()` 之后 + `operations` 数超过阈值（默认 500）；写工具参数仍明文保存在本机账本，恢复面板与设置「关于」已披露保留期与明文事实。
+- **v4.8.0 P7 一键备份 / 恢复**（架构设计 §3.8.3）：入口在 设置 → 通用 →「一键备份与恢复」。备份是单个 `.zip`（`manifest.json` + 内容，manifest `{schemaVersion:1, appVersion, createdAt, includeSecrets, files:{name:sha256}}`），包含 `settings.json`、`skills.json`、`orchestrator-ledger.json`、`ledger-archive/YYYY-MM.jsonl`，以及渲染层收集后经 IPC 交给主进程的 `conversations.json / agents.json / agentOverrides.json`；不含模型文件、聊天媒体、引擎备份、日志与缓存。**默认剔除 `hfToken`、`hfProxy`、`netProxy`**，仅显式勾选「同时包含 HF Token 与代理设置」才明文写入并在 manifest 标注 `includeSecrets:true`。恢复流程：选择备份 → `backup:importPreview` 校验 manifest/schemaVersion/白名单/SHA256 并展示将覆盖的条目与条数 → 用户点「确认恢复」→ `backup:import`（必须 `confirm:true`）重新整包校验 → 事务式写回设置（过 `validateSettingsPatch`）/技能/账本/归档（失败回滚，不改现有文件）；未知 schemaVersion、校验和不符、非法/越界条目均整包拒绝。恢复无密钥备份时保留本机当前 Token 与代理；备份不含账本时保留本机现有账本与归档；恢复后主进程同步内存设置、按需应用主题/重启服务，并热重载编排账本；会话/智能体数据返回渲染层写回 localStorage 并刷新视图。日常存储位置不变（会话/智能体仍在 localStorage）。
 
 ---
 
@@ -159,7 +162,7 @@ llama.exe serve --host 127.0.0.1 --port <port> [--models-dir <dir>]
   - 各切片通过 `LT.registerFeature(name, fn)` 注册，接收共享 ctx（`els` / `api` / `core` 等常量与桥接函数、`ctx.state` 为 chat.js 的 live accessor 状态对象）；chat.js 保留同名薄 wrapper 经 `LT.call('<slice>.<fn>')` 转发。
   - 状态归属：需跨切片读写的顶层 `let` 统一经 `ctx.state`（`S.<name>`）读写；切片内部私有 `let` 仅在本文件使用，若 chat.js 仍需读取（如 `media.isTranscribing`）以切片 API 暴露，不允许跨文件直读内部变量。
   - 边界：切片内不直接访问 app 私有变量，只走 `ctx.*`；会话/智能体数据仍保存在 `localStorage`（ADR-003）；P5 全部为行为等价搬移，不改交互与数据格式。
-  - 防回流：`npm run test:unit` 串行执行 `check-ratchet-main.js`、`check-ratchet-renderer.js` 与 33 个纯 Node 单测；确需增行须显式上调棘轮快照并在提交中说明。
+  - 防回流：`npm run test:unit` 串行执行 `check-ratchet-main.js`、`check-ratchet-renderer.js` 与 34 个纯 Node 单测；确需增行须显式上调棘轮快照并在提交中说明。
 - **运行参数抽屉**：`#runParamsDrawer` 由顶栏「运行参数」与模型卡「调参」共用；预设「极速秒回 / 深度思考」只填表单，取消不写盘；滑块 step 精度吸附（温度 0.01 等）。
 - **智能体覆盖**：内置智能体调优保存在 `localStorage` 的 `agentOverrides.v1`，只允许覆盖名称 / 简介 / 提示词 / 采样参数，`id / tools / category / builtin` 结构字段锁定；恢复默认需二次确认且不影响自定义智能体。
 - **v4.7.0 网页助手与浏览器自动化**：内置智能体「网页助手」（`browser-pilot`，ops，工具 `browser`）用本机无头 Chrome/Edge 执行：
@@ -207,7 +210,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 | 脚本 | 类型 | 说明 |
 | --- | --- | --- |
-| `npm run test:unit` | 聚合入口 | v4.8.0 P5f/P6：`node scripts/run-unit-tests.js` 串行执行 2 条防回流棘轮 + 33 个纯 Node 单测（不含 Electron E2E / 真实模型 / 真实网络），任一失败即非零退出并输出日志；P6 实测 35/35 通过（约 201s） |
+| `npm run test:unit` | 聚合入口 | v4.8.0 P5f/P6/P7：`node scripts/run-unit-tests.js` 串行执行 2 条防回流棘轮 + 34 个纯 Node 单测（不含 Electron E2E / 真实模型 / 真实网络），任一失败即非零退出并输出日志；P7 实测 36/36 通过（约 207s） |
 | `check-ratchet-main.js` | 棘轮 | v4.8.0 P5f：`src/main.js` `ipcMain.handle/on` = 0、IPC 注册仅允许在 `src/main/ipc/`、`main.js` 行数 ≤1950（只减不增） |
 | `check-ratchet-renderer.js` | 棘轮 | v4.8.0 P5f：`app.js` ≤600 行且 ≤12 行快照、`features/*.js` 行数快照、每个切片必须 `LT.registerFeature`、`index.html` 按 kernel → features → app 加载 |
 | `test-unit-formal-v313.js` | 单测 | v3.1.3 正式契约 7 组（启动参数、原子校验、采样合并、工坊、覆盖层、五段模板等） |
@@ -218,6 +221,8 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 | `test-agent-orchestrator.js` | 单测 + 真实浏览器 | v4.7.0 预研：Agent 工具编排（审批白名单/状态机/崩溃恢复/对账/幂等）与浏览器自动化（真实 Chrome CDP、旧句柄失效、语义重定位、tab 策略）+ 端到端，36 项；需本机 Chrome/Edge，或设 `CHROME_PATH` |
 | `test-orchestrator-wiring.js` | 单测 | v4.7.0 P0-① 只读工具接账本：主进程编排服务契约（三工具注册/跨字段参数校验/verified 落账/失败终态/账本重开/启动 recover 不重发/损坏账本 fail-closed），32 项 |
 | `test-orchestrator-ledger.js` | 单测 | v4.8.0 P6 编排账本治理（19 项：schemaVersion 2 写入、v1 只读兼容/内存升级/自动备份 `.v1.bak`/已有备份不覆盖/备份失败 fail-closed、v2 顶层与操作字段白名单、损坏 JSON、7 天边界严格 `>`、仅 verified/failed/rejected 归档且 handoff 与全部非终态永不清理、按 UTC 月份分片 `YYYY-MM.jsonl` 只追加、无操作零写入、归档写失败与主账本写回失败 fail-safe、启动 `recover()` 自动归档、阈值触发失败不影响主流程、service 层 `lastRecover.retention` 集成） |
+| `test-backup-service.js` | 单测 | v4.8.0 P7 一键备份/恢复（22 项：导出 manifest/校验和/默认剔除 `hfToken` 与代理凭据/显式 `includeSecrets` 才写入/源数据损坏拒绝；预览只读、未知 schemaVersion / 校验和不符 / 缺 manifest / 密钥泄漏 / 路径穿越 / 非法设置/技能/账本/归档/会话/智能体结构整包拒绝；导出→清空→导入回环逐项比对、无密钥备份保留本机密钥、无账本备份不删本机账本、写入失败不改现有文件、`Orchestrator.reloadFromDisk` 热加载；ZIP 往返/CRC/重复名） |
+| `test-e2e-backup.js` | Mock E2E | v4.8.0 P7 Electron 端到端（9 项：入口可见；设置/技能/真实编排只读操作账本/归档/localStorage 种子；UI 默认导出校验 manifest 与密钥剔除；清空现场并刷新页面；缺 confirm 与篡改包拒绝不改文件；UI 预览→取消不改→确认恢复设置/技能/账本/归档/会话/智能体并保留本机无密钥备份的当前密钥；含密钥备份导出并覆盖恢复；账本热重载；无异常；隔离 userData，支持 `--out` / `--shots`，可用 `LLAMA_BACKUP_EXPORT_PATH` / `LLAMA_BACKUP_IMPORT_PATH` 注入路径） |
 | `test-e2e-orchestrator-readtools.js` | Mock E2E | v4.7.0 P0-① Electron 端到端（8 项：status 注册与隔离账本、直调 hf-search detail / model-doctor diagnose 落账、参数拒绝不落账、模型猎手详情卡与模型医生全库体检卡经编排层落账、重启无副作用、dispatched 强杀后恢复 ambiguous 不重发；隔离 userData + Mock HF，3 张截图；支持 `--out` / `--shots`） |
 | `test-orchestrator-writes.js` | 单测 | v4.7.0 P0-② 写工具审批门禁：`hf-download` 参数校验（B1–B15）、planWrite 审批落账与 TTL 定时器真实过期、白名单决定/防重放/绑定失效、跨重启 pending 可批但只执行一次、逾期/僵尸/planned 转 handoff、reconcile 三态、状态投影脱敏、账本损坏 fail-closed、写工具定义独立构造，45 项 |
 | `test-e2e-orchestrator-approval.js` | Mock E2E | v4.7.0 P0-② Electron 端到端（8 项：A1 下载意图出审批卡且零副作用、A2 点击批准→落盘/下载面板/账本 verified、A3 重放决定 already-settled、A4 拒绝→rejected 且文件请求 0、A5 短 TTL（`LLAMA_APPROVAL_TTL_MS`）自动超时、A6 强杀重启待确认仍可批准且只执行一次、A7 重启已过期转 handoff、A8 非法 decision 与账本损坏后编排层不可用且不直连；隔离 userData + Mock HF（新增 8KB 迷你 GGUF 与 `/resolve/main` Range 字节响应），6 张截图；支持 `--out` / `--shots`） |
@@ -267,7 +272,7 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 ## 六、相关文档
 
 - [v4.8.0 系统架构评审与设计](docs/v4.8.0-系统架构评审与设计.md)（现状架构 As-Is / 目标架构 To-Be / 备选对比 / ADR / 迁移路线 P0–P8 / 已确认约束 §9：Windows 优先、无打包器原生 JS、localStorage 不迁、账本 7 天保留、模型能力门控多步循环、一键备份）
-- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0–P6 实施记录：模块行数、提交哈希、接口边界、测试矩阵、打包校验与未做项）
+- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0–P7 实施记录：模块行数、提交哈希、接口边界、测试矩阵、打包校验与未做项）
 - [v4.8.0 验收记录](docs/v4.8.0-验收记录.md)（深浅色双主题 + 真实会话气泡实测修复 + 交互状态与键盘打磨；安装包 `LlamaLauncher-Setup-4.8.0.exe` 148,420,161 字节 SHA256 `6694EAFF…78B1B9A`；已推 GitHub 发布 Release v4.8.0）
 - [v4.8.0 Release 正文](docs/v4.8.0-Release正文.md)
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① / P0-② / P1-A 接入只读、写审批与恢复入口，`browser-automation` 已按 P1-B 接入主流程（BrowserService + browser-open/browser-observe/browser-submit + 网页助手）；预研阶段 36 项实跑通过，含发布门禁与风险登记）
