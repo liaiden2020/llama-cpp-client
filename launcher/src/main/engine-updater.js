@@ -22,6 +22,8 @@ const downloader = require('./net/downloader');
 const { DEFAULT_DOWNLOAD_TUNING, isRetryableDownloadError } = downloader;
 const { createGithubClient, githubStatusError } = require('./net/github-client');
 const { maskProxyUrl, resolveProxySelection, isProxyNetFailure } = require('./net/proxy-resolver');
+const EngineBackends = require('./engine-backends');
+const ACTIVE_BACKEND = EngineBackends.getActiveBackend();
 
 const LLAMA_REPO = 'ggml-org/llama.cpp';
 const APP_REPO = 'liaiden2020/llama-cpp-client';
@@ -29,7 +31,7 @@ const DEFAULT_API_BASE = 'https://api.github.com';
 const MAX_BACKUPS = 5;
 const CHECK_TTL_MS = 5 * 60 * 1000;
 const MAX_ZIP_BYTES = 512 * 1024 * 1024;
-const REQUIRED_FILES = ['llama.exe', 'llama-server.exe'];
+const REQUIRED_FILES = Array.from(ACTIVE_BACKEND.requiredFiles);
 const MAX_CUSTOM_SOURCES = 3;
 // v3.9 下载源测速默认参数（每项最多读取 512 KB 或 2 秒即停止）
 const DEFAULT_SPEED_TEST_TUNING = {
@@ -217,7 +219,7 @@ function parseLlamaReleases(list) {
     const tag = String(r.tag_name || '');
     const tm = /^b(\d+)$/.exec(tag);
     if (!tm) continue;
-    const expected = `llama-${tag}-bin-win-vulkan-x64.zip`;
+    const expected = EngineBackends.assetNameForTag(tag, ACTIVE_BACKEND);
     const asset = (Array.isArray(r.assets) ? r.assets : []).find((a) => a && a.name === expected);
     if (!asset || !asset.browser_download_url) continue;
     const digest = String(asset.digest || '').replace(/^sha256:/i, '').trim().toLowerCase();
@@ -379,7 +381,7 @@ function createEngineUpdater(deps) {
       local = null;
     }
     const tag = local && /^b\d+$/i.test(String(local.tag || '')) ? String(local.tag) : 'b13605';
-    return `https://github.com/${LLAMA_REPO}/releases/download/${tag}/llama-${tag}-bin-win-vulkan-x64.zip`;
+    return `https://github.com/${LLAMA_REPO}/releases/download/${tag}/${EngineBackends.assetNameForTag(tag, ACTIVE_BACKEND)}`;
   }
 
   /** v3.9：单源测速（延迟 + 512KB/2s 窗口内平均速度），不读取超过 maxBytes */
@@ -1274,7 +1276,7 @@ function createEngineUpdater(deps) {
         const digest = await sha256File(zipPath);
         ctx.zipSha256 = digest;
       } else {
-        ctx.finalZip = path.join(cacheDir, asset.name || `llama-${asset.tag}-bin-win-vulkan-x64.zip`);
+        ctx.finalZip = path.join(cacheDir, asset.name || EngineBackends.assetNameForTag(asset.tag, ACTIVE_BACKEND));
         const cacheZipName = path.basename(ctx.finalZip);
         ctx.partPath = `${ctx.finalZip}.part`;
         let cachedOk = false;
@@ -1317,7 +1319,7 @@ function createEngineUpdater(deps) {
       validateZipEntries(entries);
       extractZip(zipPath, stagingDir);
       const engineRoot = findEngineRoot(stagingDir);
-      if (!engineRoot) throw codedError('BAD_PACKAGE', '升级包内未找到 llama.exe / llama-server.exe，可能不是 llama.cpp Windows Vulkan x64 引擎包');
+      if (!engineRoot) throw codedError('BAD_PACKAGE', `升级包内未找到 ${REQUIRED_FILES.join(' / ')}，可能不是 llama.cpp ${ACTIVE_BACKEND.label} 引擎包`);
 
       emitProgress({ phase: 'validating', label: '正在验证新引擎版本…', percent: nextPercent(manual ? 48 : 70) });
       const probe = await probeEngineDir(engineRoot);
@@ -1522,7 +1524,7 @@ function createEngineUpdater(deps) {
     }
     const asset = {
       tag: target.tag,
-      name: target.name || `llama-${target.tag}-bin-win-vulkan-x64.zip`,
+      name: target.name || EngineBackends.assetNameForTag(target.tag, ACTIVE_BACKEND),
       size: Number(target.size) || 0,
       digest: String(target.digest || '').toLowerCase(),
       url: target.url || ''

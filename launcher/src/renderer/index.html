@@ -329,6 +329,10 @@
                         </div>
                       </div>
                     </div>
+                    <div class="dock-group dock-loop" aria-label="多步 Agent">
+                      <button class="dock-loop-btn" id="btnAgentLoop" type="button" aria-pressed="false" title="开启多步 Agent：允许模型调用本机工具分步完成任务" hidden>多步 Agent</button>
+                      <button class="dock-loop-btn" id="btnAgentLoopProbe" type="button" title="检测当前模型是否支持工具调用" hidden>检测 Agent 能力</button>
+                    </div>
                     <div class="dock-group dock-skill">
                       <button class="agent-chip dock-pill" id="btnAgentChip" type="button" title="切换当前智能体 / 技能" aria-label="当前智能体与技能" aria-haspopup="listbox" aria-expanded="false">
                         <span class="dock-kicker">技能</span>
@@ -1557,6 +1561,8 @@
     <script src="prompt-studio.js"></script>
     <script src="browser-command.js"></script>
     <script src="../shared/web-assistant.js"></script>
+    <script src="../shared/model-capabilities.js"></script>
+    <script src="../shared/agent-loop-core.js"></script>
     <script src="kernel.js"></script>
     <script src="features/engine.js"></script>
     <script src="features/settings.js"></script>
@@ -1568,6 +1574,7 @@
     <script src="features/media.js"></script>
     <script src="features/shell.js"></script>
     <script src="features/backup.js"></script>
+    <script src="features/agent-loop.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

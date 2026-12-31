@@ -5,6 +5,8 @@
  *   - 可变状态（win / settings / logBuffer / llamaVersion / child）一律经 ctx 实时读写
  */
 
+const { createModelCapabilityService } = require('../model-capability-service');
+
 function registerLlamaIpc(ctx) {
   const { ipcMain, app, dialog, shell, path, fs, state } = ctx;
   const {
@@ -150,6 +152,28 @@ function registerLlamaIpc(ctx) {
       return { ok: true };
     } catch (err) {
       return { ok: false, message: err.message };
+    }
+  });
+
+  // v4.8.0 P8：模型工具调用能力检测（静态模板 + 动态极短探测 + 文件缓存）
+  let capabilityService = null;
+  function getCapabilityService() {
+    if (!capabilityService) {
+      capabilityService = createModelCapabilityService({
+        getUserDataDir: () => app.getPath('userData'),
+        scanModels: () => scanModels(),
+        isServiceRunning: () => state.status === 'running' && !!(state.url || (ctx.settings && ctx.settings.port)),
+        getBaseUrl: () => (state.status === 'running' ? state.url || baseUrl(state.port) : ''),
+        getEngineVersion: () => ctx.llamaVersion || ''
+      });
+    }
+    return capabilityService;
+  }
+  ipcMain.handle('models:capabilities', async (_e, payload) => {
+    try {
+      return await getCapabilityService().getCapabilities(payload || {});
+    } catch (err) {
+      return { ok: false, toolCalling: 'unknown', error: { code: 'CAPABILITY_FAILED', message: (err && err.message) || String(err) } };
     }
   });
 }

@@ -41,6 +41,10 @@ const SCRIPTS = [
   'test-orchestrator-ledger.js',
   // P7 一键备份 / 恢复
   'test-backup-service.js',
+  // P8 模型能力门控 + 多步 Agent 循环内核 + 引擎后端描述符
+  'test-engine-backends.js',
+  'test-model-capabilities.js',
+  'test-agent-loop-core.js',
   'test-orchestrator-browser.js',
   // 会话/输入/恢复/技能/主题兼容单测
   'test-chat-core.js',

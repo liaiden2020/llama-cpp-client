@@ -2197,7 +2197,7 @@
       ctxLimitSeq += 1;
       ctxLimitInfo = null;
     }
-    renderModelUI();
+    renderModelUI(); if (LT.hasCommand('agent-loop.onModelChanged')) LT.call('agent-loop.onModelChanged', id);
     updateComposer();
     renderContextMeter();
     if (prev !== id && service.status === 'running') refreshContextLimit(true);
@@ -4939,7 +4939,7 @@
     renderConversations();
     updateComposer();
 
-    await runCompletion(conv, msg);
+    if (LT.hasCommand('agent-loop.maybeRun') && LT.call('agent-loop.maybeRun', conv, msg, agent)) await LT.call('agent-loop.run', conv, msg, agent); else await runCompletion(conv, msg);
   }
 
   // ------------------------------------------------------------------

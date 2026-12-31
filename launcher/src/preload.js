@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('launcher', {
   scanModelHealth: () => ipcRenderer.invoke('models:scanHealth'),
   getHardware: () => ipcRenderer.invoke('models:hardware'),
   revealModelFile: (filePath) => ipcRenderer.invoke('models:revealFile', filePath),
+  modelCapabilities: (payload) => ipcRenderer.invoke('models:capabilities', payload || {}),
   hf: {
     testNetwork: () => ipcRenderer.invoke('hf:testNetwork'),
     search: (payload) => ipcRenderer.invoke('hf:search', payload),
@@ -98,6 +99,7 @@ contextBridge.exposeInMainWorld('launcher', {
   orchestrator: {
     runRead: (payload) => ipcRenderer.invoke('orchestrator:runRead', payload || {}),
     status: () => ipcRenderer.invoke('orchestrator:status'),
+    listToolDefinitions: () => ipcRenderer.invoke('orchestrator:listToolDefinitions'),
     planWrite: (payload) => ipcRenderer.invoke('orchestrator:planWrite', payload || {}),
     decideApproval: (payload) => ipcRenderer.invoke('orchestrator:decideApproval', payload || {}),
     operationState: (operationId) => ipcRenderer.invoke('orchestrator:operationState', { operationId }),

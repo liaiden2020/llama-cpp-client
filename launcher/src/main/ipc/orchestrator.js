@@ -30,6 +30,13 @@ function registerOrchestratorIpc(ctx) {
       return unavailable(err);
     }
   });
+  ipcMain.handle('orchestrator:listToolDefinitions', () => {
+    try {
+      return getOrchestratorService().listToolDefinitions();
+    } catch (err) {
+      return unavailable(err);
+    }
+  });
   // v4.7.0 P0-②：写工具没有直连 IPC 兜底：编排层不可用时一律 unavailable，调用方 fail-closed。
   ipcMain.handle('orchestrator:planWrite', (_e, payload) => {
     try {

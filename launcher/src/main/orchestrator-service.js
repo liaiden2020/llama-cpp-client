@@ -1353,6 +1353,11 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     return toolMetas(allWriteDefs);
   }
 
+  /** v4.8.0 P8：多步 Agent 循环使用的完整工具定义（读 + 写，附 risk 与 JSON Schema） */
+  function listToolDefinitions() {
+    return { ok: true, tools: toolMetas(allDefs) };
+  }
+
   function dispose() {
     clearAllApprovalTimers();
   }
@@ -1373,6 +1378,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     applyRetention: (opts) => orch.applyRetention(opts),
     getStatus,
     listWriteTools,
+    listToolDefinitions,
     dispose,
     listTools: () => orch.getToolNames(),
     listOperations: () => orch.listOperations(),

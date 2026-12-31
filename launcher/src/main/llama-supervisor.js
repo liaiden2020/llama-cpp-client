@@ -25,6 +25,7 @@ const nodePath = require('node:path');
 const nodeHttp = require('node:http');
 const nodeCp = require('node:child_process');
 const { discoverMmprojFiles, buildModelsPresetIni } = require('./models-preset');
+const EngineBackends = require('./engine-backends');
 
 // ---------------------------------------------------------------------------
 // 日志行处理（自 main.js 原样搬移）
@@ -147,16 +148,15 @@ function createLlamaSupervisor(deps = {}) {
     const s = getSettings() || {};
     const list = [];
     if (s.llamaExe) list.push({ exe: s.llamaExe, source: 'custom' });
-    // v3.7：可通过环境变量指定内置引擎目录（便携部署 / 自动化测试隔离用），优先于默认内置路径
-    if (env.LLAMA_LAUNCHER_ENGINE_DIR) {
-      list.push({ exe: path.join(env.LLAMA_LAUNCHER_ENGINE_DIR, 'llama.exe'), source: 'bundled' });
-    }
-    if (isPackaged()) {
-      list.push({ exe: path.join(resourcesPath(), 'llama', 'llama.exe'), source: 'bundled' });
-    } else {
-      list.push({ exe: path.join(baseDir, '..', 'vendor', 'llama', 'llama.exe'), source: 'bundled' });
-      list.push({ exe: path.join(baseDir, '..', '..', 'llama.exe'), source: 'bundled' });
-    }
+    // v4.8.0 P8：内置候选路径统一由 engine-backends 描述符给出（当前 win-vulkan-x64）
+    list.push(
+      ...EngineBackends.bundledExeCandidates({
+        env,
+        isPackaged: isPackaged(),
+        resourcesPath: resourcesPath(),
+        baseDir
+      })
+    );
     return list;
   }
 
