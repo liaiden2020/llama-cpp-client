@@ -58,7 +58,7 @@
 - **不慢吞吞**：默认 `-c 16384 -np 1 -fa on --no-reasoning-preserve`；采样参数与思考开关逐次请求透传，短问题不再被长篇“内心独白”拖慢。
 - **不只是聊天框**：对话工作区 + 13 个内置智能体（含 v4.7.0「网页助手」）与聊天技能库 + 模型书架 + 模型医生 + Hugging Face 在线寻模 + 引擎更新中心；写操作（模型下载、网页表单提交）须逐次审批，结果未知可在「待处理操作」只读对账或转人工，不会自动重试。
 - **本地优先**：设置、会话、日志都在本机，无遥测；模型权重完全由你自己掌控。
-- **界面克制**：「白瓷书桌」全站浅色——白瓷底色 + 纸面卡片 + 青瓷深绿主按钮 + 中性墨色文字，语义红只留给错误和危险。
+- **界面克制**：「白瓷书桌」浅色（白瓷底色 + 纸面卡片 + 青瓷深绿主按钮 + 中性墨色文字）与「石墨夜读」深色（石墨底 + 月白反白 CTA + 青瓷点睛）双主题，设置 → 通用 → 外观支持浅色 / 深色 / 跟随系统（默认浅色），语义红只留给错误和危险。
 
 ---
 
@@ -108,7 +108,7 @@
 
 ### 3. 智能体与技能库
 
-- **12 个内置智能体，4 个业务分类**：全部智能体 / 模型与工具 / 会议与办公 / 编程开发 / 学习与效率。
+- **13 个内置智能体，4 个业务分类**：全部智能体 / 模型与工具 / 会议与办公 / 编程开发 / 学习与效率。
   - 内置：通用助手、模型医生、模型猎手、代码搭子、代码评审、报错排查、文案润色、中英翻译、会议纪要、待办与决议、思路教练、创意策划。
 - **白瓷智能体页（v4.0.0）**：左侧类目点击只在当前页筛选、不跳转对话；卡片网格 + 右侧详情栏（标签、采样参数 2×2 紧凑展示、示例问法、开始对话 / 调优 / 复制一份）。
 - **聊天技能库（v3.5 / v3.6）**：内置 30 个从公开权威仓库蒸馏的中文聊天技能，来源包括 Anthropic `anthropics/skills`、`obra/superpowers`、`vercel-labs/agent-skills`、`mattpocock/skills`、`multica-ai/andrej-karpathy-skills`、`K-Dense-AI/scientific-agent-skills`、`op7418/Humanizer-zh`、`coreyhaines31/marketingskills`、`jtydhr88/screenwriting-skills`；按「文档与办公 6 / 编程开发 11 / 视觉设计 4 / 学习与效率 8 / 模型与工具 1」分类。选中技能后可在对话底部智能体入口直接使用。
@@ -134,7 +134,7 @@
 
 ### 5. 服务管理与本地安全
 
-- 内置完整 **llama.cpp b13605 Vulkan x64** 二进制，安装即可用，无需单独安装推理引擎。
+- 内置完整 **llama.cpp b13800 Vulkan x64** 二进制，安装即可用，无需单独安装推理引擎。
 - 自动拉起 `llama.exe serve`（router 模式，默认 `127.0.0.1:9931`），实时状态与运行日志，可一键打开官方 WebUI；关闭窗口时结束整棵子进程树，不留残留。
 - **设置 7 节（v4.0.0）**：服务与目录 / 推理参数 / 通用 / 下载与网络 / 运行日志 / 引擎更新 / 关于；独立「引擎」页已并入设置·引擎更新。
 - **引擎更新中心（v3.7.0）**：设置内查看当前引擎版本/来源/备份容量，检查最新 llama.cpp 构建并一键升级（SHA256 校验、停服备份、重启冒烟、失败自动回滚），也支持手动导入官方 zip、回滚历史备份与客户端自身更新提示。
@@ -149,11 +149,19 @@
 
 ### 方式一：下载安装包（推荐）
 
-1. 当前 **GitHub 最新已发布版为 [v4.7.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.7.0)**，可下载 **`LlamaLauncher-Setup-4.7.0.exe`**；历史版本见 [v4.0.0 Release](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)（本地 `launcher/dist/LlamaLauncher-Setup-4.7.0.exe` 校验见下）。
+1. 当前 **GitHub 最新已发布版为 [v4.8.0](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.8.0)**，可下载 **`LlamaLauncher-Setup-4.8.0.exe`**；上一版 [v4.7.0 Release](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.7.0)、历史版本 [v4.0.0 Release](https://github.com/liaiden2020/llama-cpp-client/releases/tag/v4.0.0)（本地 `launcher/dist/LlamaLauncher-Setup-4.8.0.exe` 校验见下）。
 2. 双击安装。NSIS 一键安装，默认装到当前用户目录 `%LOCALAPPDATA%\Programs\llama-launcher`，自动创建桌面快捷方式「Llama 启动台」。如本机安全软件弹出拦截确认，请选择「允许本次操作」，否则主程序可能被拦截删除。
 3. 启动后在「**设置 → 服务与目录 → 模型目录**」选择存放 `.gguf` 的文件夹；没有模型可去「**模型 → 在线寻模 · Hugging Face**」搜索并下载（也可用 Hugging Face 镜像 / 代理）。
 4. 可选：在「**模型**」页点「加载」预热（不点也行，首次对话会自动加载）。
 5. 回到「**对话**」，在底栏「模型与思考强度」入口选择模型与档位，在「底部智能体入口」选择智能体，发送消息即可；选择多模态模型并配对 `mmproj` 后可直接上传图片。
+
+**v4.8.0 已发布安装包校验（2026-12-31，随 GitHub Release 附件发布）**
+
+- 文件：`launcher/dist/LlamaLauncher-Setup-4.8.0.exe`（随 GitHub Release v4.8.0 附件发布，亦在本地 `launcher/dist/`）
+- 大小：141.5 MB（`148,420,161` 字节）
+- SHA256：`6694EAFF911E7D72FD909B04674B177604CEA8C9757C1BFBF1F7A787378B1B9A`（与 `launcher/dist/SHA256SUMS.txt` 一致）
+- 范围：深浅色双主题正式接入（浅色 / 深色 / 跟随系统，`tokens.css` 深色 47 枚 `--pd-*` token、`theme-boot.js` 首帧防闪烁、`nativeTheme` 同步窗口底色）、真实会话气泡双主题实测修复（深色用户气泡、浅色代码块、深色技能卡徽标）、交互状态层与键盘可达性（hover / active / disabled、`focus-visible` 焦点环、弹窗与菜单焦点陷阱、`#agentFilter` 修复）；版本号 4.8.0；累积包含 v4.0.0–v4.7.0 全部内容。
+- 验证：`theme-contrast` 浅 / 深各 40/40；`audit-ui-states` 浅 / 深各 11 视图 358 实例对比度不达标 0；`audit-theme-overlays` 深 / 浅各 11 浮层 439 节点 0 不达标；`test-e2e-ui-theme-chat` 开发版 7/7、打包版 7/7；`test-e2e-ui-theme` 9/9、`ui-states` 8/8、`ui-settings-kbd` 11/11、`ui-overlay-trap` 6/6、`v42-fullflow` 24/24、`v43-features` 17/17、`v41-input` 12/12、`v362-chat-image-boundary` 6/6；打包版冒烟 PASS（4.8.0 / `isPackaged=true` / app.asar 加载）。详见 [v4.8.0 验收记录](launcher/docs/v4.8.0-验收记录.md) 与 [Release 正文](launcher/docs/v4.8.0-Release正文.md)。
 
 **v4.7.0 已发布安装包校验（2026-12-30 第二轮真实可用性审计后同版本重打包，随 GitHub Release 附件发布）**
 
@@ -216,7 +224,7 @@
 | 内存 | 建议物理内存 ≥ 模型文件体积 + 2–4GB；超大模型超出内存时可用但会触发硬盘换页，速度明显下降 |
 | 模型 | 自备 GGUF 模型，或在客户端「模型 → 在线寻模」下载（模型权重不随仓库分发） |
 
-> 安装包已内置 `llama.cpp b13605` Vulkan x64 全部二进制（安装目录 `resources/llama/`），无需另装 llama.cpp。
+> 安装包已内置 `llama.cpp b13800` Vulkan x64 全部二进制（安装目录 `resources/llama/`），无需另装 llama.cpp。
 
 ---
 
@@ -285,7 +293,7 @@
 - **中文输入法保护**：Windows 不同输入法在组合态下的按键事件可能有细微差异；如遇到回车误发送请反馈。
 - **输入与技能边界（v4.1.0）**：拖拽与图片粘贴沿用图片附件上限（单图 ≤10MB、最多 6 个附件）与魔数校验；导入的 `image-prompt` / `seedance-prompt-zh` 只注入聊天提示词，不会直接生成图片/视频或调用外部 API，视频技能只针对 Seedance 2.0，不含 Kling / MiniMax H3 专属规则。
 - **Agent 编排与浏览器边界（v4.7.0）**：账本 `userData/orchestrator-ledger.json` 中写工具参数与浏览器可见快照文本为本地明文（不保存网页正文；5 个浏览器只读工具完整结果仅进程内临时保存，账本只存计数/标题/字符数摘要），无上传与遥测；写工具目前为模型下载（`hf-download`）与网页表单提交（`browser-submit`），均须逐次审批且只执行一次，结果未知转待核对、只读对账、绝不自动重试；浏览器自动化需本机已装 Chrome/Edge，仅支持 `http/https`（含本机地址）与无认证 HTTP/HTTPS 代理；网页助手支持自然语言搜索、打开/总结网址、总结当前页、页内检索与追问（确定性工作流 + 单次本机模型总结，不做通用多步 Agent 循环），页面正文不读取密码框/隐藏域/预填值/Cookie，不上传云端；表单提交仅支持单页单次填写与提交，不支持任意点击/登录/验证码/文件上传下载/iframe。
-- **界面主题**：v4.0.0 起仅提供「白瓷书桌」浅色主题，不含暗色模式；界面不提供生图、剧本、分镜、提示词工坊等创作向入口（生图/生视频能力通过技能库中的提示词技能在对话中完成）。
+- **界面主题**：提供「白瓷书桌」浅色与「石墨夜读」深色两套主题（v4.8.0 起），设置 → 通用 → 外观支持浅色 / 深色 / 跟随系统（默认浅色，切主题不重启服务）；界面不提供生图、剧本、分镜、提示词工坊等创作向入口（生图/生视频能力通过技能库中的提示词技能在对话中完成）。
 
 ---
 
@@ -351,7 +359,7 @@
 - Windows 10 / 11 x64
 - Node.js ≥ 20（本项目在 Node 22 下开发与打包）
 - npm（安装 Electron 45.6.1 与 electron-builder 26.18.0，作为 devDependencies）
-- 上游 llama.cpp 二进制：`llama.cpp` release **b13605** 的 `llama-b13605-bin-win-vulkan-x64.zip`
+- 上游 llama.cpp 二进制：`llama.cpp` release **b13800** 的 `llama-b13800-bin-win-vulkan-x64.zip`
 
 ### 目录结构
 
@@ -368,14 +376,14 @@ llama-cpp-client/
 │  ├─ scripts/               打包、基准与自动化测试脚本
 │  ├─ build/                 图标资源（icon.ico / icon-source.png）
 │  └─ docs/                  方案文档、QA 报告与界面截图
-└─ llama.exe / *.dll         上游 llama.cpp b13605 Vulkan 二进制（不入 git）
+└─ llama.exe / *.dll         上游 llama.cpp b13800 Vulkan 二进制（不入 git）
 ```
 
 > 仓库不提交 llama.cpp 二进制（根目录 `*.exe` / `*.dll`、`launcher/vendor/`）、`launcher/node_modules/`、打包产物 `launcher/dist/` 以及本地测试证据 `qa-results/`；`launcher/scripts/build.js` 会在打包前自动把根目录中的 `*.exe` / `*.dll` / `LICENSE-LLVM-OpenMP` 同步到 `launcher/vendor/llama`。
 
 ### 获取 llama.cpp 二进制
 
-从 [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases/tag/b13605) 下载 `llama-b13605-bin-win-vulkan-x64.zip`，解压后把其中的 `llama.exe`、`llama-server.exe`、全部 `*.dll` 与 `LICENSE-LLVM-OpenMP` 放到本仓库根目录（与 `README.md` 同级）。
+从 [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases/tag/b13800) 下载 `llama-b13800-bin-win-vulkan-x64.zip`，解压后把其中的 `llama.exe`、`llama-server.exe`、全部 `*.dll` 与 `LICENSE-LLVM-OpenMP` 放到本仓库根目录（与 `README.md` 同级）。
 
 ### 运行与打包
 

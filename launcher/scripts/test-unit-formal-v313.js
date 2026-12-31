@@ -34,8 +34,10 @@ function extractFn(src, signature) {
 
 function createMainSandbox(overrides = {}) {
   const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  // v4.8.0 架构 P1a：validateSettingsPatch 已搬移到 src/main/settings-store.js（仍测产品真实源码）
+  const settingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'settings-store.js'), 'utf8');
   const code = [
-    extractFn(mainSrc, 'function validateSettingsPatch('),
+    extractFn(settingsSrc, 'function validateSettingsPatch('),
     extractFn(mainSrc, 'function resolveEffectiveCtxSize('),
     extractFn(mainSrc, 'function buildServeArgs(')
   ].join('\n\n') + '\n;({ validateSettingsPatch, resolveEffectiveCtxSize, buildServeArgs });';

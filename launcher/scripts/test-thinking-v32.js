@@ -246,7 +246,8 @@ test('buildThinkingRequest：none 模板任何档位均不发字段并回退 aut
 // 4. main.js 设置默认值 / 校验 / 旧配置迁移
 // ------------------------------------------------------------------
 function extractMainSandbox() {
-  const src = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
+  // v4.8.0 架构 P1a：设置 schema/校验/归一化已从 main.js 搬移到 src/main/settings-store.js（仍测产品真实源码）
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'main', 'settings-store.js'), 'utf8');
   function extractBlock(signature) {
     const start = src.indexOf(signature);
     assert(start >= 0, `找不到 ${signature}`);

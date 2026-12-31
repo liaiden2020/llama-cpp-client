@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.7.0`（**已发布 GitHub Release v4.7.0**；全量回归、真实可用性审计与安装验证完成，本地提交 `8b6c857`，已推送 main / tag v4.7.0 并上传安装包附件）。v4.7.0 落地 Agent 工具编排与浏览器自动化：① P0-① 只读工具（`model-doctor` / `hf-search` / `prompt-studio`）接主进程编排账本，原子落盘、损坏 fail-closed、重启只把在途调用转待核对不重发；② P0-② 写工具审批门禁（`hf-download` 批准后只执行一次，模型猎手下载意图改出审批卡，跨重启可找回）；③ P1-A 账本权威恢复入口（侧栏「待处理操作」三态入口 + 三分区面板：待确认 / 待核对只读对账 / 已转人工只读）；④ P1-B 浏览器自动化与第 13 个内置智能体「网页助手」，**2026-12-30 同版本修订**补完为真实可用的网页助手：自然语言联网搜索（取前 3 条并逐页读正文，单页失败继续）、打开/总结网址、总结当前页、页内检索、基于已读网页追问（模型在线时本机总结附 `[1]` 来源，离线诚实降级为搜索摘要 + 原文摘录），新增只读工具 `web-search` / `browser-read` / `browser-find`，页面正文不落账本（仅进程内临时结果），并修复模型猎手「下载第一个」追问不触发 `hf-download` 审批；**第二轮真实可用性审计**用真实 `hf-mirror.com` + 真实 Electron 应用 + 真实 Chrome + 真实迷你 GGUF 下载复核模型医生/模型猎手/审批恢复链路，审计 E2E 开发版与打包版均 12/12 通过，修复缺失模型顶替/泛问误报 failed/坏文件替代搜索/HF 预检提示并纠偏文案（提示词工坊自 v4.0 起无界面入口，卡片手动下载为用户直连、对话下载走审批）。累积包含 v4.6.1 系统代理自动跟随与引擎 b13800、v4.6.0 视频增强与缓存治理、v4.3.0–v4.0.0 全部改动；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS。
+当前版本：`v4.8.0`（**已发布 GitHub Release v4.8.0**；全量回归、双主题对比度实测与打包验证完成，本地提交 `6dcf379`，已推送 main / tag v4.8.0 并上传安装包附件）。v4.8.0 落地深浅色双主题、真实会话气泡双主题实测修复与交互状态/键盘可达性打磨：① 设置 → 通用 → 外观支持浅色 / 深色 / 跟随系统（`settings.theme` 默认浅色，切主题不重启服务）；`theme-boot.js` 首帧前写入 `data-theme` 防闪烁；主进程 `nativeTheme` 同步窗口底色并监听 `prefers-color-scheme`；`tokens.css` 深色 47 枚 `--pd-*` token（石墨底 `#121516` + 月白反白 CTA + 青瓷点睛）；`porcelain.css` 第 20–24 节收编深色浮层、会话气泡与代码块；② 真实会话气泡双主题实测修深色用户气泡（1.14:1 → ≈13:1）与浅色代码块对比度；③ hover / active / disabled / `focus-visible` 2px 焦点环，弹窗与全局搜索、5 个下拉/菜单浮层统一焦点陷阱，修复 `#agentFilter` 筛选不生效。累积包含 v4.7.0 Agent 工具编排与浏览器自动化（只读工具接主进程编排账本、写工具审批门禁、恢复入口、第 13 个内置智能体「网页助手」）、v4.6.1 系统代理自动跟随与引擎 b13800、v4.6.0 视频增强与缓存治理、v4.3.0–v4.0.0 全部改动；Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS。
 
 ---
 
@@ -15,9 +15,11 @@ launcher/
 ├─ build/                    icon.ico / icon-source.png
 ├─ docs/                     方案文档、QA 测试报告、历史文档与 screenshots/
 ├─ src/
-│  ├─ main.js                主进程：窗口、设置校验与持久化、llama 子进程管理、日志、IPC、冒烟
+│  ├─ main.js                主进程入口：窗口、llama 子进程管理、日志、服务单例、IPC 上下文与注册接线、冒烟（v4.8.0 P1 起设置存储与 IPC 适配层已拆出）
 │  ├─ preload.js             contextBridge 暴露 window.launcher（含 engine 命名空间；无 Node 集成）
 │  ├─ main/
+│  │  ├─ settings-store.js   v4.8.0 P1a 设置 schema / 白名单原子校验 / 读盘容错归一化 / 变更提示 / 读写（纯 Node，可单测）
+│  │  ├─ ipc/                v4.8.0 P1b IPC 适配层（纯搬移）：theme / app / skills / media / llama / settings / hf / orchestrator / engine / window，各导出一个 register(ctx)
 │  │  ├─ engine-updater.js   v3.7–v3.9 引擎更新：版本解析/检查更新/多自定义源（最多 3 个）/测速优选/下载续传/SHA256/暂存解压/备份替换/自动回滚/手动导入/回滚与备份上限
 │  │  ├─ hf-service.js       Hugging Face 搜索 / 镜像 / HTTP 正向代理 / 预检 / 断点续传下载
 │  │  ├─ media-gc.js         v4.4 聊天媒体引用分析与孤儿清理计划
@@ -234,6 +236,10 @@ NSIS 为 `oneClick: true`、`perMachine: false`：双击或 `/S` 默认装到 `%
 
 ## 六、相关文档
 
+- [v4.8.0 系统架构评审与设计](docs/v4.8.0-系统架构评审与设计.md)（现状架构 As-Is / 目标架构 To-Be / 备选对比 / ADR / 迁移路线 P0–P8 / 已确认约束 §9：Windows 优先、无打包器原生 JS、localStorage 不迁、账本 7 天保留、模型能力门控多步循环、一键备份）
+- [v4.8.0 架构基线记录](docs/v4.8.0-架构基线记录.md)（P0：文档漂移修正 + 重构前核心测试基线）
+- [v4.8.0 验收记录](docs/v4.8.0-验收记录.md)（深浅色双主题 + 真实会话气泡实测修复 + 交互状态与键盘打磨；安装包 `LlamaLauncher-Setup-4.8.0.exe` 148,420,161 字节 SHA256 `6694EAFF…78B1B9A`；已推 GitHub 发布 Release v4.8.0）
+- [v4.8.0 Release 正文](docs/v4.8.0-Release正文.md)
 - [v4.7.0 预研 · Agent 工具编排与浏览器自动化设计与发布评审](docs/v4.7.0-Agent工具编排与浏览器自动化-设计与发布评审.md)（参考实现 `src/shared/agent-orchestrator.js`、`src/shared/browser-automation.js`；`agent-orchestrator` 已按 P0-① / P0-② / P1-A 接入只读、写审批与恢复入口，`browser-automation` 已按 P1-B 接入主流程（BrowserService + browser-open/browser-observe/browser-submit + 网页助手）；预研阶段 36 项实跑通过，含发布门禁与风险登记）
 - [v4.7.0 P0-① · 只读工具接账本接线记录](docs/v4.7.0-P0-①-只读工具接账本-接线记录.md)（`model-doctor` / `hf-search` / `prompt-studio` 经主进程编排账本执行；接线单测 32/32、Electron E2E 8/8、回归 36/36 + 19/19；未改版本号、未接写工具审批卡）
 - [v4.7.0 P0-② · 写工具审批门禁任务清单与审批卡交互稿](docs/v4.7.0-P0-②-写工具审批门禁-任务清单与审批卡交互稿.md)（设计稿：试点写工具 `hf-download` 契约、`planWrite / decideApproval / operationState` IPC、审批卡 8 态与视觉规范、意图路由、威胁模型、WBS 与测试矩阵；D1–D4 已确认，已按 W1–W5 实施）
