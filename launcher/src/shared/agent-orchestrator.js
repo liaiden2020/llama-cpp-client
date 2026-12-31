@@ -330,6 +330,29 @@ class Orchestrator {
     throw corrupt(`未知账本版本（schemaVersion=${parsed.schemaVersion === undefined ? '无' : JSON.stringify(parsed.schemaVersion)}, version=${JSON.stringify(parsed.version)}）`);
   }
 
+  /**
+   * v4.8.0 P7：从磁盘重新加载账本（备份恢复后同步内存态，避免旧内存账本覆盖刚恢复的文件）。
+   * 加载失败时恢复原内存态并抛出（调用方按 fail-safe 处理）。
+   */
+  reloadFromDisk() {
+    const prevState = this.state;
+    const prevMigrated = this.migratedFromV1;
+    const prevBackup = this.v1BackupPath;
+    this.state = { schemaVersion: LEDGER_SCHEMA_VERSION, version: LEDGER_DATA_VERSION, operations: {} };
+    this.migratedFromV1 = false;
+    this.v1BackupPath = null;
+    this.ephemeralResults.clear();
+    try {
+      this._load();
+    } catch (err) {
+      this.state = prevState;
+      this.migratedFromV1 = prevMigrated;
+      this.v1BackupPath = prevBackup;
+      throw err;
+    }
+    return { ok: true, operations: Object.keys(this.state.operations).length };
+  }
+
   _backupLegacyV1(raw) {
     const base = /\.json$/i.test(this.ledgerPath) ? this.ledgerPath.replace(/\.json$/i, '') : this.ledgerPath;
     const backupPath = `${base}.v1.bak`;
@@ -934,5 +957,6 @@ module.exports = {
   APPROVAL_DECISIONS,
   validateSchema,
   stableStringify,
-  digestOf
+  digestOf,
+  describeLedgerShapeError
 };

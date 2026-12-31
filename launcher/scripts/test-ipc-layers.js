@@ -36,7 +36,9 @@ const EXPECTED_CHANNELS = [
   'orchestrator:planWrite', 'orchestrator:decideApproval', 'orchestrator:operationState', 'orchestrator:recoveryList',
   'orchestrator:reconcileOperation', 'orchestrator:handoffOperation', 'win:minimize', 'win:maximize', 'engine:status',
   'engine:proxyInfo', 'engine:testSources', 'engine:check', 'engine:upgrade', 'engine:cancel', 'engine:pickZip',
-  'engine:importZip', 'engine:rollback', 'engine:checkAppUpdate', 'engine:openDir', 'engine:openBackupsDir', 'win:close'
+  'engine:importZip', 'engine:rollback', 'engine:checkAppUpdate', 'engine:openDir', 'engine:openBackupsDir', 'win:close',
+  // v4.8.0 P7：一键备份 / 恢复 5 个通道（backup:*，注册于 src/main/ipc/backup.js）
+  'backup:pickExportPath', 'backup:pickImportPath', 'backup:export', 'backup:importPreview', 'backup:import'
 ];
 const EXPECTED_ONLY_ON = ['theme:sync'];
 
@@ -130,10 +132,10 @@ async function main() {
   T.registerIpc();
 
   // ---- 1. 通道清单快照 ----
-  test('注册出的 handle 通道与重构前快照完全一致（80 个），无重复、无新增、无遗漏', () => {
+  test('注册出的 handle 通道与快照一致（85 个 handle + theme:sync，含 P7 backup:*），无重复、无新增、无遗漏', () => {
     const got = Array.from(handleMap.keys()).sort();
     const want = EXPECTED_CHANNELS.filter((c) => !EXPECTED_ONLY_ON.includes(c)).sort();
-    assert.strictEqual(got.length, 80);
+    assert.strictEqual(got.length, 85);
     assert.deepStrictEqual(got, want);
   });
   test('同步通道仅 theme:sync 一个（ipcMain.on），且在 theme.js 注册', () => {

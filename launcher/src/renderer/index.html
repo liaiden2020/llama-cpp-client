@@ -758,6 +758,40 @@
               </div>
               <button class="btn btn-mini" id="btnSidebarCollapse" type="button">收起</button>
             </div>
+            <div class="field" id="backupField">
+              <div class="field-head">
+                <span class="field-label">一键备份与恢复</span>
+                <span class="chip">zip 备份包</span>
+              </div>
+              <div class="field-tip">将设置、技能库、编排账本（含归档）和会话 / 自定义智能体 / 内置智能体调优打包为一个 zip。不含模型文件、聊天媒体、引擎备份、日志与缓存；日常数据位置不变。</div>
+              <div class="field field-inline">
+                <div>
+                  <div class="field-label">同时包含 HF Token 与代理设置</div>
+                  <div class="field-tip">默认不写入（恢复时保留本机当前密钥）；勾选后会以明文保存进备份包，请妥善保管备份文件</div>
+                </div>
+                <label class="switch" title="备份包含 HF Token 与代理设置（明文）">
+                  <input type="checkbox" id="toggleBackupSecrets" />
+                  <span class="switch-track"></span>
+                </label>
+              </div>
+              <div class="field-row net-btn-row">
+                <button class="btn btn-mini is-primary" id="btnBackupExport" type="button">导出备份…</button>
+                <button class="btn btn-mini" id="btnBackupImport" type="button">从备份恢复…</button>
+              </div>
+              <div class="field-tip" id="backupStatus" hidden></div>
+              <div class="field" id="backupPreview" hidden>
+                <div class="field-head">
+                  <span class="field-label" id="backupPreviewTitle">备份预览</span>
+                </div>
+                <div class="field-tip" id="backupPreviewMeta"></div>
+                <div id="backupPreviewList"></div>
+                <div class="field-row net-btn-row">
+                  <button class="btn btn-mini is-primary" id="btnBackupConfirm" type="button">确认恢复</button>
+                  <button class="btn btn-mini" id="btnBackupCancel" type="button">取消</button>
+                </div>
+                <div class="field-tip">确认后将覆盖设置、技能库与账本；会话 / 智能体数据会写回本机 localStorage。未知版本或校验不符的备份包会被整包拒绝，不改任何文件。</div>
+              </div>
+            </div>
           </section>
 
           <section class="set-section" data-set="network" hidden>
@@ -1533,6 +1567,7 @@
     <script src="features/input.js"></script>
     <script src="features/media.js"></script>
     <script src="features/shell.js"></script>
+    <script src="features/backup.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

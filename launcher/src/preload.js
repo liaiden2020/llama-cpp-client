@@ -129,6 +129,13 @@ contextBridge.exposeInMainWorld('launcher', {
       return () => ipcRenderer.removeListener('engine:progress', listener);
     }
   },
+  backup: {
+    pickExportPath: () => ipcRenderer.invoke('backup:pickExportPath'),
+    pickImportPath: () => ipcRenderer.invoke('backup:pickImportPath'),
+    export: (payload) => ipcRenderer.invoke('backup:export', payload || {}),
+    importPreview: (filePath) => ipcRenderer.invoke('backup:importPreview', filePath),
+    import: (filePath, opts) => ipcRenderer.invoke('backup:import', filePath, opts || {})
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

@@ -1310,6 +1310,31 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     return { ...res, changed, approvals };
   }
 
+  /**
+   * v4.8.0 P7：备份恢复后从磁盘重载账本并重新走启动恢复语义（dispatched→ambiguous + 审批 sweep）。
+   * 清理旧内存定时器，避免旧审批定时器引用已恢复掉的记录。
+   */
+  function reloadLedger() {
+    clearAllApprovalTimers();
+    orch.reloadFromDisk();
+    const res = orch.recover();
+    let sweep = { ok: false, actions: [] };
+    try {
+      sweep = sweepApprovals({ atStartup: true });
+    } catch {
+      /* sweep 失败不影响 reload 结果返回 */
+    }
+    const approvals = sweep.actions || [];
+    lastRecover = {
+      at: clock(),
+      changed: !!(res.changed || approvals.some((a) => a.action !== 'await-approval')),
+      actions: res.actions,
+      approvals,
+      retention: res.retention || null
+    };
+    return { ...res, changed: lastRecover.changed, approvals };
+  }
+
   function getStatus() {
     const ops = orch.listOperations();
     const byStatus = {};
@@ -1344,6 +1369,7 @@ function createOrchestratorService({ ledgerPath, deps = {}, now, eventSink = nul
     handoffOperation,
     sweepApprovals,
     recover,
+    reloadLedger,
     applyRetention: (opts) => orch.applyRetention(opts),
     getStatus,
     listWriteTools,

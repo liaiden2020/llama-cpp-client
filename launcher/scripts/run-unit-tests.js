@@ -39,6 +39,8 @@ const SCRIPTS = [
   'test-orchestrator-recovery.js',
   'test-orchestrator-wiring.js',
   'test-orchestrator-ledger.js',
+  // P7 一键备份 / 恢复
+  'test-backup-service.js',
   'test-orchestrator-browser.js',
   // 会话/输入/恢复/技能/主题兼容单测
   'test-chat-core.js',

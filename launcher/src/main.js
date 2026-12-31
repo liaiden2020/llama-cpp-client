@@ -56,13 +56,12 @@ const { registerHfIpc } = require('./main/ipc/hf');
 const { registerOrchestratorIpc } = require('./main/ipc/orchestrator');
 const { registerEngineIpc } = require('./main/ipc/engine');
 const { registerWindowIpc } = require('./main/ipc/window');
-
+const { registerBackupIpc } = require('./main/ipc/backup');
 const APP_NAME = 'Llama 启动台';
 const HOST = '127.0.0.1';
 const DEFAULT_PORT = 9931;
 const MAX_LOG_LINES = 1500;
 const IS_SMOKE = process.argv.includes('--smoke-test');
-
 let win = null;
 let logBuffer = [];
 let logFile = '';
@@ -1413,6 +1412,7 @@ function registerIpc() {
   registerOrchestratorIpc(ctx);
   registerEngineIpc(ctx);
   registerWindowIpc(ctx);
+  registerBackupIpc(ctx);
 }
 
 // ---------------------------------------------------------------------------
