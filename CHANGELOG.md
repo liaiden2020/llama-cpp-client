@@ -3,6 +3,43 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
+## [v4.8.0] — 2026-12-31（已发布 GitHub：Release v4.8.0）
+
+**界面大版本：白瓷书桌「深浅色双主题」正式接入（浅色 / 深色 / 跟随系统）+ 真实会话气泡双主题实测修复 + 配色可读性 / 交互状态层 / 键盘可达性系统性打磨**
+
+**版本**：`package.json`、`index.html` 关于面板两处、`scripts/smoke-v46-packaged.js`、`scripts/test-e2e-v42-fullflow.js` 版本断言均升至 **4.8.0**；安装包 `LlamaLauncher-Setup-4.8.0.exe`（148,420,161 字节 / 141.5 MB，SHA256 `6694EAFF911E7D72FD909B04674B177604CEA8C9757C1BFBF1F7A787378B1B9A`）已发布 Release v4.8.0（附件 + `SHA256SUMS.txt`）。QA 归档 `qa-results/v4.8.0/`（不入库）。
+
+### 主题与配色（第三轮 B 落地，L1–L6）
+
+- **外观三态**：设置 → 通用「外观」`#themeSeg`（浅色 / 深色 / 跟随系统），`settings.theme` 默认 `light`（旧配置零变化），切主题不重启 llama 服务；`app.js` `applyTheme()` 写 `data-theme` 并同步 `.is-on` / `aria-pressed`，`bindThemeWatcher()` 监听 `prefers-color-scheme`。
+- **token 回写**：`tokens.css` 亮色补 `color-scheme: light` 与 4 枚 `--pd-cta-*`；文件末尾新增 `html[data-theme="dark"]` 块（47 枚 `--pd-*`：bg `#121516` / surface `#1a1f20` / surface-2 `#202627` / jade `#74b8a8` / 月白 CTA `#e4ebe8,#d3ddd9,#c1cdc8` + 字 `#10161a` / focus-ring `#7fcbb9`）。`porcelain.css` 新增第 20 节（20.0 旧别名翻转 + 20.1–20.10 字面量收编）、第 21 节（外观分段控件状态）、第 22 节（深色浮层修复：`--ink-2` 旧别名、`.am-group-count`、搜索选中行、`.qg-role-tag`、`.rp-unit`、`.skill-group-count`）、第 23 节（浅色旧弹窗/轻提示收编：`--v312-*` 映射、技能库、智能体弹窗、toast）。修复 `.b-seg button` 未设 `background/border` 的 UA 灰底。
+- **跟随系统 + 首屏防闪烁**：`main.js` 接入 `nativeTheme`（`themeSource`、窗口底色 `#eef2f0 / #121516`、`theme:sync` IPC）；`preload.js` 暴露同步 `themeBoot`；新增 `src/renderer/theme-boot.js`（同步 IIFE，样式表前写 `data-theme`），`index.html` head 引入。
+
+### 真实会话气泡 · 双主题实测与修复（v4.8.0 新增）
+
+- 新增 `launcher/scripts/test-e2e-ui-theme-chat.js`：隔离 Electron + 自带富 Markdown Mock llama（SSE 流式），真实拖入 PNG 附件 + 文本提问 → 发送 → 返回标题/加粗/行内代码/列表/引用/链接/fenced js 代码块 → 深色 ↔ 浅色真实点击切换 → 截图 + `#msgStream` 全文对比度扫描（7 项检查，支持 `LLAMA_E2E_EXE` 打包版复跑）。**修前 4/7（3 项失败）→ 修后开发版 7/7、打包版 7/7。**
+- **修复 1 · 深色用户气泡白底白字**：Adapt-10 的 `!important` 墨底浅字压过 20.2 反转，背景又取 `var(--ink)`（深色别名翻转 = `#e6ecea`），实测 `#f7faf8 on #e6ecea = 1.14:1`。`porcelain.css` 第 24.1 节深色改为月白 CTA 底 `--pd-cta-bg #e4ebe8` + 石墨字 `--pd-cta-ink #10161a`（≈13:1）。
+- **修复 2 · 代码块双层框 / 浅色灰字不可读**：`style.css` 遗留深色卡（`rgba(6,8,10,.72)` 底 + `--mist-500`）只在 `pre` 铺了浅底，浅色下 `.code-lang` 1.59:1、`.code-copy` 1.3:1。第 24.2 节统一为白瓷单卡：卡底 `--surface2`、头脚同底、`--line` 分隔线、`--dim` 语言标签、`--ink2` 复制按钮（hover/active 走 token）、`pre` 去边框/圆角/底/阴影、代码字 `--ink2` 12.5px/1.72；亮/暗由 token 自动切换。
+- **修复 3 · 深色技能卡分类徽标**：`.skill-card-cat` 在 hover 卡片底 `#2d3233` 上 4.48:1 → 第 24.3 节深色改 `--pd-ink-2`。
+- **实测结果**：深/浅 `#msgStream` 各 23 个文本节点 **不达标 0、近阈值 0**；图片附件解码 `320×200`、请求含 `image_url`；console error / 页面异常 0。样张 `qa-results/v4.8.0/ui-polish/bubbles/shots/`（`chat-dark-user.png`、`chat-dark-bubbles.png`、`chat-light-user.png`、`chat-light-bubbles.png`）。
+
+### 交互状态层与键盘可达性（第三轮第一 / 二轮 / A，并入本版本）
+
+- **色板唯一来源**：`index.html` 接入 `tokens.css`，`.shell-b` 变量全部改为 `var(--pd-*)` 别名；修复 `#agentFilter` 三按钮缺 `filter-chip` 类导致点击不筛选。
+- **交互状态层**：主/次按钮、表格操作、图标/幽灵/链接按钮、顶部与设置导航、标签页与筛选芯片、窗口按钮、会话列表与菜单项、卡片/磁贴/建议卡统一 hover → `--hover-bg`、active → `--press-bg`、disabled 降级；`:focus-visible` 统一 2px `--focus-ring` + 2px 偏移。
+- **设置页与日志**：字段行弹性与数值框定宽、引擎卡、开关四态与焦点环、日志六级别配色（info 8.50 / ok 8.19 / warn 6.43 / error 6.18 / sys 6.24 等）。
+- **键盘焦点管理**：模态弹窗 + 全局搜索焦点陷阱；第三轮 A 将 `#thinkingMenu / #modelMenu / #agentMenu / #inputCtxMenu / #draftOptPopover` 5 个下拉/菜单浮层纳入 Tab 循环、Esc 逐层退出并归还焦点、重绘保焦。
+- **测试设施**：`audit-ui-states.js`（11 视图）、`test-e2e-ui-states.js`（8/8）、`test-e2e-ui-settings-kbd.js`（11/11）、`test-e2e-ui-overlay-trap.js`（6/6）、`audit-theme-overlays.js`（深/浅浮层）、`theme-contrast.js`（40/40 × 2）、`shoot-theme-preview.js`、`test-e2e-ui-theme.js`（9/9）。
+
+### 验证摘要（2026-12-31）
+
+- **主题 / 配色**：`theme-contrast` 浅 40/40（minText 5.02 / minUi 3.15）、深 40/40（5.26 / 3.35）；`test-e2e-ui-theme` 9/9；`audit-theme-overlays` 深/浅各 11 浮层 439 节点 **0 不达标**；`audit-ui-states` 亮/暗各 11 视图 358 实例、**对比度不达标 0**（观察名单 2 / 11 条均 `pass:true`）、焦点环偏暗 0、consoleErrors 0、exceptions 0。
+- **E2E 回归**：`ui-states` 8/8、`ui-settings-kbd` 11/11、`ui-overlay-trap` 6/6、`v42-fullflow` **24/24**（4.8.0 断言）、`v43-features` 17/17、`v41-input` 12/12、`v362-chat-image-boundary` 6/6、气泡主题 E2E 7/7（开发版 + 打包版）。
+- **单测**：`test-agent-core` 19 passed、`test-chat-core` 33、`test-chat-core-v33` 7、`test-unit-formal-v313` 7/7。
+- **打包版**：`smoke-v46-packaged.js` PASS（`appVersion=4.8.0`、关于两处 `v4.8.0`、`isPackaged=true`、从 `app.asar` 加载、whisper / ffmpeg 探测正常）；打包版气泡 E2E 7/7。
+- **未覆盖并披露**：视频附件消息、`reasoning` 展开态、超长会话中途滚动位未做真实消息实测；NSIS 静默安装 / 安装版冒烟 / 卸载未重跑（安装器自 v4.7.0 未改）。
+- **文档**：新增 `launcher/docs/v4.8.0-Release正文.md`、`launcher/docs/v4.8.0-验收记录.md`；`README.md` 版本徽章、最新发布摘要与更新记录链接同步 4.8.0。
+
 ## [v4.7.0] — 2026-12-30（已发布 GitHub：Release v4.7.0）
 
 **Agent 工具编排与浏览器自动化：只读工具接账本（P0-①）、写工具审批门禁（P0-②）、账本权威恢复入口与 UI（P1-A）、浏览器自动化接入（P1-B：读 2 写 1 工具 + 内置网页助手）**

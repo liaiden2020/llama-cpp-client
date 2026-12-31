@@ -3372,3 +3372,83 @@ html:not([data-theme="dark"]) .shell-b .field-side-btns .link-btn.opt-link-btn:h
    （墨字压深底 1.2:1）→ 浅色改墨黑底 + 月白字（与浅色反白 CTA 同一套语义） */
 html:not([data-theme="dark"]) .shell-b .toast { background: var(--pd-ink); color: var(--pd-cta-ink); border-color: var(--pd-ink); }
 html:not([data-theme="dark"]) .shell-b .toast.is-error { background: var(--pd-bad); border-color: var(--pd-bad); color: #fff6f4; }
+
+/* ==========================================================================
+   24. 真实会话消息气泡 · 双主题实测修正（v4.8.0，scripts/test-e2e-ui-theme-chat.js）
+   背景：第三轮 B 只审计了设置页/浮层/空态，没有真正发消息。v4.8.0 在隔离 Electron +
+   Mock llama 下跑完整会话（PNG 附件消息 + 富 Markdown 流式回复），揪出两处：
+   24.1 深色用户气泡：Adapt-10（L2565）用 !important 写死墨底 #17201e + 月白字，
+        压过 20.2 的 color 反转，且背景仍走 var(--ink)（深色下别名翻转 = #e6ecea），
+        实测 #f7faf8 on #e6ecea = 1.14:1（白底白字）。此处同用 !important 覆盖为
+        月白 CTA 底 #e4ebe8 + 石墨字 #10161a（≈13:1），与发送按钮同一套反白语义。
+   24.2 代码块：style.css 遗留深色卡（rgba(6,8,10,.72) 底 + --mist-500 灰字）而此前只给
+        .msg-content pre 铺了浅底，导致浅色下「深灰头 + 白色内框 + 灰字」的双层框
+        （.code-lang 1.59:1、.code-copy 1.3:1），深色下 .code-head 仍是近黑旧底。
+        统一收编成白瓷单卡：卡底 --surface2、头脚同底、细分隔线 --line、语言标签 --dim、
+        复制按钮 --ink2（hover --hover-bg/--ink），pre 去掉边框/圆角/底（不再嵌套双框），
+        代码字 --ink2；亮/暗由 token 自动切换。
+   ========================================================================== */
+
+/* 24.1 深色用户气泡（压过 Adapt-10 的 !important） */
+html[data-theme="dark"] .shell-b .b-reader .msg-user .msg-bubble {
+  background: var(--pd-cta-bg) !important;
+  color: var(--pd-cta-ink) !important;
+}
+html[data-theme="dark"] .shell-b .b-reader .msg-user .msg-bubble * { color: inherit !important; }
+
+/* 24.2 代码块单卡化（亮/暗共用 token） */
+.shell-b .msg-content .code-block {
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface2);
+  overflow: hidden;
+  box-shadow: none;
+}
+.shell-b .msg-content .code-block .code-head {
+  padding: 7px 8px 7px 13px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  line-height: 1.5;
+}
+.shell-b .msg-content .code-block .code-lang { color: inherit; font-family: var(--mono); }
+.shell-b .msg-content .code-block .code-copy {
+  padding: 3px 9px;
+  border-radius: 7px;
+  color: var(--ink2);
+  font-size: 11.5px;
+  line-height: 1.5;
+  transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease);
+}
+.shell-b .msg-content .code-block .code-copy:hover { background: var(--hover-bg); color: var(--ink); }
+.shell-b .msg-content .code-block .code-copy:active { background: var(--press-bg); color: var(--ink); }
+/* pre 在代码块里只负责滚动区：去掉 .msg-content pre 的底/边框/圆角/阴影，避免双层框 */
+.shell-b .msg-content .code-block pre {
+  margin: 0;
+  padding: 11px 13px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.shell-b .msg-content .code-block pre code {
+  display: block;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--ink2);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.72;
+  white-space: pre;
+}
+html[data-theme="dark"] .shell-b .msg-content .code-block pre { background: transparent !important; }
+
+/* 24.3 技能库卡片分类徽标（深色）：style.css .skill-card-cat 取旧别名 --mist-500（#8d9a96），
+   卡片 hover 时叠在 rgba(232,235,238,.045)+徽标底 .05 ≈ #2d3233 上实测 4.48:1（差 0.02）。
+   2026-12-31 v4.8.0 回归 audit-theme-overlays --theme=dark 在鼠标悬停卡片时揪出 → 深色改 --pd-ink-2。 */
+html[data-theme="dark"] .shell-b #skillModal .skill-card-cat { color: var(--pd-ink-2); }
