@@ -145,8 +145,21 @@
   const registry = new Map(); // name -> { initFn, api, initialized }
   const apis = new Map();
   const commands = new Map();
+  const runtimes = new Map(); // 非特性共享运行时（如 app 共享上下文），LT.start 前即可注册
   const errors = [];
   let started = false;
+
+  function registerRuntime(name, value) {
+    if (!name) throw new Error('LT.registerRuntime(name, value) 参数无效');
+    if (!value || typeof value !== 'object') throw new Error('LT.registerRuntime 需要对象：' + name);
+    runtimes.set(name, value);
+    return value;
+  }
+
+  function runtime(name) {
+    if (!runtimes.has(name)) throw new Error('未注册的运行时：' + name);
+    return runtimes.get(name);
+  }
 
   function registerFeature(name, initFn) {
     if (!name || typeof initFn !== 'function') throw new Error('LT.registerFeature(name, initFn) 参数无效');
@@ -206,6 +219,8 @@
     registerFeature,
     start,
     feature,
+    registerRuntime,
+    runtime,
     command,
     call,
     hasCommand,
