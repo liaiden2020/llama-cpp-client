@@ -1039,8 +1039,8 @@ body[data-sidebar="collapsed"] .b-library { width: 0; padding-left: 0; padding-r
 .shell-b .msg-content th { background: var(--surface2); color: var(--ink); font-weight: 650; }
 .shell-b .msg-content ul, .shell-b .msg-content ol { margin: 6px 0 8px; padding-left: 20px; }
 .shell-b .msg-content li { margin: 2px 0; }
-.shell-b .msg-assistant .msg-actions { display: flex; gap: 3px; margin-top: 6px; opacity: .7; }
-.shell-b .msg-assistant .msg-actions:hover { opacity: 1; }
+/* 操作按钮保持不透明（覆盖 style.css 遗留的 .62）：--dim 已承担次级层次；半透明会把小字合成对比度压到 3.17/2.45（WCAG AA 4.5 不达标） */
+.shell-b .msg-assistant .msg-actions { display: flex; gap: 3px; margin-top: 6px; opacity: 1; }
 .shell-b .msg-assistant .msg-action { height: 25px; font-size: 11px; padding: 0 7px; border-radius: 7px; color: var(--dim); display: inline-flex; align-items: center; gap: 4px; }
 .shell-b .msg-assistant .msg-action:hover { background: var(--surface2); color: var(--ink); }
 .shell-b .msg-perf { font-family: var(--mono); font-size: 10.5px; color: var(--dim); margin-top: 4px; }
