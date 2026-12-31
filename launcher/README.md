@@ -3,7 +3,7 @@
 项目总览、安装包下载、功能说明与常见问题请见仓库根目录的 [README.md](../README.md)。  
 本文档面向源码开发、打包与测试：说明模块职责、启动参数契约、关键状态字段与本地验证方式。
 
-当前版本：`v4.8.0`（架构评审与重构 P0–P8 已完成，本地已提交、**尚未推送 GitHub**；开发版与打包版验证通过）。v4.8.0 在既有发布能力（深浅色双主题、视频增强与缓存治理、v4.7.0 Agent 工具编排与网页助手等）之上，按《v4.8.0 系统架构评审与设计》完成 P0–P8 分层重构：设置/进程/媒体/网络/渲染切片/编排账本治理/一键备份，以及 P8 模型能力门控多步 Agent 循环与引擎后端描述符预留。P8 要点：① 主进程 `engine-backends.js` 描述符预留（当前 Windows x64 Vulkan，后续再适配其他后端）；② `shared/model-capabilities.js` 静态模板解析 + 最小动态探测，`model-capability-service.js` 提供 `models:capabilities` IPC 与持久化缓存；③ 底栏按当前模型能力门控——`supported` 显示「多步 Agent」开关并可直接执行，`unsupported` 不显示不操作，`unknown` 仅显示「检测 Agent 能力」重新检测；④ 多步循环（最多 8 步 / 12 次工具调用 / 180 秒）复用编排账本与写工具审批卡，支持重复调用熔断、停止任务、切换模型中止。Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS，零运行时依赖。
+当前版本：`v4.8.0`（架构评审与重构 P0–P8 已完成，已更新 GitHub Release v4.8.0；开发版与最终打包版验证通过）。v4.8.0 在既有发布能力（深浅色双主题、视频增强与缓存治理、v4.7.0 Agent 工具编排与网页助手等）之上，按《v4.8.0 系统架构评审与设计》完成 P0–P8 分层重构：设置/进程/媒体/网络/渲染切片/编排账本治理/一键备份，以及 P8 模型能力门控多步 Agent 循环与引擎后端描述符预留。P8 要点：① 主进程 `engine-backends.js` 描述符预留（当前 Windows x64 Vulkan，后续再适配其他后端）；② `shared/model-capabilities.js` 静态模板解析 + 最小动态探测，`model-capability-service.js` 提供 `models:capabilities` IPC 与持久化缓存；③ 底栏按当前模型能力门控——`supported` 显示「多步 Agent」开关并可直接执行，`unsupported` 不显示不操作，`unknown` 仅显示「检测 Agent 能力」重新检测；④ 多步循环（最多 8 步 / 12 次工具调用 / 180 秒）复用编排账本与写工具审批卡，支持重复调用熔断、停止任务、切换模型中止。Electron 45.6.1 + electron-builder 26.18.0，无前端框架，原生 HTML / CSS / JS，零运行时依赖。修订安装包：`dist/LlamaLauncher-Setup-4.8.0.exe`（148,467,306 字节 / 141.6 MB，SHA256 `47B6B5DF2A398B4D31A1429DABAFF1069BC106AEC7F50BFE3BE7E464DA317004`）；详细验收见 `docs/v4.8.0-验收记录.md` 与 `docs/v4.8.0-架构基线记录.md`。
 
 ---
 

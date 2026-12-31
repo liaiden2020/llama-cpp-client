@@ -3,11 +3,28 @@
 本项目遵循小步迭代：补丁版本修复与增强，攒够阶段成果再发大版本。  
 发布日期为本地构建日期；所有版本按时间倒序排列。
 
-## [v4.8.0] — 2026-12-31（已发布 GitHub：Release v4.8.0）
+## [v4.8.0] — 2026-12-31（2027-01-01 架构重构修订，已更新 GitHub：Release v4.8.0）
 
-**界面大版本：白瓷书桌「深浅色双主题」正式接入（浅色 / 深色 / 跟随系统）+ 真实会话气泡双主题实测修复 + 配色可读性 / 交互状态层 / 键盘可达性系统性打磨**
+**界面大版本 + 架构重构修订：白瓷书桌「深浅色双主题」正式接入（浅色 / 深色 / 跟随系统）+ 真实会话气泡双主题实测修复 + 配色可读性 / 交互状态层 / 键盘可达性系统性打磨；2027-01-01 同版本完成 P0–P8 系统架构重构、P7 一键备份 / 恢复、P8 模型能力门控多步 Agent 循环与引擎后端描述符预留，并修复消息操作按钮双主题对比度。**
 
-**版本**：`package.json`、`index.html` 关于面板两处、`scripts/smoke-v46-packaged.js`、`scripts/test-e2e-v42-fullflow.js` 版本断言均升至 **4.8.0**；安装包 `LlamaLauncher-Setup-4.8.0.exe`（148,420,161 字节 / 141.5 MB，SHA256 `6694EAFF911E7D72FD909B04674B177604CEA8C9757C1BFBF1F7A787378B1B9A`）已发布 Release v4.8.0（附件 + `SHA256SUMS.txt`）。QA 归档 `qa-results/v4.8.0/`（不入库）。
+**版本**：`package.json`、`index.html` 关于面板两处、`scripts/smoke-v46-packaged.js`、`scripts/test-e2e-v42-fullflow.js` 版本断言均为 **4.8.0**（本次修订不升版本号）。**2027-01-01 修订安装包**：`LlamaLauncher-Setup-4.8.0.exe`（148,467,306 字节 / 141.6 MB，SHA256 `47B6B5DF2A398B4D31A1429DABAFF1069BC106AEC7F50BFE3BE7E464DA317004`），已替换 GitHub Release v4.8.0 附件与 `SHA256SUMS.txt`；2026-12-31 首版安装包（148,420,161 字节 / SHA256 `6694EAFF911E7D72FD909B04674B177604CEA8C9757C1BFBF1F7A787378B1B9A`）已被替代。QA 归档 `qa-results/v4.8.0/`（不入库）；架构细节与每阶段复测记录见 `launcher/docs/v4.8.0-架构基线记录.md`（§3–§13）。
+
+### 2027-01-01 架构重构修订（P0–P8）
+
+- **P0 评审与基线**：完成《v4.8.0 系统架构评审与设计》，冻结重构前测试基线（27 套纯 Node 单测 + 12 套 Electron E2E），修正文档漂移；路线为模块化单体 + 渲染层特性切片 + 共享 `net/` 层 + 账本治理，不推倒重来、不引入前端框架（ADR-001）。
+- **P1 主进程设置与 IPC 适配层**：设置读写迁入 `main/settings-store.js`，IPC 注册拆为 `main/ipc/*.js`（现 11 个注册文件，均经 `preload.js` 暴露）；`src/main.js` 从 3,535 行收敛至 1,950 行，直接 `ipcMain.handle/on` 注册清零。
+- **P2 进程守护与媒体存储**：新增 `main/llama-supervisor.js`（启动参数拼装、模型加载、health 轮询、停止与升级重启状态机）与 `main/chat-media-store.js`（图片/视频魔数识别、落盘读回、媒体治理），均为可离线单测的纯 Node 模块。
+- **P3 共享网络与下载层**：新增 `main/net/proxy-resolver.js`、`http-client.js`、`downloader.js`、`github-client.js`，统一系统代理/手填代理/隧道/正向代理/超时/响应体上限/断点续传/重试/校验与 GitHub Release 查询；`hf-service.js`、`engine-updater.js` 改走共享层，行为保持等价。
+- **P4 / P5 渲染层切片与防回流**：新增 `renderer/kernel.js`（`window.LT` 特性注册、命令总线、共享上下文），将原 16,323 行 `app.js` 拆为 11 个特性切片（`engine / settings / agents / models / chat / orchestrator / input / media / shell / backup / agent-loop`），`app.js` 收敛为 12 行 bootstrap；新增 `check-ratchet-main.js`、`check-ratchet-renderer.js` 防回流棘轮与 `npm run test:unit` 聚合入口。
+- **P6 编排账本治理**：账本升级 schemaVersion 2（v1 只读兼容、首次写入前自动备份 `.v1.bak`），终态（verified / failed / rejected）保留 7 天后归档至 `ledger-archive/YYYY-MM.jsonl`（只追加、按 UTC 月份分片），非终态（pending / awaiting-approval / planned / dispatched / ambiguous / handoff）永不清理；写入 fail-safe，损坏账本继续 fail-closed；新增单测 19 项。
+- **P7 一键备份 / 恢复**：设置 → 通用新增一键备份与恢复；单个 `.zip` 含 `manifest.json`（schemaVersion / appVersion / createdAt / includeSecrets / 文件 SHA256）+ `settings.json`、`skills.json`、`orchestrator-ledger.json`、`ledger-archive/*.jsonl`，以及渲染层收集的 `conversations.json`、`agents.json`、`agentOverrides.json`；**默认剔除 `hfToken`、`hfProxy`、`netProxy`**，仅显式勾选才明文写入。恢复先只读预览校验 manifest / 白名单 / 路径穿越 / 校验和，再二次确认后重新整包校验并事务式写回（失败回滚不改现有文件），无密钥备份保留本机密钥、无账本备份保留本机账本；恢复后主进程热同步设置/主题/服务/账本，渲染层回写 localStorage 并刷新。新增纯逻辑单测 22 项、Electron E2E 9/9。
+- **P8 模型能力门控多步 Agent 循环 + 后端描述符预留**：
+  - `main/engine-backends.js` 预留 llama.cpp 后端描述符（当前仅 `win-vulkan-x64`，资产命名/必需文件/系统 DLL/内置 exe 候选路径），接入引擎更新器、进程守护与打包脚本，当前行为不变；其他后端后续再适配。
+  - `shared/model-capabilities.js` + `main/model-capability-service.js`：静态解析聊天模板工具语法，再对候选模型做 1 次最小动态探测，结果缓存 `userData/model-capabilities.json`（key 含路径/size/mtime/引擎版本，最多 200 条；服务未运行/超时/网络错误不缓存，`refresh:true` 强制重探）；新增 IPC `models:capabilities` 与 `orchestrator:listToolDefinitions`。
+  - 对话底栏门控入口：模型 `supported` 显示「多步 Agent」开关并可直接运行；`unsupported` 不显示不操作；`unknown` 仅显示「检测 Agent 能力」；关闭开关、模型不支持、内置工具智能体或服务未运行时完全回退原有 `runCompletion` / 工具智能体链路。
+  - 多步循环（`features/agent-loop.js` + `shared/agent-loop-core.js`）：默认预算最多 8 步模型请求 / 12 次工具调用 / 180 秒墙钟；下发编排层 10 个工具 schema（含 `model-doctor / hf-download / browser-submit` 等）；只读工具自动经编排账本执行，写工具仍必须经审批卡批准（拒绝/超时/待核对/转人工按失败回传，不绕过审批）；同工具同规范化参数的重复调用执行前熔断；支持等待审批时停止（审批卡保留、账本仍待审批）与切换模型中止循环并刷新门控；每条助手消息记录 `loopRan / loopTrace / loopReason` 并渲染 `.loop-trace` 轨迹。
+- **对比度修复**：消息操作按钮「复制 / 重新生成」原先被 `porcelain.css` `opacity: .7` 与 `style.css` 遗留 `.62` 叠成半透明，深色 3.17:1 / 浅色 2.45:1 不达 WCAG AA；`porcelain.css` 的 `.shell-b .msg-assistant .msg-actions` 显式 `opacity: 1`，层级由 `--dim` 颜色承担，`test-e2e-ui-theme-chat.js` 7/7（深/浅各扫描 23 节点、0 不达标）。
+- **P0–P8 验证汇总（2027-01-01）**：全量 `npm run test:unit` **39/39 通过**（2 条棘轮 + 37 个纯 Node 单测，约 220s），其中新增 `test-engine-backends` 6/6、`test-model-capabilities` 18/18、`test-agent-loop-core` 12/12、`test-backup-service` 22/22、`test-orchestrator-ledger` 19/19；P8 多步循环 E2E `test-e2e-agent-loop.js` 开发版 **8/8**、最终打包版 **8/8**；P7 备份 E2E 9/9；回归覆盖 orchestrator approval 8/8、readtools 8/8、recovery 6/6、ui-theme 9/9、ui-states 8/8、ui-overlay-trap 6/6、v470 真实可用性审计 12/12、v43 17/17、v42 24/24、backup 9/9；`test-e2e-ui-theme-chat.js` 开发版与最终打包版均 **7/7**；最终安装包 `smoke-v46-packaged.js` PASS（4.8.0 / `isPackaged=true` / app.asar / 关于两处 v4.8.0 / whisper·ffmpeg 探测）。**未验证并披露**：模型能力探测与多步循环尚未在真实 GGUF 模型上实测（当前用支持/不支持/失败三类 Mock 行为验证）；其他 llama.cpp 后端/平台未适配；`test-e2e-v39-real-proxy.js`（需真实代理环境）未跑。
 
 ### 主题与配色（第三轮 B 落地，L1–L6）
 
