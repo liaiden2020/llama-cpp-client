@@ -3049,3 +3049,27 @@ body.shell-b[data-sidebar="collapsed"] .b-sidebar-resizer { display: none; }
 .shell-b .set-engine .eng-inline-actions { gap: 16px; }
 .shell-b .set-engine .eng-inline-actions .link-btn { margin-left: 0; }
 .shell-b .set-engine .eng-inline-actions .link-btn:first-child { margin-left: -6px; }
+
+/* ---------- 19. 思考设置子菜单（第三轮 B 收编旧深色残留）：style.css 里仍是 rgba(16,20,25,.97) 旧深色底，
+   而 --mist-* 文字变量已被白瓷主题翻成浅底深字 → 深底深字不可读。这里按白瓷纸面重设：纸面 + 次级描边 + 弹层投影。 ---------- */
+.shell-b .thinking-menu {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line2);
+  box-shadow: var(--pd-shadow-pop);
+  backdrop-filter: none;
+}
+.shell-b .thinking-menu-title { color: var(--dim); }
+.shell-b .thinking-menu-item {
+  color: var(--ink);
+  border-radius: 8px;
+  transition: background-color var(--state-dur) var(--state-ease), color var(--state-dur) var(--state-ease);
+}
+.shell-b .thinking-menu-item:hover:not(:disabled) { background: var(--hover-bg); color: var(--ink); }
+.shell-b .thinking-menu-item:active:not(:disabled) { background: var(--press-bg); }
+/* 禁用项：白瓷第 4 节口径「弱底 + dim 字」的菜单内变体；style.css 的 --mist-700 在浅底上只有 1.6:1，不可读 */
+.shell-b .thinking-menu-item:disabled { color: var(--dim); background: var(--surface2); }
+.shell-b .thinking-menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.shell-b .thinking-menu-info { border-top: 1px solid var(--line); color: var(--muted); }
+.shell-b .thinking-menu-info.is-dim { border-top: 0; color: var(--dim); }
+.shell-b .thinking-menu-info.thinking-menu-warn { border-top: 0; color: var(--warn); }

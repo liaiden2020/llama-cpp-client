@@ -1,0 +1,272 @@
+/* ============================================================================
+   白瓷书桌 · 深色主题推演稿（Porcelain Desk · Dark proposal）
+   ----------------------------------------------------------------------------
+   · 仅推演稿，未接入产品：默认不加载；<html data-theme="dark"> 时才生效，亮色主题零影响。
+   · 第一部分：tokens.css 的 --pd-* 语义 token 深色映射（中性石墨底 + 冷雾白文字 + 低饱和青瓷点睛 + 月白反白 CTA）。
+   · 第二部分：porcelain.css / style.css 里写死字面量颜色的规则，在深色下必须收编的覆盖清单
+     （每条注释标了它替代的是哪处字面量；正式落地时建议直接回写 porcelain.css 把这些字面量换成 token）。
+   · 验收数据：scripts/theme-contrast.js 的对比度矩阵 + audit-ui-states.js --inject-css 的暗色实测。
+   ============================================================================ */
+
+/* ============================================================================
+   1. 深色 token 映射
+   ============================================================================ */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---------- Surface / Background（中性石墨，由深到浅分层） ---------- */
+  --pd-bg: #121516;
+  --pd-library-bg: #15191a;
+  --pd-surface: #1a1f20;
+  --pd-surface-2: #202627;
+  --pd-topbar-bg: rgba(21, 25, 26, .94);
+  --pd-peek-bg: rgba(18, 21, 22, .55);
+  --pd-avatar-bg: #2a3333;
+  --pd-on-ink: #11171a;                /* 亮色：深色按钮上的文字；深色：月白 CTA 上的文字（反白） */
+  --pd-on-ink-2: #11171a;
+  --pd-scroll-thumb: #3a4645;
+  --pd-white: #ffffff;
+
+  /* ---------- Text（冷雾白，不用纯白 #fff 刺眼） ---------- */
+  --pd-ink: #e6ecea;
+  --pd-ink-2: #c2ccc9;
+  --pd-muted: #9ba8a5;
+  --pd-dim: #8d9a96;
+
+  /* ---------- Line ---------- */
+  --pd-line: #2a3233;                  /* 装饰分隔线 / 卡片边 */
+  --pd-line-2: #3a4645;                /* 次级描边（按钮默认边） */
+  --pd-line-field: #6f8580;            /* 表单与搜索框边界：对纸面 ≥3:1（WCAG 1.4.11） */
+
+  /* ---------- Accent：低饱和青瓷（深底上提亮当文字色/图标色） ---------- */
+  --pd-jade: #74b8a8;
+  --pd-jade-deep: #a6d7c9;
+  --pd-jade-soft: #1e3733;
+  --pd-jade-line: #3b6258;
+  --pd-jade-hover: #8cc9ba;
+  --pd-jade-press: #62a696;
+  --pd-jade-soft-hover: #24423c;
+  --pd-jade-soft-press: #2b4f48;
+
+  /* ---------- Interaction states ---------- */
+  --pd-hover-bg: #232a2b;
+  --pd-press-bg: #2c3536;
+  --pd-switch-off: #5f7470;
+  --pd-switch-off-hover: #718784;
+  --pd-focus-ring: #7fcbb9;
+
+  /* ---------- 主 CTA（月白反白）----------
+     亮色主题主按钮 = 青瓷底 + 反白字；深色主题没有足够浅的“反白字”可配青瓷，反转为
+     月白底 + 石墨字（用户偏好：主按钮/发送按钮用月白反白 CTA）。正式落地时这四枚应进 tokens.css 两套值都定义。 */
+  --pd-cta-bg: #e4ebe8;
+  --pd-cta-bg-hover: #d3ddd9;
+  --pd-cta-bg-press: #c1cdc8;
+  --pd-cta-ink: #10161a;
+
+  /* ---------- Semantic（降饱和、提亮到深底可读；红只留给错误 / 危险） ---------- */
+  --pd-clay: #d79b7e;
+  --pd-warn: #e3b56b;
+  --pd-warn-bg: #352b19;
+  --pd-warn-line: #64502e;
+  --pd-bad: #f09485;
+  --pd-bad-bg: #3a2320;
+  --pd-bad-line: #6b3a33;
+
+  /* ---------- Shadow（去掉带色投影，改用更深的中性黑） ---------- */
+  --pd-shadow-paper: 0 1px 0 rgba(0, 0, 0, .25), 0 10px 30px rgba(0, 0, 0, .35);
+  --pd-shadow-new: 0 8px 20px rgba(0, 0, 0, .45);
+  --pd-shadow-composer: 0 16px 36px rgba(0, 0, 0, .45);
+  --pd-shadow-sheet: -22px 0 60px rgba(0, 0, 0, .5);
+  --pd-shadow-modal: 0 30px 70px rgba(0, 0, 0, .6);
+  --pd-shadow-pop: 0 20px 50px rgba(0, 0, 0, .55);
+  --pd-focus-glow: 0 0 0 3px rgba(127, 203, 185, .2);
+
+  /* ---------- porcelain.css 第 452 行 :root 里的旧变量名（同一套语义的别名，深色下需同步翻转） ---------- */
+  --ink-950: #121516;
+  --ink-900: #15191a;
+  --ink-800: #1a1f20;
+  --ink-700: #222829;
+  --mist-100: #e6ecea;
+  --mist-200: #c2ccc9;
+  --mist-300: #9ba8a5;
+  --mist-500: #8d9a96;
+  --mist-700: #4a5654;
+  --cinnabar: #74b8a8;
+  --cinnabar-hi: #8cc9ba;
+  --bamboo: #74b8a8;
+  --gold: #d8b97e;
+  --danger: #f09485;
+  --danger-soft: rgba(240, 148, 133, .12);
+  --danger-line: rgba(240, 148, 133, .4);
+  --line: #2a3233;
+  --line-strong: #3a4645;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body.shell-b { background: var(--pd-bg); color: var(--pd-ink); }
+/* 旧规则里的 var(--paper, #fbfcfb) / var(--paper, #fff) 一直走 fallback：深色下补一个 --paper 别名即可整体生效 */
+html[data-theme="dark"] .shell-b { --paper: var(--pd-surface); }
+html[data-theme="dark"] .shell-b ::selection { background: rgba(127, 203, 185, .26); }
+html[data-theme="dark"] .shell-b ::-webkit-scrollbar-thumb { background: var(--pd-scroll-thumb); }
+
+/* ============================================================================
+   2. 字面量收编（逐组：原字面量 → 深色 token）
+   ============================================================================ */
+
+/* ---------- 2.1 页面骨架：顶栏 / 资料架 / 页头 / 右栏底色 ---------- */
+html[data-theme="dark"] .shell-b .b-top { background: var(--pd-topbar-bg); }            /* rgba(251,252,251,.94) */
+html[data-theme="dark"] .shell-b .b-library { background: var(--pd-library-bg); }       /* #f6f9f7 */
+html[data-theme="dark"] .shell-b .b-libseg { background: var(--pd-surface-2); }         /* #e8eeeb */
+html[data-theme="dark"] .shell-b .b-libseg button.is-on { box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+html[data-theme="dark"] .shell-b .b-chathead { background: var(--pd-peek-bg); }         /* rgba(238,242,240,.72) */
+html[data-theme="dark"] .shell-b .b-peek { background: var(--pd-peek-bg); }             /* rgba(238,242,240,.52) */
+html[data-theme="dark"] .shell-b .chat-drop-overlay { background: rgba(18, 21, 22, .78); }  /* rgba(238,242,240,.72) */
+html[data-theme="dark"] .shell-b .conv-empty { background: var(--pd-surface); }         /* rgba(251,252,251,.55)：会话空态不再发灰发白 */
+html[data-theme="dark"] .shell-b .b-mstat:not(.hero) { background: var(--pd-surface); }  /* rgba(251,252,251,.68)：模型页三张统计卡 */
+html[data-theme="dark"] .shell-b .b-under .chip { background: var(--pd-surface-2); }    /* rgba(251,252,251,.6x)：输入区底部上下文胶囊 */
+
+/* ---------- 2.1b 引擎更新页：浅青瓷渐变卡（唯一带字面量渐变的卡片底） ---------- */
+html[data-theme="dark"] .shell-b .set-engine .eng-current,
+html[data-theme="dark"] .shell-b .set-engine .eng-update,
+html[data-theme="dark"] .shell-b .b-engcard.jade {
+  background: linear-gradient(160deg, var(--pd-jade-soft), var(--pd-surface) 72%);   /* linear-gradient(160deg,#e4f0ec,#f8fbfa 68%) */
+}
+html[data-theme="dark"] .shell-b .set-engine .eng-progress-track { background: var(--pd-line); }  /* #dde7e3 */
+
+/* ---------- 2.2 反白 CTA：深色下「ink 填充 + 浅字」的控件统一改月白底 + 石墨字 ---------- */
+html[data-theme="dark"] .shell-b .b-logo,
+html[data-theme="dark"] .shell-b .b-bavatar,
+html[data-theme="dark"] .shell-b .b-new,
+html[data-theme="dark"] .shell-b .b-send,
+html[data-theme="dark"] .shell-b .b-crow .send-btn,
+html[data-theme="dark"] .shell-b .style-sw button.is-on,
+html[data-theme="dark"] .shell-b .b-cat.is-on,
+html[data-theme="dark"] .shell-b .b-seg button.is-on,
+html[data-theme="dark"] .shell-b .thinking-opt.is-active,
+html[data-theme="dark"] .shell-b .msg-assistant .msg-avatar,
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active,
+html[data-theme="dark"] .shell-b #runParamsDrawer .rp-ctx-chip.is-active,
+html[data-theme="dark"] .shell-b .rp-ctx-chip.is-active,
+html[data-theme="dark"] .shell-b .b-reader .msg-user .msg-bubble {
+  color: var(--pd-cta-ink);
+}
+html[data-theme="dark"] .shell-b .b-new { box-shadow: var(--pd-shadow-new); }
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active:hover { background: var(--pd-cta-bg-hover); color: var(--pd-cta-ink); }  /* #0d1513 */
+html[data-theme="dark"] .shell-b .b-catlist .agent-list-item.is-active:active { background: var(--pd-cta-bg-press); color: var(--pd-cta-ink); } /* #090f0e */
+
+/* 青瓷填充的主按钮（.primary / .jade）→ 月白 CTA（含 hover / active 三态） */
+html[data-theme="dark"] .shell-b .btn.is-primary,
+html[data-theme="dark"] .shell-b .b-btn.primary,
+html[data-theme="dark"] .shell-b .b-mact.jade,
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary,
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary,
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary {
+  background: var(--pd-cta-bg) !important;
+  border-color: var(--pd-cta-bg) !important;
+  color: var(--pd-cta-ink) !important;
+}
+html[data-theme="dark"] .shell-b .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-btn.primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-mact.jade:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary:hover:not(:disabled) {
+  background: var(--pd-cta-bg-hover) !important;
+  border-color: var(--pd-cta-bg-hover) !important;
+  color: var(--pd-cta-ink) !important;
+}
+html[data-theme="dark"] .shell-b .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-btn.primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-mact.jade:active:not(:disabled),
+html[data-theme="dark"] .shell-b .ac-actions .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .mc-actions .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .rp-foot .btn.is-primary:active:not(:disabled),
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn.is-primary:active:not(:disabled) {
+  background: var(--pd-cta-bg-press) !important;
+  border-color: var(--pd-cta-bg-press) !important;
+  color: var(--pd-cta-ink) !important;
+}
+
+/* ---------- 2.3 次级按钮 / 输入框 / 卡片 hover 的 #fff → 深色悬停底 ---------- */
+html[data-theme="dark"] .shell-b .b-sidebar-expand:hover,
+html[data-theme="dark"] .shell-b .b-conv:hover,                               /* rgba(255,255,255,.7) */
+html[data-theme="dark"] .shell-b .conv-item:hover,                            /* rgba(255,255,255,.72) */
+html[data-theme="dark"] .shell-b .b-btn:hover,
+html[data-theme="dark"] .shell-b .b-starter:hover,
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover,
+html[data-theme="dark"] .shell-b .b-rdock-collapse:hover,
+html[data-theme="dark"] .shell-b .b-crow .dock-pill:hover,
+html[data-theme="dark"] .shell-b .ac-actions .btn:hover,
+html[data-theme="dark"] .shell-b .mc-actions .btn:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .btn:hover:not(:disabled),
+html[data-theme="dark"] .shell-b .hf-results .hf-card:hover,
+html[data-theme="dark"] .shell-b .rv-entry[data-rv-tone="info"]:hover {
+  background: var(--pd-hover-bg);
+}
+html[data-theme="dark"] .shell-b .b-empty .suggest-card:hover:not(:disabled) { background: var(--pd-hover-bg) !important; }
+html[data-theme="dark"] .shell-b .b-input:focus,
+html[data-theme="dark"] .shell-b .hf-rec-input:focus,
+html[data-theme="dark"] .shell-b .hf-search-box:focus-within,
+html[data-theme="dark"] .shell-b .input:focus,
+html[data-theme="dark"] .shell-b .select:focus,
+html[data-theme="dark"] .shell-b .textarea:focus { background: var(--pd-surface); }
+html[data-theme="dark"] .shell-b .conv-rename-input { background: var(--pd-surface-2); }
+
+/* ---------- 2.4 代码块 / 日志 / 输入类面底 ---------- */
+html[data-theme="dark"] .shell-b .msg-content pre { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-setbody #logView,
+html[data-theme="dark"] .shell-b .b-setbody .log-view { background: var(--pd-surface-2); }
+
+/* ---------- 2.5 运行参数抽屉（旧白瓷化 !important 规则里的 #fff / #f2f6f4 / #f5f8f6 / #f7faf8） ---------- */
+html[data-theme="dark"] .shell-b #btnRpClose:hover { background: var(--pd-hover-bg) !important; }
+html[data-theme="dark"] .shell-b .rp-budget-note { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-section { background: var(--pd-surface) !important; }
+html[data-theme="dark"] .shell-b .rp-advanced { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-ctx-chip { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .rp-foot .btn { background: var(--pd-surface-2) !important; }
+
+/* ---------- 2.6 技能菜单搜索框 / 思考「⋯」按钮 ---------- */
+html[data-theme="dark"] .shell-b .agent-menu .am-search-input { background: var(--pd-surface-2); }
+html[data-theme="dark"] .shell-b .thinking-more { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .thinking-more:hover { background: var(--pd-jade-soft) !important; }
+
+/* ---------- 2.7 在线寻模（Hugging Face）区域 ---------- */
+html[data-theme="dark"] .shell-b .b-modelspage .hf-controls { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-search-box,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-rec-input,
+html[data-theme="dark"] .shell-b .b-modelspage #hfSortSelect,
+html[data-theme="dark"] .shell-b .b-modelspage #btnHfRecommend,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-quick-chip,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card,
+html[data-theme="dark"] .shell-b .b-modelspage .hf-card-actions .btn { background: var(--pd-surface) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-arch-chip { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-toppick { background: var(--pd-surface-2) !important; }
+html[data-theme="dark"] .shell-b .b-modelspage .hf-tp-fit.is-offload { background: var(--pd-warn-bg) !important; color: var(--pd-warn) !important; }
+
+/* ---------- 2.8 零散徽标 / 成功标记 ---------- */
+html[data-theme="dark"] .shell-b .set-engine .eng-ok-mark { color: var(--pd-cta-ink); }   /* 青瓷底上改深字 */
+html[data-theme="dark"] .shell-b .b-empty-mark { color: var(--pd-cta-ink); }               /* #f6fbf9 on 青瓷底 2.19 → 7.96 */
+html[data-theme="dark"] .shell-b .rv-entry[data-rv-tone="info"] .rv-entry-count { background: var(--pd-cta-bg); color: var(--pd-cta-ink); } /* var(--ink2)+#f7faf8 */
+
+/* ---------- 2.10 暗色实测审计（audit-ui-states --theme=dark）揪出的 4 处残留 ---------- */
+html[data-theme="dark"] .shell-b .b-mstat.hero small,
+html[data-theme="dark"] .shell-b .b-mstat.hero .v-sep { color: var(--pd-ink-2); }           /* dim on jade-soft 4.36 → ink-2 ≈ 8+ */
+html[data-theme="dark"] .shell-b .chip.is-warn {                                           /* 第 2717 行：color:#8a6418; border rgba(180,130,30,.28); bg rgba(214,168,55,.1) */
+  color: var(--pd-warn);
+  border-color: var(--pd-warn-line);
+  background: var(--pd-warn-bg);
+}
+html[data-theme="dark"] .shell-b .mc-health-btn.is-warn:hover {                            /* #f0dfba / #d8bd86 */
+  background: var(--pd-warn-bg);
+  border-color: var(--pd-warn-line);
+}
+html[data-theme="dark"] .shell-b #logView .log-time { color: var(--pd-muted); }             /* style.css 的 #4b5460 on 日志底 2.0 → muted ≈ 5+ */
+
+/* ---------- 2.9 显存 / 上下文用量条（#e3eae7 浅色轨道在深底会发光成白条） ---------- */
+html[data-theme="dark"] .shell-b .b-vrambar { background: var(--pd-line); }            /* #e3eae7 */
+html[data-theme="dark"] .shell-b .b-vrambar .k { background: #4f8a7c; }               /* #82b4a6 */
+html[data-theme="dark"] .shell-b .b-vrambar .f { background: var(--pd-line-2); }       /* #d9e4e0 */
+html[data-theme="dark"] .shell-b .b-meter { background: var(--pd-line); }              /* #e3eae7 */

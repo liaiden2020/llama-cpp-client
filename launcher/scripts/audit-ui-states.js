@@ -21,6 +21,12 @@ const argOut = process.argv.find((a) => a.startsWith('--out='));
 const argShots = process.argv.find((a) => a.startsWith('--shots='));
 const OUT_FILE = argOut ? path.resolve(argOut.slice('--out='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'audit-before.json');
 const SHOTS = argShots ? path.resolve(argShots.slice('--shots='.length)) : path.resolve(ROOT, '..', 'qa-results', 'v4.7.0', 'ui-polish', 'before');
+// 可选：--inject-css=<同源样式表> 临时注入（深色推演稿实测用）；--theme=dark 给 <html data-theme="dark"> 打标。结束即删除临时样式。
+const argInject = process.argv.find((a) => a.startsWith('--inject-css='));
+const argTheme = process.argv.find((a) => a.startsWith('--theme='));
+const INJECT_CSS = argInject ? path.resolve(argInject.slice('--inject-css='.length)) : '';
+const THEME = argTheme ? argTheme.slice('--theme='.length) : '';
+const INJECT_TMP = INJECT_CSS ? path.join(ROOT, 'src', 'renderer', '__audit-inject.css') : '';
 fs.mkdirSync(SHOTS, { recursive: true });
 fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
 
@@ -263,10 +269,11 @@ async function auditCurrentView(h, name) {
       rec.focusOutlineContrast = oc2 ? contrast(oc2, bk) : null;
     }
     rec.focusBackdrop = fi.backdropHex || null;
-    // hover 背景变化强度：默认背景(合成到白) vs hover 背景
+    // hover 背景变化强度：以该元素所在实际底色（focusInfo.backdrop）为基准，默认背景与 hover 背景各自合成上去再算色距
     if (hov.backgroundColor) {
-      const from = blend(parseRgb(hov.backgroundColor.from), { r: 255, g: 255, b: 255, a: 1 });
-      const to = blend(parseRgb(hov.backgroundColor.to), { r: 255, g: 255, b: 255, a: 1 });
+      const back = parseRgb(fi.backdrop) || { r: 255, g: 255, b: 255, a: 1 };
+      const from = blend(parseRgb(hov.backgroundColor.from), back);
+      const to = blend(parseRgb(hov.backgroundColor.to), back);
       rec.hoverBgDelta = dist(from, to);
     }
     rec.cursor = base[String(i)].cursor;
@@ -294,6 +301,15 @@ async function switchView(h, view) {
   const report = { startedAt: new Date().toISOString(), views: [], contrast: {}, shots: [], consoleErrors: [] };
   try {
     await h.launchSession('ui-audit');
+    report.meta = { injectCss: INJECT_CSS || null, theme: THEME || null };
+    if (INJECT_CSS) {
+      if (!fs.existsSync(INJECT_CSS)) throw new Error('--inject-css 文件不存在: ' + INJECT_CSS);
+      fs.copyFileSync(INJECT_CSS, INJECT_TMP);
+      const injected = await h.cdp.eval(`new Promise((resolve) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '__audit-inject.css'; l.onload = () => resolve('ok'); l.onerror = () => resolve('load-error'); document.head.appendChild(l); setTimeout(() => resolve('timeout'), 8000); })`);
+      if (injected !== 'ok') throw new Error('注入审计样式失败: ' + injected);
+      if (THEME) await h.cdp.eval(`(() => { document.documentElement.dataset.theme = ${JSON.stringify(THEME)}; return true; })()`);
+      await sleep(450);
+    }
     await h.cdp.eval(PAGE_HELPERS.replace('PROPS_PLACEHOLDER', JSON.stringify(SNAP_PROPS)));
     const views = ['chat', 'agents', 'models', 'settings:service', 'settings:inference', 'settings:general', 'settings:network', 'settings:media', 'settings:logs', 'settings:engine', 'settings:about'];
     const shotViews = views.slice();
@@ -322,6 +338,7 @@ async function switchView(h, view) {
     console.error('[audit] error:', e);
   } finally {
     try { await h.cleanup(); } catch (e) { /* ignore */ }
+    if (INJECT_TMP) { try { fs.unlinkSync(INJECT_TMP); } catch (e) { /* ignore */ } }
   }
   report.finishedAt = new Date().toISOString();
   fs.writeFileSync(OUT_FILE, JSON.stringify(report, null, 2), 'utf8');
