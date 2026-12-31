@@ -12,6 +12,7 @@ const vm = require('vm');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+const { createLlamaSupervisor } = require(path.join(ROOT, 'src', 'main', 'llama-supervisor.js'));
 const PROJ = path.resolve(ROOT, '..');
 const QA_DIR = path.join(PROJ, 'qa-results', 'v3.1.3');
 const AGENT = require(path.join(ROOT, 'src', 'renderer', 'agent-core.js'));
@@ -33,44 +34,46 @@ function extractFn(src, signature) {
 }
 
 function createMainSandbox(overrides = {}) {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
-  // v4.8.0 架构 P1a：validateSettingsPatch 已搬移到 src/main/settings-store.js（仍测产品真实源码）
   const settingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'settings-store.js'), 'utf8');
-  const code = [
-    extractFn(settingsSrc, 'function validateSettingsPatch('),
-    extractFn(mainSrc, 'function resolveEffectiveCtxSize('),
-    extractFn(mainSrc, 'function buildServeArgs(')
-  ].join('\n\n') + '\n;({ validateSettingsPatch, resolveEffectiveCtxSize, buildServeArgs });';
-
-  const env = {
-    settings: {
-      modelsDir: 'C:\\mock-models',
-      ctxSize: 16384,
-      parallelSlots: 1,
-      gpuLayers: 'auto',
-      flashAttn: 'on',
-      kvCacheType: 'f16',
-      threads: -1,
-      threadsBatch: 0,
-      batchSize: 2048,
-      ubatchSize: 512,
-      reasoningPreserve: false,
-      temperature: 0.7,
-      topP: 0.95,
-      topK: 20,
-      repeatPenalty: 1.05,
-      maxTokens: 2048,
-      thinkingMode: 'default',
-      reasoningBudget: -1,
-      ...(overrides.settings || {})
-    },
+  // v4.8.0 架构 P2a：resolveEffectiveCtxSize / buildServeArgs 已搬移到 src/main/llama-supervisor.js
+  //   （仍测产品真实源码：用注入的假 fs / scanModels 构造真实 supervisor 实例后调用其方法）
+  const settings = {
+    modelsDir: 'C:\\mock-models',
+    ctxSize: 16384,
+    parallelSlots: 1,
+    gpuLayers: 'auto',
+    flashAttn: 'on',
+    kvCacheType: 'f16',
+    threads: -1,
+    threadsBatch: 0,
+    batchSize: 2048,
+    ubatchSize: 512,
+    reasoningPreserve: false,
+    temperature: 0.7,
+    topP: 0.95,
+    topK: 20,
+    repeatPenalty: 1.05,
+    maxTokens: 2048,
+    thinkingMode: 'default',
+    reasoningBudget: -1,
+    ...(overrides.settings || {})
+  };
+  const api = {
+    validateSettingsPatch: vm.runInNewContext(
+      [extractFn(settingsSrc, 'function validateSettingsPatch('), ';validateSettingsPatch;'].join('\n'),
+      { DEFAULT_PORT: 9931, console }
+    ),
+    resolveEffectiveCtxSize: () => supervisor.resolveEffectiveCtxSize(),
+    buildServeArgs: (port, modelsPresetPath) => supervisor.buildServeArgs(port, modelsPresetPath)
+  };
+  const env = { settings, path, HOST: '127.0.0.1', console };
+  const supervisor = createLlamaSupervisor({
     fs: { existsSync: (p) => (overrides.existingDirs ? overrides.existingDirs.includes(p) : true) },
     path,
     HOST: '127.0.0.1',
-    scanModels: () => ({ groups: overrides.groups || [] }),
-    console
-  };
-  const api = vm.runInNewContext(code, env);
+    getSettings: () => settings,
+    scanModels: () => ({ groups: overrides.groups || [] })
+  });
   return { api, env };
 }
 

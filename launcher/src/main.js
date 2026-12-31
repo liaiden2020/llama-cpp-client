@@ -32,6 +32,7 @@ const {
   describeSettingsChange,
   createSettingsStore
 } = require('./main/settings-store');
+const { createLlamaSupervisor } = require('./main/llama-supervisor');
 // v4.8.0 架构 P1b：IPC 适配层（每命名空间一个 register(ctx)，注册清单见 docs/v4.8.0-系统架构评审与设计.md §3.3）
 const { registerThemeIpc } = require('./main/ipc/theme');
 const { registerAppIpc } = require('./main/ipc/app');
@@ -51,11 +52,6 @@ const MAX_LOG_LINES = 1500;
 const IS_SMOKE = process.argv.includes('--smoke-test');
 
 let win = null;
-let child = null;
-let healthTimer = null;
-let healthFails = 0;
-let startingLock = false;
-let llamaVersion = '';
 let logBuffer = [];
 let logFile = '';
 
@@ -121,50 +117,63 @@ function applyNativeTheme() {
 }
 
 // ---------------------------------------------------------------------------
-// 运行状态
+// 运行状态 + llama 进程监控（v4.8.0 架构 P2a）：状态机 / 启停重启 / health 轮询 / 进程树清理 / 日志行分类
+//   全部搬移到 main/llama-supervisor.js（纯 Node，可注入假子进程 / 假 health 单测）
+//   本文件只持有 supervisor 实例与转发别名，既有调用点（state.xxx / startServer() / currentState() …）保持不变
 // ---------------------------------------------------------------------------
 
-const state = {
-  status: 'stopped', // stopped | starting | running | stopping | error
-  port: DEFAULT_PORT,
-  pid: null,
-  external: false,
-  url: '',
-  message: '',
-  startedAt: 0
-};
+const supervisor = createLlamaSupervisor({
+  fs,
+  path,
+  http,
+  spawn,
+  execFile,
+  execFileSync,
+  HOST,
+  DEFAULT_PORT,
+  baseDir: __dirname,
+  env: process.env,
+  isPackaged: () => app.isPackaged,
+  resourcesPath: () => process.resourcesPath,
+  getSettings: () => settings,
+  scanModels: () => scanModels(),
+  getUserDataDir: () => app.getPath('userData'),
+  pushLog: (line, level) => pushLog(line, level),
+  onStateChange: () => broadcastState(),
+  onLockFallback: (payload) => {
+    if (win && !win.isDestroyed()) win.webContents.send('llama:lock-fallback', payload);
+  }
+});
 
+// state 与 supervisor 内部是同一个对象（原地修改互相可见）；其余为薄转发
+const state = supervisor.state;
+const baseUrl = supervisor.baseUrl;
 function currentState() {
-  return { ...state, canStop: !!child, llamaVersion };
+  return supervisor.currentState();
 }
-
 function broadcastState() {
   if (win && !win.isDestroyed()) win.webContents.send('llama:state', currentState());
 }
-
 function setState(patch) {
-  Object.assign(state, patch);
-  broadcastState();
+  supervisor.setState(patch);
 }
-
-const baseUrl = (port) => `http://${HOST}:${port}`;
+const startServer = () => supervisor.startServer();
+const stopServer = () => supervisor.stopServer();
+const restartServer = () => supervisor.restartServer();
+const waitForStatus = (target, timeoutMs) => supervisor.waitForStatus(target, timeoutMs);
+const killChildSync = () => supervisor.killChildSync();
+const waitForServerHealthy = (timeoutMs) => supervisor.waitForServerHealthy(timeoutMs);
+const checkHealth = (port, timeoutMs) => supervisor.checkHealth(port, timeoutMs);
+const resolveEffectiveCtxSize = () => supervisor.resolveEffectiveCtxSize();
+const prepareModelsPreset = () => supervisor.prepareModelsPreset();
+const buildServeArgs = (port, modelsPresetPath) => supervisor.buildServeArgs(port, modelsPresetPath);
+const resolveLlama = () => supervisor.resolveLlama();
+const probeLlamaVersion = (exe) => supervisor.probeLlamaVersion(exe);
+const buildTag = (versionText) => supervisor.buildTag(versionText);
 
 // ---------------------------------------------------------------------------
 // 日志
 // ---------------------------------------------------------------------------
-
-const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
-const stripAnsi = (s) => String(s).replace(ANSI_RE, '');
-
-// v3.6.3：mmap+mlock 内存不足时 llama.cpp（src/llama-mmap.cpp raw_lock/grow_to）会锁定失败并置 failed_already，自动退回普通 mmap，不中断服务。
-// 真实日志有三种形态：① 第 2 次 VirtualLock 仍失败 →「warning: failed to VirtualLock N-byte buffer …」；
-// ② 首次 VirtualLock 失败后调大工作集也失败 →「warning: SetProcessWorkingSetSize failed: …」（真机复现于内存被占用 16GB 时）；
-// ③「warning: GetProcessWorkingSetSize failed: …」。三者都表示 mlock 未生效，统一识别。
-// 每个服务进程只提示一次：补一条中文警告日志 + 通知渲染层弹一次提示（不打断对话）。
-const LOCK_FALLBACK_RE = /failed to VirtualLock|(?:Get|Set)ProcessWorkingSetSize failed/i;
-const LOCK_FALLBACK_HINT =
-  '⚠ 内存不足：模型未能全部锁定在物理内存（mmap+mlock 已自动回退为普通 mmap，服务不会中断），生成速度可能下降。建议关闭占用内存的大程序后重启服务，或在「运行参数 → 模型载入方式」临时改用「仅内存映射（mmap）」以消除该警告。';
-let lockFallbackNotified = false;
 
 function ensureLogFile() {
   if (logFile) return;
@@ -196,89 +205,6 @@ function pushLog(line, level = 'info') {
       /* 忽略 */
     }
   }
-}
-
-function classifyLlamaLine(line) {
-  if (/\sE\s|\berror\b|\bfailed\b|\bfatal\b|exception/i.test(line)) return 'error';
-  if (/\sW\s|\bwarn(ing)?\b/i.test(line)) return 'warn';
-  return 'info';
-}
-
-/** 把可读流按行切开（兼容 \r\n、\n、\r 进度行） */
-function attachLineReader(stream, onLine) {
-  if (!stream) return;
-  let rest = '';
-  stream.setEncoding('utf8');
-  stream.on('data', (chunk) => {
-    rest += chunk;
-    let m;
-    while ((m = /\r\n|\n|\r/.exec(rest)) !== null) {
-      const line = stripAnsi(rest.slice(0, m.index)).replace(/\s+$/, '');
-      rest = rest.slice(m.index + m[0].length);
-      if (line) onLine(line);
-    }
-    if (rest.length > 16384) {
-      onLine(stripAnsi(rest).slice(0, 2000));
-      rest = '';
-    }
-  });
-  stream.on('end', () => {
-    const tail = stripAnsi(rest).trim();
-    if (tail) onLine(tail);
-    rest = '';
-  });
-}
-
-// ---------------------------------------------------------------------------
-// llama.exe 定位 / 版本
-// ---------------------------------------------------------------------------
-
-function llamaCandidates() {
-  const list = [];
-  if (settings.llamaExe) list.push({ exe: settings.llamaExe, source: 'custom' });
-  // v3.7：可通过环境变量指定内置引擎目录（便携部署 / 自动化测试隔离用），优先于默认内置路径
-  if (process.env.LLAMA_LAUNCHER_ENGINE_DIR) {
-    list.push({ exe: path.join(process.env.LLAMA_LAUNCHER_ENGINE_DIR, 'llama.exe'), source: 'bundled' });
-  }
-  if (app.isPackaged) {
-    list.push({ exe: path.join(process.resourcesPath, 'llama', 'llama.exe'), source: 'bundled' });
-  } else {
-    list.push({ exe: path.join(__dirname, '..', 'vendor', 'llama', 'llama.exe'), source: 'bundled' });
-    list.push({ exe: path.join(__dirname, '..', '..', 'llama.exe'), source: 'bundled' });
-  }
-  return list;
-}
-
-function resolveLlama() {
-  for (const c of llamaCandidates()) {
-    try {
-      if (c.exe && fs.existsSync(c.exe)) return c;
-    } catch {
-      /* 忽略无效路径 */
-    }
-  }
-  return null;
-}
-
-function probeLlamaVersion(exe) {
-  return new Promise((resolve) => {
-    try {
-      execFile(exe, ['--version'], { cwd: path.dirname(exe), windowsHide: true, timeout: 8000 }, (err, stdout, stderr) => {
-        const text = `${stdout || ''}\n${stderr || ''}`;
-        const m = text.match(/version:\s*(.+)/i);
-        // 非零退出视为探测失败，避免异常 exe 仅凭输出一行文字被当正常引擎
-        resolve(m && !err ? m[1].trim() : '');
-      });
-    } catch {
-      resolve('');
-    }
-  });
-}
-
-function buildTag(versionText) {
-  const m = /build\s*(\d+)/i.exec(versionText || '');
-  if (m) return `b${m[1]}`;
-  return versionText ? versionText.split(/\s+/)[0] : '';
 }
 
 // ---------------------------------------------------------------------------
@@ -735,354 +661,6 @@ async function scanAllModelsHealth() {
 }
 
 // ---------------------------------------------------------------------------
-// 健康检查
-// ---------------------------------------------------------------------------
-
-function checkHealth(port, timeoutMs = 1200) {
-  return new Promise((resolve) => {
-    const req = http.get({ host: HOST, port, path: '/health', timeout: timeoutMs }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => {
-        if (body.length < 2048) body += c;
-      });
-      res.on('end', () => {
-        let status = '';
-        try {
-          status = JSON.parse(body).status || '';
-        } catch {
-          /* 非 JSON */
-        }
-        resolve({
-          reachable: true,
-          code: res.statusCode,
-          ok: res.statusCode === 200 && status === 'ok',
-          status
-        });
-      });
-    });
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ reachable: false, code: 0, ok: false, status: 'timeout' });
-    });
-    req.on('error', () => resolve({ reachable: false, code: 0, ok: false, status: 'down' }));
-  });
-}
-
-function stopHealthLoop() {
-  if (healthTimer) {
-    clearInterval(healthTimer);
-    healthTimer = null;
-  }
-  healthFails = 0;
-}
-
-function startHealthLoop() {
-  stopHealthLoop();
-  healthTimer = setInterval(async () => {
-    if (state.status !== 'starting' && state.status !== 'running') {
-      stopHealthLoop();
-      return;
-    }
-    const port = state.port || DEFAULT_PORT;
-    const h = await checkHealth(port, 1200);
-    if (state.status === 'starting' && h.ok) {
-      setState({
-        status: 'running',
-        startedAt: Date.now(),
-        message: state.external ? state.message : '服务已就绪',
-        url: baseUrl(port)
-      });
-      pushLog(`服务已就绪 · ${baseUrl(port)}`, 'ok');
-      healthFails = 0;
-    } else if (state.status === 'running') {
-      if (h.ok) {
-        healthFails = 0;
-      } else {
-        healthFails += 1;
-        if (healthFails >= 4 && state.external) {
-          stopHealthLoop();
-          pushLog('外部 llama 服务已失去响应，状态恢复为待机。', 'warn');
-          setState({ status: 'stopped', external: false, url: '', message: '', pid: null, startedAt: 0 });
-        }
-      }
-    }
-  }, 700);
-}
-
-// ---------------------------------------------------------------------------
-// 启动 / 停止 / 重启
-// ---------------------------------------------------------------------------
-
-/** 解析实际传给 -c 的上下文：正整数直接用；0（模型原生）解析为目录内最大模型组的 GGUF nativeCtx，回退 16384 */
-function resolveEffectiveCtxSize() {
-  if (Number.isInteger(settings.ctxSize) && settings.ctxSize > 0) return settings.ctxSize;
-  try {
-    const groups = (scanModels().groups || []).slice().sort((a, b) => (b.size || 0) - (a.size || 0));
-    for (const g of groups) {
-      const nc = Number(g.nativeCtx);
-      if (Number.isInteger(nc) && nc >= 1024) return nc;
-    }
-  } catch {
-    /* 扫描失败时走安全回退 */
-  }
-  return 16384;
-}
-
-/** 生成 router 的 `--models-preset` 文件：只为无歧义的多模态模型绑定 mmproj；无配对时返回 null（不传该参数） */
-function prepareModelsPreset() {
-  const file = path.join(app.getPath('userData'), 'models-preset.ini');
-  try {
-    if (fs.existsSync(file)) fs.unlinkSync(file);
-  } catch {
-    /* 清理旧预设失败不阻塞启动 */
-  }
-  const modelsDir = (settings.modelsDir || '').trim();
-  if (!modelsDir || !fs.existsSync(modelsDir)) return null;
-  try {
-    const scan = scanModels();
-    const projectors = discoverMmprojFiles(modelsDir);
-    const built = buildModelsPresetIni(scan.groups || [], projectors);
-    if (!built.sections.length) {
-      if (built.skipped.length && projectors.length) {
-        pushLog(`发现 ${projectors.length} 个 mmproj，但无法无歧义绑定到主模型（${built.skipped.map((s) => s.id).join('、')}），按纯文本启动。`, 'sys');
-      }
-      return null;
-    }
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, built.ini, 'utf8');
-    fs.renameSync(tmp, file);
-    pushLog(`已生成视觉模型预设：${built.sections.map((s) => `${s.id} ← ${path.basename(s.mmprojPath)}`).join('；')}`, 'sys');
-    if (built.skipped.length) {
-      pushLog(`未绑定 mmproj 的模型：${built.skipped.map((s) => `${s.id}（${s.reason}）`).join('、')}`, 'info');
-    }
-    return file;
-  } catch (err) {
-    pushLog(`生成视觉模型预设失败：${(err && err.message) || err}（继续按纯文本模型启动）`, 'error');
-    return null;
-  }
-}
-
-function buildServeArgs(port, modelsPresetPath = '') {
-  const args = ['serve', '--host', HOST, '--port', String(port)];
-  const modelsDir = (settings.modelsDir || '').trim();
-  if (modelsDir && fs.existsSync(modelsDir)) args.push('--models-dir', modelsDir);
-  if (modelsPresetPath && fs.existsSync(modelsPresetPath)) args.push('--models-preset', modelsPresetPath);
-  // 始终传明确正整数 -c：杜绝不传 -c 时 router 按默认拆成 n_ctx_slot = 4096
-  args.push('-c', String(resolveEffectiveCtxSize()));
-  args.push('-np', String(settings.parallelSlots != null ? settings.parallelSlots : 1));
-  if (settings.gpuLayers && settings.gpuLayers !== 'auto') args.push('-ngl', String(settings.gpuLayers));
-  args.push('-fa', String(settings.flashAttn || 'on'));
-  if (settings.kvCacheType && settings.kvCacheType !== 'f16') {
-    args.push('-ctk', String(settings.kvCacheType), '-ctv', String(settings.kvCacheType));
-  }
-  // 显存装不下的权重默认走 mmap（按需从硬盘读）；none 整块载入内存，避免页缓存被挤出后逐 token 落盘拖慢（MoE 模型尤甚）
-  if (settings.loadMode && settings.loadMode !== 'auto') {
-    args.push('-lm', String(settings.loadMode));
-  }
-  if (settings.threads > 0) args.push('-t', String(settings.threads));
-  if (settings.threadsBatch > 0) args.push('-tb', String(settings.threadsBatch));
-  if (settings.batchSize !== 2048) args.push('-b', String(settings.batchSize));
-  if (settings.ubatchSize !== 512) args.push('-ub', String(settings.ubatchSize));
-  args.push(settings.reasoningPreserve ? '--reasoning-preserve' : '--no-reasoning-preserve');
-  return args;
-}
-
-async function startServer() {
-  if (startingLock) return currentState();
-  if (state.status === 'running' || state.status === 'starting' || state.status === 'stopping') return currentState();
-
-  const resolved = resolveLlama();
-  if (!resolved) {
-    pushLog('未找到 llama.exe：请到「设置」里指定 llama.exe 的位置。', 'error');
-    setState({ status: 'error', message: '未找到 llama.exe，请到设置里指定路径', url: '', pid: null });
-    return currentState();
-  }
-
-  const port = settings.port || DEFAULT_PORT;
-
-  // 端口上是否已经有 llama 服务（上次启动的残留或手动起的）
-  const probe = await checkHealth(port, 700);
-  if (probe.ok || (probe.reachable && /loading/i.test(probe.status || ''))) {
-    setState({
-      status: 'running',
-      external: true,
-      port,
-      pid: null,
-      url: baseUrl(port),
-      startedAt: Date.now(),
-      message: `检测到 ${port} 端口已有 llama 服务，已直接接管`
-    });
-    pushLog(`检测到 ${baseUrl(port)} 已有 llama 服务在运行（非本客户端启动），直接接管。`, 'info');
-    startHealthLoop();
-    return currentState();
-  }
-  if (probe.reachable) {
-    pushLog(`端口 ${port} 已被其他程序占用（HTTP ${probe.code}），请在「设置」里换一个端口。`, 'error');
-    setState({ status: 'error', port, pid: null, url: '', message: `端口 ${port} 被其他程序占用`, startedAt: 0 });
-    return currentState();
-  }
-
-  const presetPath = prepareModelsPreset();
-  const args = buildServeArgs(port, presetPath);
-
-  startingLock = true;
-  setState({
-    status: 'starting',
-    external: false,
-    port,
-    pid: null,
-    url: baseUrl(port),
-    message: '正在拉起 llama 服务…',
-    startedAt: 0
-  });
-  pushLog(`$ "${resolved.exe}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`, 'cmd');
-
-  let proc;
-  try {
-    proc = spawn(resolved.exe, args, {
-      cwd: path.dirname(resolved.exe),
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-  } catch (err) {
-    startingLock = false;
-    pushLog(`启动失败：${err.message}`, 'error');
-    setState({ status: 'error', message: '无法创建 llama 进程', url: '', pid: null });
-    return currentState();
-  }
-
-  lockFallbackNotified = false;
-  child = proc;
-  setState({ pid: proc.pid });
-  pushLog(`已创建进程 PID ${proc.pid}，等待服务就绪…`, 'sys');
-
-  const onLlamaLine = (line) => {
-    if (LOCK_FALLBACK_RE.test(line) && !lockFallbackNotified) {
-      lockFallbackNotified = true;
-      pushLog(LOCK_FALLBACK_HINT, 'warn');
-      if (win && !win.isDestroyed()) win.webContents.send('llama:lock-fallback', { time: Date.now(), text: LOCK_FALLBACK_HINT });
-    }
-    pushLog(line, classifyLlamaLine(line));
-  };
-  attachLineReader(proc.stdout, onLlamaLine);
-  attachLineReader(proc.stderr, onLlamaLine);
-
-  proc.on('error', (err) => {
-    pushLog(`进程错误：${err.message}`, 'error');
-  });
-
-  proc.on('exit', (code, signal) => {
-    startingLock = false;
-    if (child === proc) child = null;
-    stopHealthLoop();
-    if (state.status === 'stopping') {
-      pushLog('服务已停止。', 'sys');
-      setState({ status: 'stopped', pid: null, external: false, url: '', message: '', startedAt: 0 });
-    } else if (state.status === 'starting' || state.status === 'running') {
-      const why = code !== null && code !== undefined ? `退出码 ${code}` : signal ? `信号 ${signal}` : '未知原因';
-      pushLog(`llama 进程意外退出（${why}）。`, 'error');
-      setState({
-        status: 'error',
-        pid: null,
-        url: '',
-        message: `服务意外退出（${why}）`,
-        startedAt: 0
-      });
-    }
-  });
-
-  startHealthLoop();
-  return currentState();
-}
-
-function stopServer() {
-  if (!child) {
-    if (state.external) {
-      pushLog('当前运行的是外部 llama 服务，本客户端不负责停止它。', 'warn');
-    } else if (state.status === 'error' || state.status === 'stopped') {
-      setState({ status: 'stopped', message: '', url: '', pid: null, external: false, startedAt: 0 });
-    }
-    return currentState();
-  }
-  if (state.status === 'stopping') return currentState();
-
-  const pid = child.pid;
-  setState({ status: 'stopping', message: '正在停止服务…' });
-  pushLog(`正在停止服务（PID ${pid}）…`, 'sys');
-
-  try {
-    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
-  } catch {
-    try {
-      child.kill();
-    } catch {
-      /* 忽略 */
-    }
-  }
-
-  // 兜底：万一 exit 事件没有到达
-  setTimeout(() => {
-    if (state.status === 'stopping') {
-      if (child) {
-        try {
-          child.kill();
-        } catch {
-          /* 忽略 */
-        }
-        child = null;
-      }
-      stopHealthLoop();
-      setState({ status: 'stopped', pid: null, external: false, url: '', message: '', startedAt: 0 });
-    }
-  }, 6000);
-
-  return currentState();
-}
-
-function waitForStatus(target, timeoutMs) {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    const timer = setInterval(() => {
-      if (state.status === target || Date.now() - t0 > timeoutMs) {
-        clearInterval(timer);
-        resolve(state.status === target);
-      }
-    }, 120);
-  });
-}
-
-async function restartServer() {
-  if (child) {
-    stopServer();
-    await waitForStatus('stopped', 8000);
-  }
-  return startServer();
-}
-
-function killChildSync() {
-  if (!child) return;
-  try {
-    execFileSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-  } catch {
-    /* 进程可能已退出 */
-  }
-  child = null;
-}
-
-// v3.7 引擎更新后探活：轮询 /health 直到 ok，或服务进入 error 立即失败
-async function waitForServerHealthy(timeoutMs = 30000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
-    if (state.status === 'error') return { ok: false, message: state.message || '服务启动失败' };
-    const h = await checkHealth(settings.port, 1000);
-    if (h.ok) return { ok: true };
-    await new Promise((r) => setTimeout(r, 400));
-  }
-  return { ok: false, message: `服务健康检查超时（${Math.round(timeoutMs / 1000)}s）` };
-}
-
-// ---------------------------------------------------------------------------
 // 汇总信息
 // ---------------------------------------------------------------------------
 
@@ -1098,7 +676,7 @@ function buildInfo() {
     effectiveCtxSize: resolveEffectiveCtxSize(),
     systemMemory: { totalBytes: os.totalmem(), freeBytes: os.freemem() },
     state: currentState(),
-    llama: r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: llamaVersion, tag: buildTag(llamaVersion) } : null,
+    llama: r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: supervisor.llamaVersion, tag: buildTag(supervisor.llamaVersion) } : null,
     models: scanModels(),
     logs: logBuffer
   };
@@ -2010,9 +1588,9 @@ function createIpcContext() {
     set settings(v) { settings = v; },
     get logBuffer() { return logBuffer; },
     set logBuffer(v) { logBuffer = v; },
-    get llamaVersion() { return llamaVersion; },
-    set llamaVersion(v) { llamaVersion = v; },
-    get child() { return child; },
+    get llamaVersion() { return supervisor.llamaVersion; },
+    set llamaVersion(v) { supervisor.llamaVersion = v; },
+    get child() { return supervisor.child; },
     get whisperDownloadJob() { return whisperDownloadJob; },
     // 稳定引用（对象 / 函数声明，不会整体重新赋值）
     state, mediaTools, mediaJobs,
@@ -2155,9 +1733,9 @@ function getEngineUpdater() {
     ghApiBase: process.env.LLAMA_LAUNCHER_GH_API || undefined,
     getEngine: () => {
       const r = resolveLlama();
-      return r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: llamaVersion, tag: buildTag(llamaVersion) } : null;
+      return r ? { exe: r.exe, dir: path.dirname(r.exe), source: r.source, version: supervisor.llamaVersion, tag: buildTag(supervisor.llamaVersion) } : null;
     },
-    getServerState: () => ({ ...state, hasChild: !!child }),
+    getServerState: () => ({ ...state, hasChild: !!supervisor.child }),
     getSettings: () => settings,
     detectSystemProxy: () => detectSystemProxy(),
     getAppVersion: () => app.getVersion(),
@@ -2167,7 +1745,7 @@ function getEngineUpdater() {
     },
     probeVersion: (exe) => probeLlamaVersion(exe),
     stopServerForUpdate: async () => {
-      if (!child && !state.external && (state.status === 'stopped' || state.status === 'error')) return true;
+      if (!supervisor.child && !state.external && (state.status === 'stopped' || state.status === 'error')) return true;
       stopServer();
       return waitForStatus('stopped', 10000);
     },
@@ -2178,7 +1756,7 @@ function getEngineUpdater() {
     },
     waitForHealthy: (timeoutMs) => waitForServerHealthy(timeoutMs || 30000),
     onEngineChanged: (info) => {
-      if (info && typeof info.version === 'string') llamaVersion = info.version;
+      if (info && typeof info.version === 'string') supervisor.llamaVersion = info.version;
       broadcastState();
     },
     log: (msg, level) => pushLog(msg, level || 'sys'),
@@ -2522,7 +2100,7 @@ if (!gotLock) {
     });
     state.port = settings.port;
     const r = resolveLlama();
-    if (r) llamaVersion = await probeLlamaVersion(r.exe);
+    if (r) supervisor.llamaVersion = await probeLlamaVersion(r.exe);
     getHfService();
     // v4.7.0 P0-①：编排账本启动恢复——只把在途 dispatched 操作转 ambiguous 等待对账，绝不自动重发请求
     try {
