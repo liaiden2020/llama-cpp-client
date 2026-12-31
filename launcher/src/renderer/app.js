@@ -505,6 +505,7 @@
   let thinkingMenuLevel = 'auto';
   let thinkingLongPressTimer = 0;
   let suppressThinkingClick = false;
+  let thinkingMenuReturnFocus = null;
 
   // v3.1：布局 / 搜索 / 菜单 / 附件
   let sidebarCollapsed = false;
@@ -1585,6 +1586,7 @@
   }
 
   function renderAgentMenu() {
+    const focusSnap = captureOverlayFocus(els.agentMenu);
     els.agentMenu.textContent = '';
     const current = chatAgent();
     const frag = document.createDocumentFragment();
@@ -1647,6 +1649,10 @@
     manage.textContent = '管理全部智能体（新建 / 编辑 / 删除）…';
     frag.append(manage);
     els.agentMenu.append(frag);
+    // 打开状态下重绘（分组展开/收起、技能列表刷新）后把焦点还到原控件（分组标题 / 搜索框 / 菜单项）
+    if (agentMenuOpen) {
+      restoreOverlayFocus(els.agentMenu, focusSnap, () => els.agentMenu.querySelector('[data-agent-menu-search]'));
+    }
   }
 
   function openAgentMenu() {
@@ -1658,14 +1664,31 @@
     els.btnAgentChip.setAttribute('aria-expanded', 'true');
     renderAgentMenu();
     els.agentMenu.style.left = '';
+    // 键盘可达性：打开即聚焦菜单内搜索框，Tab 只在菜单内循环
+    const search = els.agentMenu.querySelector('[data-agent-menu-search]');
+    if (search) {
+      try {
+        search.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function closeAgentMenu() {
     if (!agentMenuOpen) return;
+    const hadFocus = els.agentMenu.contains(document.activeElement);
     agentMenuOpen = false;
     delete document.body.dataset.agentMenu;
     els.agentMenu.hidden = true;
     els.btnAgentChip.setAttribute('aria-expanded', 'false');
+    if (hadFocus) {
+      try {
+        els.btnAgentChip.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function isToolAgent(agent) {
@@ -2956,6 +2979,7 @@
 
   function renderThinkingMenu() {
     if (!els.thinkingMenu) return;
+    const focusSnap = captureOverlayFocus(els.thinkingMenu);
     const ctx = currentThinkingContext();
     const profile = ctx.profile;
     const globalLv = globalThinkingLevel();
@@ -3008,6 +3032,15 @@
       warnEl.textContent = `提示：${outputLimitWarnText(Number(settingsNow.maxTokens))}`;
       els.thinkingMenu.append(warnEl);
     }
+    // 打开状态下被状态刷新重绘时，把焦点找回原菜单项（或首个可用项 / 容器本身）
+    if (thinkingMenuOpen) {
+      restoreOverlayFocus(els.thinkingMenu, focusSnap, () => {
+        const firstEnabled = Array.from(els.thinkingMenu.querySelectorAll('.thinking-menu-item')).find((b) => !b.disabled);
+        if (firstEnabled) return firstEnabled;
+        els.thinkingMenu.setAttribute('tabindex', '-1');
+        return els.thinkingMenu;
+      });
+    }
   }
 
   /** 清除本会话单独覆盖，重新继承智能体偏好/全局默认 */
@@ -3034,6 +3067,25 @@
     thinkingMenuOpen = true;
     els.thinkingMenu.hidden = false;
     if (els.btnThinkingMore) els.btnThinkingMore.setAttribute('aria-expanded', 'true');
+    // 键盘可达性：打开即把焦点移入子菜单首项，Tab 只在子菜单内循环，关闭时归还触发元素
+    const trigger = document.activeElement;
+    thinkingMenuReturnFocus = trigger && (trigger === els.btnThinkingMore || (els.modelMenu && els.modelMenu.contains(trigger))) ? trigger : null;
+    const first = Array.from(els.thinkingMenu.querySelectorAll('.thinking-menu-item')).find((b) => !b.disabled);
+    if (first) {
+      try {
+        first.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    } else {
+      // 所有菜单项都不可用时（如当前模型没有任何可设为全局默认的档位），焦点落在子菜单容器本身，避免留在背后的面板/页面上
+      try {
+        els.thinkingMenu.setAttribute('tabindex', '-1');
+        els.thinkingMenu.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function closeThinkingMenu() {
@@ -3042,9 +3094,22 @@
       thinkingLongPressTimer = 0;
     }
     if (!thinkingMenuOpen && (!els.thinkingMenu || els.thinkingMenu.hidden)) return;
+    const hadFocus = !!(els.thinkingMenu && els.thinkingMenu.contains(document.activeElement));
     thinkingMenuOpen = false;
     if (els.thinkingMenu) els.thinkingMenu.hidden = true;
     if (els.btnThinkingMore) els.btnThinkingMore.setAttribute('aria-expanded', 'false');
+    const back = thinkingMenuReturnFocus;
+    thinkingMenuReturnFocus = null;
+    if (hadFocus) {
+      const target = back && document.contains(back) && !back.closest('[hidden]') && !back.disabled ? back : els.btnThinkingMore;
+      if (target && !target.disabled && !target.closest('[hidden]')) {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          /* 忽略 */
+        }
+      }
+    }
   }
 
   function setConversationThinking(level, opts = {}) {
@@ -3167,6 +3232,10 @@
   function renderModelMenu() {
     const listEl = els.modelMenuList || els.modelMenu;
     if (!listEl) return;
+    const focusSnap = captureOverlayFocus(els.modelMenu);
+    const refocus = () => {
+      restoreOverlayFocus(els.modelMenu, focusSnap, () => els.modelMenu.querySelector('.m-item.is-selected') || els.modelMenu.querySelector('.m-item') || els.modelMenu.querySelector('.m-manage'));
+    };
     listEl.textContent = '';
     if (!models.length) {
       const item = document.createElement('button');
@@ -3178,6 +3247,7 @@
         switchView('models');
       });
       listEl.append(item);
+      if (modelMenuOpen) refocus();
       return;
     }
     const frag = document.createDocumentFragment();
@@ -3234,6 +3304,7 @@
     });
     frag.append(manage);
     listEl.append(frag);
+    if (modelMenuOpen) refocus();
   }
 
   function updateModelPickerSummary() {
@@ -3256,13 +3327,32 @@
     els.modelMenu.hidden = false;
     els.btnModelPicker.setAttribute('aria-expanded', 'true');
     renderModelMenu();
+    // 键盘可达性：打开即把焦点移入面板（优先当前选中模型），Tab 只在面板内循环
+    const initial = els.modelMenu.querySelector('.m-item.is-selected') || els.modelMenu.querySelector('.m-item') || els.modelMenu.querySelector('.m-manage');
+    if (initial) {
+      try {
+        initial.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   function closeModelMenu() {
+    // 思考设置是模型面板的子菜单：父面板收起时一并关闭，避免留下隐藏的「打开」状态
+    if (els.thinkingMenu && !els.thinkingMenu.hidden) closeThinkingMenu();
     if (!modelMenuOpen) return;
+    const hadFocus = els.modelMenu.contains(document.activeElement);
     modelMenuOpen = false;
     els.modelMenu.hidden = true;
     els.btnModelPicker.setAttribute('aria-expanded', 'false');
+    if (hadFocus && !els.btnModelPicker.disabled) {
+      try {
+        els.btnModelPicker.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
   }
 
   async function fetchModels() {
@@ -4679,13 +4769,83 @@
     '[tabindex]:not([tabindex="-1"])',
   ].join(',');
 
-  /** 当前最上层需要圈定焦点的浮层：先全局搜索面板，再任意可见的 .modal-root 对话框主体 */
+  // 浮层重渲染时保留焦点：状态轮询 / 列表刷新会清空并重建浮层内部节点，
+  // 若焦点正在被重建的节点上，浏览器会把焦点丢回 <body>。重建前记录焦点语义，重建后找回对应节点。
+  function captureOverlayFocus(box) {
+    if (!box || box.hidden) return null;
+    const a = document.activeElement;
+    if (!a || !box.contains(a)) return null;
+    if (a === box) return { self: true };
+    const d = a.dataset || {};
+    return {
+      self: false,
+      sig: {
+        id: a.id || '',
+        agentMenuSearch: !!d.agentMenuSearch,
+        toggleGroup: d.toggleGroup || '',
+        agent: d.agent || '',
+        openSkills: !!d.openSkills,
+        manageAgents: !!d.manageAgents,
+        model: d.model || '',
+        act: d.act || '',
+        manage: !!(a.classList && a.classList.contains('m-manage')),
+      },
+    };
+  }
+
+  function restoreOverlayFocus(box, snap, fallback) {
+    if (!snap || !box || box.hidden) return false;
+    if (snap.self) {
+      if (document.activeElement === box) return true;
+      try {
+        box.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+      return document.activeElement === box;
+    }
+    const s = snap.sig;
+    let target = null;
+    if (s) {
+      if (s.id) target = document.getElementById(s.id);
+      if (!target && s.agentMenuSearch) target = box.querySelector('[data-agent-menu-search]');
+      if (!target && s.toggleGroup) target = Array.from(box.querySelectorAll('[data-toggle-group]')).find((n) => n.dataset.toggleGroup === s.toggleGroup) || null;
+      if (!target && s.agent) target = Array.from(box.querySelectorAll('.am-item[data-agent]')).find((n) => n.dataset.agent === s.agent) || null;
+      if (!target && s.openSkills) target = box.querySelector('[data-open-skills]');
+      if (!target && s.manageAgents) target = box.querySelector('[data-manage-agents]');
+      if (!target && s.manage) target = box.querySelector('.m-manage');
+      if (!target && s.model) target = Array.from(box.querySelectorAll('.m-item[data-model]')).find((n) => n.dataset.model === s.model) || null;
+      if (!target && s.act) target = Array.from(box.querySelectorAll('[data-act]')).find((n) => n.dataset.act === s.act && !n.disabled) || null;
+    }
+    if (target && (target.disabled || target.hidden || target.closest('[hidden]'))) target = null;
+    if (!target && typeof fallback === 'function') target = fallback();
+    if (!target) return false;
+    if (target !== box && (target.hidden || target.closest('[hidden]'))) return false;
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      return false;
+    }
+    return document.activeElement === target;
+  }
+
+  /**
+   * 当前最上层需要圈定焦点的浮层：
+   *   1) 模态层：全局搜索面板 → 任意可见的 .modal-root 对话框主体
+   *   2) 非模态浮层（按视觉/交互层级从内到外）：思考设置子菜单 → 模型与思考面板 → 技能菜单 → 输入框编辑菜单 → 草稿优化浮层
+   */
   function activeFocusTrapContainer() {
     const palette = els.searchPalette;
     if (palette && !palette.hidden) return palette;
     const root = document.querySelector('.modal-root:not([hidden])');
-    if (!root) return null;
-    return root.querySelector('[role="dialog"]') || root.querySelector('.modal') || root;
+    if (root) return root.querySelector('[role="dialog"]') || root.querySelector('.modal') || root;
+    if (els.thinkingMenu && !els.thinkingMenu.hidden) return els.thinkingMenu;
+    if (els.modelMenu && !els.modelMenu.hidden) return els.modelMenu;
+    if (els.agentMenu && !els.agentMenu.hidden) return els.agentMenu;
+    const ctxMenu = document.getElementById('inputCtxMenu');
+    if (ctxMenu && !ctxMenu.hidden) return ctxMenu;
+    if (els.draftOptPopover && !els.draftOptPopover.hidden) return els.draftOptPopover;
+    return null;
   }
 
   function trapFocusInOverlay(e) {
@@ -7164,9 +7324,18 @@
         return;
       }
       if (e.key === 'Tab') {
+        // 键盘可达性：Tab / Shift+Tab 在菜单项之间循环，不把焦点丢到背后页面（Esc 才关闭并回到输入框）
         e.preventDefault();
-        closeInputCtxMenu();
-        if (els.input) els.input.focus();
+        e.stopPropagation();
+        if (!items.length) return;
+        const next = e.shiftKey
+          ? (cur < 0 ? items.length - 1 : (cur - 1 + items.length) % items.length)
+          : (cur < 0 ? 0 : (cur + 1) % items.length);
+        try {
+          items[next].focus({ preventScroll: true });
+        } catch {
+          /* 忽略 */
+        }
         return;
       }
       if (!items.length) return;
@@ -13495,9 +13664,10 @@
         if (e.key === 'Escape') e.stopPropagation();
         return;
       }
-      // 焦点陷阱：模态弹窗 / 全局搜索面板打开时，Tab 只在浮层内循环，不穿透到背后页面
+      // 焦点陷阱：模态弹窗 / 全局搜索面板 / 非模态下拉与菜单浮层打开时，Tab 只在最上层浮层内循环，不穿透到背后页面
+      // （输入框编辑菜单等自行处理 Tab 的浮层已 preventDefault，这里不再二次处理）
       if (e.key === 'Tab') {
-        trapFocusInOverlay(e);
+        if (!e.defaultPrevented) trapFocusInOverlay(e);
         if (e.defaultPrevented) return;
       }
       // 全局快捷键：Ctrl+B 收起侧边栏 / Ctrl+N 新对话 / Ctrl+, 设置 / Ctrl+K 搜索会话
@@ -13560,6 +13730,12 @@
       }
       if (!els.agentModal.hidden) {
         closeAgentModal();
+        return;
+      }
+      // 思考设置是模型面板的子菜单：先关子菜单（焦点还给 ⋯ 按钮），再按一次 Esc 才关模型面板
+      if (thinkingMenuOpen) {
+        e.preventDefault();
+        closeThinkingMenu();
         return;
       }
       if (agentMenuOpen) {
@@ -13634,6 +13810,15 @@
         }
         setSelectedModel(mid);
         // 面板保持打开，便于在同一弹层里继续选择思考强度；点击外部 / Esc / 再次点击按钮关闭
+        // renderModelMenu() 会重建列表节点，焦点会掉回 body —— 把焦点还到刚选中的模型项
+        const again = Array.from(els.modelMenu.querySelectorAll('.m-item')).find((b) => b.dataset.model === mid);
+        if (again) {
+          try {
+            again.focus({ preventScroll: true });
+          } catch {
+            /* 忽略 */
+          }
+        }
       }
     });
 
@@ -15181,11 +15366,20 @@
 
   function closeDraftOptPopover() {
     if (!els.draftOptPopover || els.draftOptPopover.hidden) return;
+    const hadFocus = els.draftOptPopover.contains(document.activeElement);
     ++draftOptSeq;
     els.draftOptPopover.hidden = true;
     if (els.btnDraftOptOnline) {
       els.btnDraftOptOnline.disabled = service.status !== 'running';
       els.btnDraftOptOnline.textContent = 'AI 深度润色';
+    }
+    // 键盘可达性：焦点在浮层内时关掉浮层，归还给「优化草稿」按钮
+    if (hadFocus && els.btnOptimizeDraft && !els.btnOptimizeDraft.disabled) {
+      try {
+        els.btnOptimizeDraft.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
     }
   }
 
@@ -15203,6 +15397,14 @@
     els.draftOptResult.textContent = draftOptPreviewCache;
     els.draftOptMeta.textContent = '离线整理预览（保留原意 · 补全目标与输出要求 · 未改动原稿）';
     els.draftOptPopover.hidden = false;
+    // 键盘可达性：打开即聚焦预览正文（便于屏幕阅读器/键盘直接阅读），Tab 只在浮层内循环
+    if (els.draftOptResult) {
+      try {
+        els.draftOptResult.focus({ preventScroll: true });
+      } catch {
+        /* 忽略 */
+      }
+    }
     if (els.btnDraftOptOnline) {
       els.btnDraftOptOnline.disabled = service.status !== 'running';
       els.btnDraftOptOnline.textContent = 'AI 深度润色';
